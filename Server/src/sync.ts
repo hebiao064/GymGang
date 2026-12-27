@@ -9,7 +9,7 @@ import { type DB, instanceOf, transaction } from "./db.ts";
 import { HttpError, Lock } from "./http.ts";
 
 /** 服务器不关心内容，只认得分类名。App 新增分类时要在这里加上 */
-const KINDS = new Set<string>(["exercise", "routine", "program", "workout", "food", "foodLog", "water", "fasting", "metric", "prefs", ...OPTIONAL_KINDS]);
+const KINDS = new Set<string>(["exercise", "routine", "program", "workout", "food", "foodLog", "water", "fasting", "metric", "draft", "prefs", ...OPTIONAL_KINDS]);
 const SHA = /^[0-9a-f]{64}$/;
 const IMAGE_KINDS = ["exercise", "food", "photo"];
 const MAX_BODY = 2 * 1024 * 1024;

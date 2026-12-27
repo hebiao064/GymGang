@@ -1,4 +1,5 @@
 import AuthenticationServices
+import Network
 import Observation
 import SwiftData
 import UIKit
@@ -15,11 +16,22 @@ final class AccountStore {
     private(set) var lastSyncedAt: Date?
     /// 登录成功，但这台手机的数据之前属于另一个账号，等用户决定要不要合并
     private(set) var awaitingMerge: AccountAPI.SignIn?
+    /// 其他设备上没练完、已经放了一阵的训练
+    private(set) var lostWorkout: LostWorkout?
 
     @ObservationIgnored private var container: ModelContainer?
-    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var running: Task<Outcome, Never>?
     @ObservationIgnored private var delayed: Task<Void, Never>?
     @ObservationIgnored private var token = ""
+    /// 连续失败了几次，传成功后归零
+    @ObservationIgnored private var failures = 0
+    /// 该拉取云端内容却没拉成（断网，或当时正在训练），下次补上
+    @ObservationIgnored private var owesReceive = false
+    @ObservationIgnored private var lastAttempt = Date.distantPast
+    @ObservationIgnored private var isOnline = true
+
+    /// retry：断网之类的，过一阵再试就行；stopped：取消了，或再试也没用
+    enum Outcome { case done, retry, stopped }
 
     private init() {}
 
@@ -31,11 +43,14 @@ final class AccountStore {
 
     // MARK: 启动
 
-    func start(_ container: ModelContainer) {
+    func start(_ container: ModelContainer, syncs: Bool = true) {
         guard self.container == nil, AccountConfig.isAvailable else { return }
+        let saved = AccountFiles.read(AccountProfile.self, AccountFiles.profile)
+        // 手机重启后还没解锁过，文件读不出来。不是没登录，等下次再说
+        if saved == nil, AccountFiles.exists(AccountFiles.profile), !UIApplication.shared.isProtectedDataAvailable { return }
         self.container = container
         // 卸载重装后钥匙串里可能还留着旧凭证，没有对应的账号文件就不算登录
-        if let saved = AccountFiles.read(AccountProfile.self, AccountFiles.profile), let token = AccountKeychain.read() {
+        if let saved, let token = AccountKeychain.read() {
             (profile, self.token) = (saved, token)
             lastSyncedAt = AccountFiles.read(SyncState.self, AccountFiles.sync)?.lastSyncedAt
         } else { AccountKeychain.delete() }
@@ -45,7 +60,10 @@ final class AccountStore {
             guard Thread.isMainThread else { return }
             MainActor.assumeIsolated { if !SyncEngine.isWriting { AccountStore.shared.syncSoon() } }
         }
-        if profile != nil {
+        Task {
+            for await path in NWPathMonitor() { networkChanged(path.status == .satisfied) }
+        }
+        if profile != nil, syncs {
             sync()
             Task { await checkApple() }
         }
@@ -94,7 +112,8 @@ final class AccountStore {
     private func clear() {
         delayed?.cancel()
         running?.cancel()
-        (profile, token, phase) = (nil, "", .idle)
+        (profile, token, phase, lostWorkout, failures, owesReceive) = (nil, "", .idle, nil, 0, false)
+        BackgroundSync.cancel()
         AccountKeychain.delete()
         AccountFiles.delete(AccountFiles.profile)
     }
@@ -102,7 +121,7 @@ final class AccountStore {
     /// 先把没传完的传上去，再退出。本机数据保留
     func signOut(everywhere: Bool) async throws {
         let api = try connected()
-        await sync(receives: false).value
+        _ = await sync(receives: false).value
         do { try await api.signOut(everywhere: everywhere) } catch {
             // 只退出这台时，断网也能退；凭证删掉后就用不了了
             if everywhere, (error as? AccountError)?.code != "signed_out" { throw error }
@@ -142,7 +161,7 @@ final class AccountStore {
     private func stop() async {
         delayed?.cancel()
         running?.cancel()
-        await running?.value
+        _ = await running?.value
     }
 
     /// 回到前台时同步，刚同步过就不再来一次
@@ -151,51 +170,118 @@ final class AccountStore {
         sync()
     }
 
-    /// 退到后台时把改动传完
+    /// 退到后台时把改动传完。没传完就请系统等有网时再唤醒一次
     func suspend() {
         guard profile != nil else { return }
         delayed?.cancel()
         let app = UIApplication.shared
         var id = UIBackgroundTaskIdentifier.invalid
-        id = app.beginBackgroundTask { app.endBackgroundTask(id); id = .invalid }
+        func end() {
+            if id != .invalid { app.endBackgroundTask(id) }
+            id = .invalid
+        }
+        id = app.beginBackgroundTask {
+            BackgroundSync.schedule()
+            end()
+        }
         let work = sync(receives: false)
         Task {
-            await work.value
-            if id != .invalid { app.endBackgroundTask(id) }
+            if await work.value == .retry { BackgroundSync.schedule() }
+            end()
         }
     }
 
-    /// 改动后稍等一会儿再传，连续修改只传一次
+    /// 系统在后台唤醒时调用，此时界面可能没有出现过
+    func syncInBackground(_ container: ModelContainer) async -> Outcome {
+        start(container, syncs: false)
+        return profile == nil ? .done : await sync(receives: false).value
+    }
+    /// 系统给的后台时间用完了
+    func stopInBackground() { running?.cancel() }
+
+    /// 练完马上传，顺便补上训练中没拉取的内容
+    func workoutFinished() {
+        guard profile != nil else { return }
+        sync(receives: owesReceive)
+    }
+
+    /// 改动后稍等一会儿再传，连续修改只传一次。训练中每组都会保存，隔一分钟才传一次草稿
     private func syncSoon() {
         guard profile != nil else { return }
+        schedule(after: SyncSchedule.quiet, waitsForDraft: true)
+    }
+
+    private func schedule(after delay: TimeInterval, waitsForDraft: Bool = false) {
         delayed?.cancel()
         delayed = Task {
-            try? await Task.sleep(for: .seconds(15))
-            if !Task.isCancelled { sync(receives: false) }
+            try? await Task.sleep(for: .seconds(delay))
+            if waitsForDraft, !Task.isCancelled, container?.mainContext.activeWorkout != nil {
+                try? await Task.sleep(for: .seconds(SyncSchedule.draftWait(since: lastAttempt)))
+            }
+            if !Task.isCancelled { sync(receives: owesReceive) }
         }
+    }
+
+    private func networkChanged(_ isOnline: Bool) {
+        defer { self.isOnline = isOnline }
+        // 刚连上时往往还不稳，稍等一下
+        if isOnline, !self.isOnline, failures > 0, profile != nil { schedule(after: 2) }
     }
 
     /// 同一时间只跑一个，后来的排队
     @discardableResult
-    func sync(receives: Bool = true) -> Task<Void, Never> {
+    func sync(receives: Bool = true) -> Task<Outcome, Never> {
+        delayed?.cancel()
+        return enqueue { await self.perform(receives: receives) }
+    }
+
+    private func enqueue(_ work: @escaping @MainActor () async -> Outcome) -> Task<Outcome, Never> {
         let previous = running
         let task = Task {
             // 取消时连同前面排着的一起取消
-            await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
-            if !Task.isCancelled { await perform(receives: receives) }
+            _ = await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
+            return Task.isCancelled ? .stopped : await work()
         }
         running = task
         return task
     }
 
-    private func perform(receives: Bool) async {
-        guard let profile, let container, let api else { return }
+    // MARK: 没练完的训练
+
+    /// 接着练：在这台手机上新建一场，和原来那场互不影响
+    func resumeLostWorkout() async -> Workout? {
+        guard let lost = lostWorkout, let context = container?.mainContext, context.activeWorkout == nil else { return nil }
+        guard let workout = try? lost.restore(in: context) else { return nil }
+        AppEvents.workoutStarted(workout, in: context)
+        await dropLostWorkout()
+        return workout
+    }
+
+    /// 云端的草稿也删掉
+    func dropLostWorkout() async {
+        guard let id = lostWorkout?.id else { return }
+        lostWorkout = nil
+        // 同步进度由同步任务读写，排队改才不会被盖掉
+        _ = await enqueue {
+            if var state = AccountFiles.read(SyncState.self, AccountFiles.sync) {
+                state.dropDraft(id)
+                AccountFiles.write(state, AccountFiles.sync)
+            }
+            return .done
+        }.value
+        sync(receives: false)
+    }
+
+    private func perform(receives wantsReceive: Bool) async -> Outcome {
+        guard let profile, let container, let api else { return .stopped }
         phase = .syncing
+        lastAttempt = Date()
+        if wantsReceive { owesReceive = true }
         do {
             let context = container.mainContext
             if context.hasChanges { try context.save() }
             // 训练中不改动本机数据，免得正在用的内容突然变化
-            let receives = receives && context.activeWorkout == nil
+            let receives = wantsReceive && context.activeWorkout == nil
             var state = AccountFiles.read(SyncState.self, AccountFiles.sync) ?? SyncState()
             if state.userID != profile.id { state = SyncState(userID: profile.id, photoHashes: state.photoHashes) }
             let optional = Set(profile.optional.compactMap(SyncKind.init)), preferences = SyncPreferences.export(optional: optional)
@@ -209,18 +295,33 @@ final class AccountStore {
                 return (state, result)
             }
             let (final, result) = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-            guard !Task.isCancelled, self.profile != nil else { return phase = .idle }
+            guard !Task.isCancelled, self.profile != nil else {
+                phase = .idle
+                return .stopped
+            }
             if result.received > 0 { ProgramService.sync(in: context) }
             lastSyncedAt = final.lastSyncedAt
             phase = .idle
+            failures = 0
+            if receives { owesReceive = false }
+            lostWorkout = LostWorkout.find(in: final, context: context)
+            BackgroundSync.cancel()
             if result.sent + result.received > 0 || final.optional != optional, let fresh = try? await api.profile(), self.profile != nil { save(fresh) }
+            return .done
         } catch is CancellationError {
             phase = .idle
+            return .stopped
         } catch let error as AccountError where error.code == "signed_out" {
             clear()
             phase = .failed(error.localizedDescription)
+            return .stopped
         } catch {
-            phase = .failed(error is AccountError ? error.localizedDescription : tr("同步没有完成，稍后会自动重试。"))
+            let canRetry = SyncSchedule.canRetry(error)
+            phase = .failed(error as? AccountError == .offline ? tr("连不上服务器，记录已存在手机里，联网后会自动上传。") : canRetry ? tr("同步没有完成，稍后会自动重试。") : error.localizedDescription)
+            guard canRetry else { return .stopped }
+            failures += 1
+            schedule(after: SyncSchedule.retry(after: failures))
+            return .retry
         }
     }
 

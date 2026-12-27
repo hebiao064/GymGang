@@ -33,6 +33,7 @@ struct RoutineListView: View {
                 if let workout = running.first {
                     RunningWorkoutCard(workout: workout)
                 } else {
+                    if let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost) }
                     WideButton(title: tr("开始自由训练"), systemImage: "play.fill") { request = .free }
                 }
                 if let program = programs.first { ActiveProgramCard(program: program) }

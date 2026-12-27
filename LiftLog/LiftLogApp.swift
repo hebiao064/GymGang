@@ -28,6 +28,7 @@ struct LiftLogApp: App {
             try Seed.run(container.mainContext)
             // 系统可能在后台唤醒 App 来接收手表的训练，此时界面不会出现
             WatchBridge.shared.listen(container: container)
+            BackgroundSync.register(container)
         } catch {
             fatalError("无法打开数据库：\(error)")
         }

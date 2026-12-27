@@ -11,6 +11,7 @@ enum AppEvents {
     static func workoutFinished(_ workout: Workout, in context: ModelContext) {
         HealthService.shared.save(workout, in: context)
         refresh(in: context)
+        AccountStore.shared.workoutFinished()
     }
     static func dietChanged(in context: ModelContext) { WidgetBridge.refresh(in: context) }
     /// 历史、计划或断食状态变化

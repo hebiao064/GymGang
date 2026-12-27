@@ -137,7 +137,7 @@ struct AccountView: View {
         } header: {
             Text(tr("同步"))
         } footer: {
-            Text(tr("打开 App、改动记录后都会自动同步。正在进行的训练在完成后上传，视频分析只保存在本机。"))
+            Text(tr("打开 App、改动记录后都会自动同步，没网时等联网后补传。正在进行的训练大约每分钟备份一次。视频分析只保存在本机。"))
         }
 
         Section {

@@ -49,6 +49,7 @@ struct SyncState: Codable, Equatable, Sendable {
         var isStale = false
     }
     struct Pending: Codable, Equatable, Sendable { var hash: String, at: Int64 }
+    struct Draft: Codable, Equatable, Sendable { var body: String, at: Int64 }
 
     var userID = ""
     /// 数据库文件的标识。换了数据库还拿旧进度比较，会误以为全都删掉了
@@ -70,6 +71,8 @@ struct SyncState: Codable, Equatable, Sendable {
     var checkedAt: Date?
     /// 这次合并前已经备份过，中途断网重来时不用再备份
     var isBackedUp = false
+    /// 其他设备上没练完的训练，不写进数据库，等用户决定要不要接着练
+    var drafts: [String: Draft] = [:]
 
     var optional: Set<SyncKind> { Set(grants.keys.compactMap(SyncKind.init)) }
 
@@ -79,6 +82,19 @@ struct SyncState: Codable, Equatable, Sendable {
     mutating func recheckAll() {
         for text in marks.keys { (marks[text]!.rev, marks[text]!.isStale) = (0, true) }
         (cursor, checkedAt, isBackedUp) = (0, nil, false)
+    }
+
+    /// 草稿以正在练的那台设备为准，云端的新内容不会改动本机的训练
+    mutating func receiveDraft(_ remote: SyncRemote) {
+        let text = "\(remote.kind)/\(remote.id)", mark = marks[text]
+        let isMine = !(pending[text]?.hash ?? mark?.hash ?? "").isEmpty
+        marks[text] = .init(rev: remote.rev, hash: isMine ? remote.body.map { SyncCoding.sha(Data($0.utf8)) } ?? "" : "", at: remote.at)
+        drafts[remote.id] = isMine ? nil : remote.body.map { Draft(body: $0, at: remote.at) }
+    }
+    /// 用户处理过，或那场训练已经练完了：下次同步时把云端的删掉
+    mutating func dropDraft(_ id: String) {
+        drafts[id] = nil
+        marks["\(SyncKind.draft.rawValue)/\(id)"]?.hash = "dropped"
     }
 }
 
@@ -132,6 +148,8 @@ struct SyncEngine: Sendable {
             state.cursor = next
             save(state)
             local = try snapshot(&state, preferences)
+            // 那场训练已经练完了，草稿没用了。草稿比练完的更新，说明那台设备又接着练了，不能删
+            for (id, draft) in state.drafts where local.records[SyncKey(kind: .workout, id: id)] != nil && state.marks["\(SyncKind.workout.rawValue)/\(id)"].map({ $0.at >= draft.at }) ?? false { state.dropDraft(id) }
             note(local, &state)
         }
 
@@ -236,7 +254,8 @@ struct SyncEngine: Sendable {
         let sorted = known.sorted { (order[$0.key.kind]!, $0.remote.rev) < (order[$1.key.kind]!, $1.remote.rev) }
 
         for item in sorted where item.key.kind == .prefs { await receivePreferences(item.remote, &state, &preferences) }
-        let rest = sorted.filter { $0.key.kind != .prefs }
+        for item in sorted where item.key.kind == .draft { state.receiveDraft(item.remote) }
+        let rest = sorted.filter { ![.prefs, .draft].contains($0.key.kind) }
         // 照片多时分批，免得一次占用太多内存
         for start in stride(from: 0, to: rest.count, by: 100) {
             let chunk = Array(rest[start..<min(start + 100, rest.count)])
@@ -420,7 +439,9 @@ struct SyncEngine: Sendable {
                     state.marks[text] = .init(rev: rev, hash: record?.hash ?? "", at: at)
                     state.pending[text] = nil
                     if record == nil || [.program, .prefs].contains(record!.key.kind) { state.bases[text] = record?.body }
-                    result.sent += 1
+                    if outcome.kind != SyncKind.draft.rawValue { result.sent += 1 }
+                } else if let current = outcome.record, outcome.kind == SyncKind.draft.rawValue {
+                    state.receiveDraft(.init(kind: outcome.kind, id: outcome.id, rev: current.rev, at: current.at, body: current.body))
                 } else if let current = outcome.record {
                     conflicts.append(.init(kind: outcome.kind, id: outcome.id, rev: current.rev, at: current.at, body: current.body))
                 } else if outcome.status == "quota_exceeded" { isFull = true }

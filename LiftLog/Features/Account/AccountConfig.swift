@@ -70,5 +70,6 @@ enum AccountFiles {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(value).write(to: folder.appending(path: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+    static func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: name).path) }
     static func delete(_ name: String) { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
 }

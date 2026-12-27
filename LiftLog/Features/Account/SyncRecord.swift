@@ -3,7 +3,7 @@ import Foundation
 
 /// 云端记录的分类，名称和服务器一致。顺序就是写入本机的顺序，被引用的排在前面
 enum SyncKind: String, CaseIterable, Codable, Sendable {
-    case exercise, food, routine, program, workout, foodLog, water, fasting, metric, photo, cycle, client, prefs
+    case exercise, food, routine, program, workout, foodLog, water, fasting, metric, photo, cycle, client, draft, prefs
 
     /// 敏感内容，用户明确打开才上传
     static let optional: [SyncKind] = [.photo, .cycle, .client]
@@ -97,6 +97,12 @@ extension SyncRecord {
         r.isBodyWeightFromHealth = nil
         r.entries = ordered(r.entries.map { var e = $0; e.sets = ordered(e.sets, by: \.order); return e }, by: \.order)
         return SyncCoding.record(.workout, r.id.uuidString, r)
+    }
+
+    /// 正在进行的训练，练到一半手机丢了还能在新手机上接着练。一组都没做的不用存
+    static func draft(_ row: BackupFile.WorkoutRow) -> SyncRecord? {
+        guard row.entries.contains(where: { $0.sets.contains(where: \.isCompleted) }) else { return nil }
+        return make(row).map { SyncRecord(key: SyncKey(kind: .draft, id: $0.key.id), body: $0.body, hash: $0.hash) }
     }
 
     static func make(_ row: BackupFile.MetricRow) -> SyncRecord? { row.source == "health" ? nil : SyncCoding.record(.metric, row.id.uuidString, row) }

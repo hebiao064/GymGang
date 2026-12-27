@@ -11,7 +11,7 @@ struct DebugScreen: View {
     @Query(filter: #Predicate<Program> { $0.isActive }) private var programs: [Program]
 
     static let names = ["today", "stats", "reports", "exercise", "workoutDetail", "workoutEditor", "poster", "routine", "diet", "body", "cycle", "interval", "coach", "video", "profile", "musclemap",
-                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "water", "fasting", "dietTrends", "dietGoal", "foodPicker", "health", "photos", "bodyMetric", "settings", "backup", "coachStats", "account"]
+                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "water", "fasting", "dietTrends", "dietGoal", "foodPicker", "health", "photos", "bodyMetric", "settings", "backup", "coachStats", "account", "lostWorkout"]
 
     var body: some View {
         NavigationStack {
@@ -62,6 +62,10 @@ struct DebugScreen: View {
             case "backup": BackupView()
             case "coachStats": CoachStatsView(client: nil)
             case "account": AccountView()
+            case "lostWorkout":
+                if let w = workouts.first {
+                    ScrollView { LostWorkoutCard(lost: LostWorkout(id: "", row: .init(w, entries: []), sets: w.completedSets.count)).padding() }.background(Color(.systemGroupedBackground))
+                }
             default: Text("未知页面：\(name)")
             }
         }

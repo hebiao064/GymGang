@@ -127,7 +127,7 @@ private struct PlanLibraryView: View {
         let selected = category ?? (gender == .female ? .muscleFemale : .muscleMale)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                if let workout = running.first { RunningWorkoutCard(workout: workout) }
+                if let workout = running.first { RunningWorkoutCard(workout: workout) } else if let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost) }
                 if let program = programs.first { ActiveProgramCard(program: program) }
                 HStack(alignment: .top, spacing: 12) {
                     Button { showBuilder = true } label: { tile(tr("智能定制"), tr("按目标和器材生成"), "wand.and.stars") }

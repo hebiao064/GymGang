@@ -478,6 +478,148 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try b.all(Workout.self).count, 1)
     }
 
+    // MARK: 没练完的训练
+
+    private func find(_ d: Device, after minutes: Double) -> LostWorkout? { LostWorkout.find(in: d.state, context: d.context, now: d.clock.addingTimeInterval(minutes * 60)) }
+    private func drafts() async throws -> [SyncRemote] {
+        var next = 0, all: [SyncRemote] = [], more = true
+        while more { let page = try await cloud.pull(since: next); all += page.records; (next, more) = (page.next, page.more) }
+        return all.filter { $0.kind == "draft" && $0.body != nil }
+    }
+
+    func testUnfinishedWorkoutCanContinueOnANewPhone() async throws {
+        let a = try Device(), b = try Device()
+        try a.addWorkout("练到一半")
+        try a.edit(Workout.self) { w in
+            (w.endedAt, w.calories, w.averageHeartRate, w.isBodyWeightFromHealth, w.bodyWeightKg) = (nil, 320, 141, true, 70)
+            guard let last = w.sortedEntries.last?.sortedSets.last else { return XCTFail() }
+            (last.isCompleted, last.completedAt) = (false, nil)
+        }
+        // 训练中只上传，不拉取
+        let result = try await a.sync(cloud, receives: false)
+        XCTAssertEqual(result.sent, 1, "只算设置那一条，草稿不算")
+        let uploaded = try await drafts()
+        XCTAssertEqual(uploaded.count, 1)
+        XCTAssertFalse(uploaded[0].body!.contains("320") || uploaded[0].body!.contains("141"), "从「健康」来的内容不能上传")
+
+        try await b.sync(cloud)
+        XCTAssertEqual(try b.all(Workout.self).count, 0, "用户没同意前不能放进数据库")
+        XCTAssertNil(find(b, after: 5), "可能还在另一台上练")
+        let lost = try XCTUnwrap(find(b, after: 20))
+        XCTAssertEqual([lost.row.name, "\(lost.sets)"], ["练到一半", "5"])
+
+        let resumed = try XCTUnwrap(lost.restore(in: b.context))
+        XCTAssertNil(resumed.endedAt)
+        XCTAssertNotEqual(resumed.id.uuidString, lost.id)
+        XCTAssertEqual(resumed.sortedEntries.map { $0.sortedSets.map(\.isCompleted) }, [[true, true, true], [true, true, false]])
+        XCTAssertEqual(resumed.sortedEntries.flatMap(\.sortedSets).map(\.weightKg), try a.all(Workout.self)[0].sortedEntries.flatMap(\.sortedSets).map(\.weightKg))
+        b.state.dropDraft(lost.id)
+        try await b.sync(cloud, receives: false)
+        let drafts1 = try await drafts()
+        XCTAssertEqual(drafts1.map(\.id), [resumed.id.uuidString], "原来的草稿换成新的")
+        XCTAssertNil(find(b, after: 20))
+
+        // 旧手机找回来了，手里还是没练完的那场
+        a.clock += 3600
+        b.clock += 3600
+        try b.edit(Workout.self) { $0.endedAt = $0.startedAt.addingTimeInterval(4000) }
+        try a.edit(Workout.self) { $0.endedAt = $0.startedAt.addingTimeInterval(2000) }
+        try await settle(a, b)
+        XCTAssertEqual(try a.all(Workout.self).count, 2, "两边各算一场，谁也不覆盖谁")
+        let drafts2 = try await drafts()
+        XCTAssertEqual(drafts2.count, 0)
+    }
+
+    func testDraftFollowsTheWorkout() async throws {
+        let a = try Device(), b = try Device()
+        try a.addWorkout("推日")
+        try a.edit(Workout.self) { $0.endedAt = nil }
+        try a.edit(Workout.self) { w in w.sortedEntries.flatMap(\.sortedSets).forEach { $0.isCompleted = false } }
+        try await a.sync(cloud, receives: false)
+        let drafts3 = try await drafts()
+        XCTAssertEqual(drafts3.count, 0, "一组都没做的不用存")
+
+        try a.edit(SetEntry.self) { $0.isCompleted = true }
+        try await a.sync(cloud, receives: false)
+        let first = try await drafts()
+        a.clock += 60
+        try a.edit(SetEntry.self) { $0.reps = 12 }
+        try await a.sync(cloud, receives: false)
+        let second = try await drafts()
+        XCTAssertEqual([first.count, second.count], [1, 1], "一直是同一份")
+        XCTAssertGreaterThan(second[0].rev, first[0].rev)
+        try await a.sync(cloud, receives: false)
+        let drafts4 = try await drafts()
+        XCTAssertEqual(drafts4.map(\.rev), second.map(\.rev), "没改就不再传")
+
+        // 练完后草稿自动删掉，另一台只看到练完的
+        try await b.sync(cloud)
+        XCTAssertNotNil(find(b, after: 30))
+        a.clock += 60
+        try a.edit(Workout.self) { $0.endedAt = $0.startedAt.addingTimeInterval(3000) }
+        try await a.sync(cloud, receives: false)
+        let drafts5 = try await drafts()
+        XCTAssertEqual(drafts5.count, 0)
+        try await settle(a, b)
+        XCTAssertNil(find(b, after: 30))
+        XCTAssertEqual(try b.all(Workout.self).count, 1)
+    }
+
+    func testDraftEdgeCases() async throws {
+        let a = try Device(), b = try Device()
+        try a.addWorkout("腿日")
+        try a.edit(Workout.self) { $0.endedAt = nil }
+        try await a.sync(cloud)
+        try await b.sync(cloud)
+        // 那边点了「不要了」，这边其实还在练：重新存一份
+        b.state.dropDraft(try XCTUnwrap(find(b, after: 30)).id)
+        try await b.sync(cloud)
+        let drafts6 = try await drafts()
+        XCTAssertEqual(drafts6.count, 0)
+        a.clock += 60
+        try a.edit(SetEntry.self) { $0.reps = 5 }
+        for _ in 0..<2 { try await a.sync(cloud, receives: false) }
+        let drafts7 = try await drafts()
+        XCTAssertEqual(drafts7.count, 1)
+        XCTAssertEqual(try a.all(Workout.self).filter { $0.endedAt == nil }.count, 1, "正在练的不受影响")
+
+        // 同步进度丢了：不会把自己的草稿当成别人的
+        a.state = SyncState()
+        try await a.sync(cloud)
+        XCTAssertNil(find(a, after: 30))
+        // 进度丢了之后才练完：云端剩下的草稿会清掉
+        a.state = SyncState()
+        a.clock += 60
+        try a.edit(Workout.self) { $0.endedAt = $0.startedAt.addingTimeInterval(3000) }
+        for _ in 0..<2 { try await a.sync(cloud) }
+        let drafts8 = try await drafts()
+        XCTAssertEqual(drafts8.count, 0)
+        XCTAssertNil(find(a, after: 30))
+
+        // 放弃训练
+        try a.edit(Workout.self) { $0.endedAt = nil }
+        a.clock += 60
+        try await a.sync(cloud)
+        let drafts9 = try await drafts()
+        XCTAssertEqual(drafts9.count, 1)
+        try a.edit(Workout.self) { $0.modelContext?.delete($0) }
+        try await a.sync(cloud)
+        let drafts10 = try await drafts()
+        XCTAssertEqual(drafts10.count, 0)
+    }
+
+    func testWhenToUpload() {
+        let now = Date()
+        XCTAssertEqual(SyncSchedule.draftWait(since: now.addingTimeInterval(-20), now: now), 40, accuracy: 0.01)
+        XCTAssertEqual(SyncSchedule.draftWait(since: .distantPast, now: now), 0)
+        XCTAssertEqual(SyncSchedule.draftWait(since: now.addingTimeInterval(5000), now: now), 60, "手机时间往回拨过也不会一直等")
+        XCTAssertEqual((1...8).map { SyncSchedule.retry(after: $0, spread: 1) }, [15, 30, 60, 120, 240, 480, 600, 600])
+        XCTAssertTrue((1...50).allSatisfy { (12...18).contains(SyncSchedule.retry(after: 1)) && $0 > 0 })
+        for code in ["offline", "server", "internal", "rate_limited"] { XCTAssertTrue(SyncSchedule.canRetry(AccountError(code: code))) }
+        for code in ["quota_exceeded", "signed_out", "bad_request"] { XCTAssertFalse(SyncSchedule.canRetry(AccountError(code: code))) }
+        XCTAssertTrue(SyncSchedule.canRetry(CocoaError(.fileReadUnknown)))
+    }
+
     func testLosingProgressOrDatabaseNeverDeletesTheCloud() async throws {
         let a = try Device(), b = try Device()
         try a.fill()
@@ -752,7 +894,7 @@ final class SyncTests: XCTestCase {
                 d.clock += Double.random(in: 1...500, using: &random)
                 let context = d.context
                 func pick<T: PersistentModel>(_ type: T.Type) throws -> T? { try context.fetch(FetchDescriptor<T>()).sorted { "\($0.persistentModelID)" < "\($1.persistentModelID)" }.randomElement(using: &random) }
-                switch Int.random(in: 0..<11, using: &random) {
+                switch Int.random(in: 0..<13, using: &random) {
                 case 0, 1: kept.insert(try d.addWorkout("第 \(step) 步", day: step, entries: Int.random(in: 1...3, using: &random)))
                 case 2: if let w = try pick(Workout.self) { w.note = "改于 \(step)" }
                 case 3: if let s = try pick(SetEntry.self) { s.reps = step }
@@ -762,6 +904,13 @@ final class SyncTests: XCTestCase {
                 case 7: if let l = try pick(FoodLog.self) { l.grams += 1 } else { context.insert(WaterLog(date: d.clock, ml: 100)) }
                 case 8: if let day = try pick(ProgramDay.self) { day.status = .done }
                 case 9: if let r = try pick(Routine.self) { context.delete(r) } else { context.insert(Routine(name: "模板 \(step)")) }
+                case 10, 11:
+                    // 开始一场，或把正在练的练完
+                    if let w = context.activeWorkout { w.endedAt = w.startedAt.addingTimeInterval(Double(step + 1)) } else {
+                        let id = try d.addWorkout("正在练 \(step)", day: step)
+                        kept.insert(id)
+                        try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first?.endedAt = nil
+                    }
                 default: context.insert(ProgressPhoto(date: d.clock, pose: "side", imageData: Data("照片 \(seed) \(step)".utf8)))
                 }
                 try context.save()
@@ -771,7 +920,10 @@ final class SyncTests: XCTestCase {
                     do { try await d.sync(flaky, receives: Int.random(in: 0..<4, using: &random) > 0) } catch is AccountError {}
                 }
             }
+            for d in devices { d.clock += 1000; if let w = d.context.activeWorkout { w.endedAt = w.startedAt.addingTimeInterval(999) } }
             try await settle(devices[0], devices[1], devices[2])
+            let left = try await drafts()
+            XCTAssertEqual(left.count, 0, "都练完了，不该剩下草稿，种子 \(seed)")
             for d in devices { XCTAssertTrue(try kept.isSubset(of: Set(d.all(Workout.self).map(\.id))), "没人删过的训练不能丢，种子 \(seed)") }
         }
     }

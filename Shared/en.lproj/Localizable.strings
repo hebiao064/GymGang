@@ -992,7 +992,6 @@
 "手表不再记录这次训练，可以在手机上查看。" = "Your watch stopped recording this workout. View it on your iPhone.";
 "手表不再记录这次训练？" = "Stop recording on watch?";
 "打勾后自动开始休息" = "Auto-start rest timer";
-"打开 App、改动记录后都会自动同步。正在进行的训练在完成后上传，视频分析只保存在本机。" = "Syncs automatically when you open the app and after you change a record. A workout in progress is uploaded once it’s finished. Video analysis is stored only on this iPhone.";
 "打开 GymGang" = "Open GymGang";
 "打开「健康」App" = "Open the Health app";
 "打开后，之后没练的训练会移动同样的天数。" = "When this is on, later unfinished workouts move by the same number of days.";
@@ -2144,3 +2143,11 @@
 "，课时不足" = ", running low";
 "，跳过 %@ 次" = ", %@ skipped";
 "，重点练%@" = ", with extra focus on %@";
+"打开 App、改动记录后都会自动同步，没网时等联网后补传。正在进行的训练大约每分钟备份一次。视频分析只保存在本机。" = "Syncs automatically when you open the app and after you change a record. If you’re offline, changes upload once you’re back online. A workout in progress is backed up about once a minute. Video analysis is stored only on this iPhone.";
+"没练完的训练" = "Unfinished workout";
+"%@ 开始，已完成 %@ 组。来自其他设备的自动备份。" = "Started %@, %@ {2|set|sets} done. Backed up from another device.";
+"接着练" = "Resume";
+"不要了" = "Discard";
+"删除这场没练完的训练？" = "Delete this unfinished workout?";
+"云端的这份备份会删除，无法恢复。" = "This cloud backup will be deleted. You can’t undo this.";
+"连不上服务器，记录已存在手机里，联网后会自动上传。" = "Can’t reach the server. Your records are saved on this iPhone and will upload once you’re back online.";

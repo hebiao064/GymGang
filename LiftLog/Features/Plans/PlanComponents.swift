@@ -81,6 +81,43 @@ struct RunningWorkoutCard: View {
     }
 }
 
+/// 换了手机或重装后，接着练原来没练完的那场
+struct LostWorkoutCard: View {
+    @Environment(Session.self) private var session
+    @State private var isBusy = false
+    @State private var confirmsDrop = false
+    let lost: LostWorkout
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr("没练完的训练")).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                Text(trName(lost.row.name)).font(.title3.bold())
+                Text(tr("\(momentText(lost.row.startedAt)) 开始，已完成 \(lost.sets) 组。来自其他设备的自动备份。")).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 12) {
+                Button { resume() } label: { Text(tr("接着练")).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                Button { confirmsDrop = true } label: { Text(tr("不要了")).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            }
+            .controlSize(.large)
+            .disabled(isBusy)
+        }
+        .card()
+        .confirmationDialog(tr("删除这场没练完的训练？"), isPresented: $confirmsDrop, titleVisibility: .visible) {
+            Button(tr("删除"), role: .destructive) { Task { await AccountStore.shared.dropLostWorkout() } }
+        } message: { Text(tr("云端的这份备份会删除，无法恢复。")) }
+    }
+
+    private func resume() {
+        isBusy = true
+        Task {
+            session.presented = await AccountStore.shared.resumeLostWorkout()
+            isBusy = false
+        }
+    }
+}
+
 // MARK: - 计划卡片
 
 extension PlanTemplate {

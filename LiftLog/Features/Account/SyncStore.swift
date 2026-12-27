@@ -4,7 +4,7 @@ import SwiftData
 /// 读出本机全部内容，变成云端记录
 struct SyncSnapshot: Sendable {
     var records: [SyncKey: SyncRecord] = [:]
-    /// 正在进行的训练不上传，但也不能当成被删掉了
+    /// 正在进行的训练只存草稿，不能当成被删掉了
     var unfinished: Set<SyncKey> = []
 
     /// photoHashes：照片拍好后内容不会变，算过一次就不再读图
@@ -34,8 +34,10 @@ struct SyncSnapshot: Sendable {
         if optional.contains(.cycle) { list += file.cycleDays.map { .make($0) } }
         if optional.contains(.client) { list += file.clients.map { .make($0) } }
         list.append(.make(preferences: preferences))
+        let running = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))
+        list += running.map { w in .draft(.init(w, entries: (w.entries ?? []).map { .init($0, sets: ($0.sets ?? []).map(BackupFile.SetRow.init)) })) }
         for case let record? in list { records[record.key] = record }
-        unfinished = Set(try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil })).map { SyncKey(kind: .workout, id: $0.id.uuidString) })
+        unfinished = Set(running.map { SyncKey(kind: .workout, id: $0.id.uuidString) })
     }
 
     /// 上传前按记录取出图片
@@ -116,7 +118,7 @@ final class SyncWriter {
         case .photo: photos[id] != nil
         case .cycle: cycleDays[id] != nil
         case .client: clients[id] != nil
-        case .prefs: false
+        case .draft, .prefs: false
         }
     }
 
@@ -144,7 +146,7 @@ final class SyncWriter {
         case .photo: return photos[id].flatMap { .photo($0, hashes: &photoHashes) }
         case .cycle: return cycleDays[id].map { .make(.init($0)) }
         case .client: return clients[id].map { .make(.init($0)) }
-        case .prefs: return nil
+        case .draft, .prefs: return nil
         }
     }
     func isUnfinished(_ key: SyncKey) -> Bool { key.kind == .workout && workouts[key.id].map { $0.endedAt == nil } ?? false }
@@ -290,7 +292,7 @@ final class SyncWriter {
                 lesson.client = c
             }
 
-        case .prefs: return nil
+        case .draft, .prefs: return nil
         }
         return isComplete
     }
@@ -318,7 +320,7 @@ final class SyncWriter {
         case .photo: delete(\.photos)
         case .cycle: delete(\.cycleDays)
         case .client: delete(\.clients)
-        case .prefs: break
+        case .draft, .prefs: break
         }
     }
 

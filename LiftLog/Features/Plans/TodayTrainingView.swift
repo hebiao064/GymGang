@@ -53,7 +53,7 @@ private struct TodayContent: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 dateHeader
-                if let workout = running.first { RunningWorkoutCard(workout: workout) }
+                if let workout = running.first { RunningWorkoutCard(workout: workout) } else if let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost) }
                 planSection
                 weekStrip
                 quickStart

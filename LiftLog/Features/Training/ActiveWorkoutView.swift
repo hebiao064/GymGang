@@ -255,7 +255,7 @@ private final class PreviousSets {
 }
 
 /// 不是今天就带上日期，避免隔夜的时间看不出是哪天
-private func momentText(_ date: Date) -> String {
+func momentText(_ date: Date) -> String {
     Calendar.current.isDateInToday(date) ? clockText(date) : "\(date.formatted(.dateTime.month().day().locale(.app))) \(clockText(date))"
 }
 
