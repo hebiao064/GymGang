@@ -1,35 +1,10 @@
 import Foundation
 import SwiftData
 
-/// 把听懂的成绩写进正在进行的训练：找到说的是哪个动作、哪一组，写好后能整体撤销
+/// 把听懂的成绩写进正在进行的训练：找到该记到哪一组，写好后能整体撤销
 @MainActor
 enum SpokenSetWriter {
     // MARK: - 哪个动作
-
-    /// 说了动作名就用那个动作，没说就用正在做的。返回去掉动作名之后的话，免得名字里的数字被当成成绩。
-    static func target(of text: String, in workout: Workout) -> (entry: WorkoutEntry, text: String)? {
-        let current = current(in: workout)
-        var best: (entry: WorkoutEntry, name: Range<String.Index>, length: Int)?
-        for entry in workout.sortedEntries {
-            for name in names(of: entry) {
-                guard let range = text.range(of: name, options: [.caseInsensitive, .widthInsensitive]) else { continue }
-                // 「上斜卧推」里也有「卧推」，取最长的；一样长时优先正在做的
-                if let found = best, found.length > name.count || (found.length == name.count && entry !== current) { continue }
-                best = (entry, range, name.count)
-            }
-        }
-        if let best { return (best.entry, text.replacingCharacters(in: best.name, with: " ")) }
-        return current.map { ($0, text) }
-    }
-
-    /// 完整的中英文名，加上去掉器材的简称：杠铃卧推 → 卧推，Barbell Bench Press → bench press
-    static func names(of entry: WorkoutEntry) -> [String] {
-        let stored = entry.exercise?.name ?? entry.exerciseName
-        let full = [entry.title, stored, entry.exercise?.isCustom == true ? "" : AppLanguage.english[stored] ?? ""]
-        let gear = ["杠铃", "哑铃", "壶铃", "绳索", "器械", "史密斯", "弹力带", "自重", "barbell ", "dumbbell ", "kettlebell ", "cable ", "machine ", "smith machine ", "band "]   // l10n: 要听懂的说法
-        let short = full.flatMap { name in gear.map { name.replacingOccurrences(of: $0, with: "", options: .caseInsensitive).trimmingCharacters(in: .whitespaces) } }
-        return Array(Set((full + short).filter { $0.count >= ($0.first?.isASCII == true ? 4 : 2) }))
-    }
 
     /// 正在做的动作：秒表在走的 > 刚打过勾的（超级组轮到谁就是谁）> 下一个没做完的
     static func current(in workout: Workout) -> WorkoutEntry? {
@@ -45,12 +20,16 @@ enum SpokenSetWriter {
     }
 
     static func context(for entry: WorkoutEntry) -> SpokenSetParser.Context {
+        let sets = entry.sortedSets
+        return context(mode: entry.mode, equipment: entry.exercise?.equipment ?? .other, planned: sets.first { !$0.isCompleted }?.values, last: sets.last(where: \.isCompleted)?.values)
+    }
+
+    static func context(mode: TrackingMode, equipment: Equipment, planned: SetValues?, last: SetValues?) -> SpokenSetParser.Context {
         let unit = UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
-        let equipment = entry.exercise?.equipment ?? .other, sets = entry.sortedSets
-        return .init(mode: entry.mode, unit: unit,
+        return .init(mode: mode, unit: unit,
                      barKg: [.barbell, .plateLoaded, .smith, .tBar].contains(equipment) ? BarWeight.current(for: equipment, unit: unit) : 0,
                      isHandheld: equipment == .dumbbell || equipment == .kettlebell,
-                     planned: sets.first { !$0.isCompleted }?.values, last: sets.last(where: \.isCompleted)?.values)
+                     planned: planned, last: last)
     }
 
     // MARK: - 写入
@@ -118,6 +97,8 @@ enum SpokenSetWriter {
         func one(_ set: SetValues) -> String {
             let weight = "\(unit.number(set.weightKg)) \(unit.label)"
             switch mode {
+            // 还没定重量时只说次数
+            case .weightReps where set.weightKg == 0, .assisted where set.weightKg == 0: return set.text(.bodyweight, unit: unit)
             case .weightReps: return "\(weight) × \(set.reps)"
             case .bodyweight where set.weightKg > 0: return "+\(weight) × \(set.reps)"
             case .assisted: return "−\(weight) × \(set.reps)"

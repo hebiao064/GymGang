@@ -2155,7 +2155,7 @@
 /* 语音记组 */
 "说话的语言" = "Spoken language";
 "语音记组" = "Voice logging";
-"训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "During a workout, tap the microphone on the Lock Screen card or the workout page and say your weight and reps, such as “45 each side for 8”, “3 sets of 10 at 135”, or “same again”. You can also tell Siri “Log a set with GymGang”, or add Record Set to the Action button, Control Center, or the bottom of the Lock Screen.";
+"训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。没把握时会先问你。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "During a workout, tap the microphone on the Lock Screen card or the workout page and say your weight and reps, such as “45 each side for 8”, “3 sets of 10 at 135”, or “same again”.\n\nYou can also say “add squats, 4 sets of 8”, “add one more set”, or “what did I squat last time”. On iPhones with Apple Intelligence, “swap bench for push-ups”, “set rest to two minutes”, and “I’m done for today” work too. When GymGang isn’t sure, it asks first.\n\nYou can also tell Siri “Log a set with GymGang”, or add Record Set to the Action button, Control Center, or the bottom of the Lock Screen.";
 "说一组" = "Record Set";
 "说出重量和次数来记录" = "Say the weight and reps to log them";
 "跟随界面语言" = "Same as app language";
@@ -2182,7 +2182,22 @@
 "，再说一次重量和次数" = ". Say the weight and reps again.";
 "%@，对吗？" = "%@. Is that right?";
 "记好了，%@" = "Logged %@";
-"例如「80 公斤 8 个」「每边 20，10 个」" = "Try “185 for 8” or “45 each side, 10 reps”";
+"例如「每边 20，10 个」「加深蹲，4 组 8 个」" = "Try “45 each side for 10” or “add squats, 4 sets of 8”";
 "说出重量和次数，记到正在进行的训练里。" = "Say the weight and reps to log them in your current workout.";
 "操作" = "Action";
 "说一组时，语音由苹果的语音识别转成文字：手机支持时在本机完成，不支持时会发给苹果处理。我们收不到录音，App 也不保存录音。" = "When you record a set, Apple’s speech recognition turns what you say into text: on your iPhone when it supports that, or on Apple’s servers when it doesn’t. We never receive the audio, and the app doesn’t keep it.";
+"新加这个动作，记下 %@" = "New exercise, log %@";
+"改成 %@" = "Changed to %@";
+"加进训练" = "Added to workout";
+"加进训练，%@" = "Added to workout, %@";
+"再加 %@ 组" = "%@ more {1|set|sets}";
+"换成 %@" = "Swap for %@";
+"从这次训练里删掉" = "Remove from this workout";
+"已从这次训练里删掉" = "Removed from this workout";
+"多休息" = "Extra rest";
+"结束休息" = "Rest ended";
+"已撤销" = "Undone";
+"结束训练，保存已完成的 %@ 组" = "Finish the workout and save %@ completed {1|set|sets}";
+"最好 %@" = "Best %@";
+"没有可以撤销的" = "Nothing to undo";
+"训练已经变了，再说一次" = "The workout has changed. Please say it again.";

@@ -25,7 +25,7 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
 }
 
 enum VoiceError: Error, Equatable {
-    case noWorkout, noExercise, denied, needsApp, unavailable, microphone, silence
+    case noWorkout, noExercise, denied, needsApp, unavailable, microphone, silence, nothingToUndo, nothingDone, changed
     case notUnderstood(String)
 
     var message: String {
@@ -37,6 +37,9 @@ enum VoiceError: Error, Equatable {
         case .unavailable: tr("语音识别暂时不可用，稍后再试")
         case .microphone: tr("麦克风正被占用，稍后再试")
         case .silence: tr("没听到声音，再说一次")
+        case .nothingToUndo: tr("没有可以撤销的")
+        case .nothingDone: tr("还没有完成的组")
+        case .changed: tr("训练已经变了，再说一次")
         case .notUnderstood(let text): tr("没听懂「\(text)」")
         }
     }

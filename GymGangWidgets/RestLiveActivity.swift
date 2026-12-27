@@ -108,12 +108,12 @@ struct RestTimeText: View {
 struct TrainingStatus: View {
     let context: ActivityViewContext<RestActivityAttributes>
     var body: some View {
-        if let voice = context.state.voice, voice.phase != .logged {
+        if let voice = context.state.voice, voice.phase != .logged, voice.phase != .answer {
             VoiceStatusRow(voice: voice)
         } else {
             HStack(spacing: 10) {
                 RestStatusRow(context: context)
-                if context.state.voice != nil { VoiceButton(command: .undo) }
+                if context.state.voice?.phase == .logged { VoiceButton(command: .undo) }
                 VoiceButton(command: .record, prominent: true)
             }
         }
@@ -216,9 +216,9 @@ struct RestStatusRow: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     if let logged = context.state.voice {
-                        Text(logged.exercise ?? "").font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(logged.exercise.flatMap { $0.isEmpty ? nil : $0 } ?? context.attributes.workoutName).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
                         HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brand).accessibilityLabel(tr("已记下"))
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brand).accessibilityLabel(tr("完成"))
                             Text(logged.text).lineLimit(2).minimumScaleFactor(0.6)
                         }
                         .font(.subheadline.weight(.semibold))

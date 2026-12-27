@@ -1,0 +1,349 @@
+import Foundation
+import SwiftData
+
+/// 大模型的回答：只说想做什么、提到了哪个动作。数字不归它管，仍由规则从原话里读，免得编造。
+struct VoiceIntent: Equatable {
+    enum Kind: String, CaseIterable { case logSets, addExercise, replaceExercise, removeExercise, addSets, setRest, extendRest, skipRest, undo, finishWorkout, askHistory, unknown }
+    var kind: Kind
+    var exercise = ""
+    var newExercise = ""
+}
+
+/// 把一句话变成 VoiceAction。常用说法靠规则，马上有结果，没有网络也行；规则不认识的交给大模型分类，再在这里核对。
+@MainActor
+struct VoiceInterpreter {
+    let workout: Workout
+    /// 可以加进训练的全部动作
+    let library: [Exercise]
+    /// 没说动作名时指的是哪个
+    let current: WorkoutEntry?
+
+    init(workout: Workout, current: WorkoutEntry?, context: ModelContext) {
+        self.workout = workout
+        self.current = current
+        library = ((try? context.fetch(FetchDescriptor<Exercise>())) ?? []).filter { !$0.isHidden && !$0.isArchived }
+    }
+
+    // l10n: 以下是要听懂的说法，不是界面文字
+    private enum Say {
+        static let add = #"(^|[，,。；;])\s*((再|帮我|给我|我想|我要|想|要|请|然后)\s*)*(加上(?!斜)|加入|添加|新增|安排|加|接下来(我)?(想|要)?(做|练)?|下一个(动作)?(做|练|是)?|开始(做|练)|can you add|please add|add|throw in|next up is|next up|next is|let'?s do|let me do|start doing|put in|我?(还)?(想|要)(再)?(做|练)|can we do|i want to do|i wanna do)\s*(一个|个|一下|an?\b|some\b|the\b)?\s*(新)?(的)?(动作|练习|项目|new exercise|exercise|movement)?\s*[，,：:。.]*\s*"#
+        static let addSets = #"((再|多)?[加添补]|多做)(?!了)\s*(\S{1,3}?)\s*组|(\S+\s+more|another)\s+sets?\s+(of|on|for)\b|\S+\s+extra\s+sets?\b|\badd\s+(\S+)\s+(more\s+)?sets?\b"#
+        /// 「做了两组」是做完的
+        static let past = #"了|\b(did|done|finished|got|completed)\b"#
+        static let tired = #"等|累|喘|缓|没好|\btired\b|\bwait\b|\bhold on\b|\blonger\b|\bmore\b|\bnot ready\b"#
+        static let thisExercise = #"动作|这个|\bexercise\b|\bthis\b"#
+        static let another = #"来|再|\banother\b|\bsome\b|\bmore\b"#
+        static let more = #"再|多|另外|延长|\banother\b|\bmore\b|\bextra\b|\blonger\b"#
+        static let everyRest = #"每|组间|改|调|设|\bset\b|\bevery\b|\beach\b|\bbetween\b|\brests?\b"#
+        static let addWord = #"加|添|多|再|\badd\b|\bmore\b|\bextra\b|\banother\b"#
+        static let start = #"开始|继续|下一组|\bstart\b|\bnext\b|\bgo\b"#
+        static let lastTime = #"上次|上回|上周|\blast (time|week)\b"#
+        static let now = #"接下来|下一个|开始|现在|\bnext\b|\bstart\b|\bnow\b|let'?s do|let me do"#
+        static let question = #"最多|多少|多重|几公斤|什么|吗[？?。]?\s*$|最好|最高|最重|纪录|\bwhat\b|\bhow\b|\bbest\b|\brecord\b"#
+        static let best = #"最好|最多|最高|最重|最大|纪录|\bbest\b|\bmax\b|\brecord\b|\bpr\b"#
+        static let rest = #"休息|歇|\brest\b"#
+        static let correct = #"其实|应该是|说错|记错|不对|搞错|改成|更正|\bactually\b|\bi meant\b|\bcorrection\b|\bshould be\b"#
+        static let undo = #"^\s*(撤销|撤回|undo|undo that)[。.!！]?\s*$"#
+        static let skip = #"^\s*(跳过休息|结束休息|skip rest|skip the rest)[。.!！]?\s*$"#
+        static let finish = #"^\s*(我)?(要)?(结束|完成)(今天的|这次)?训练(了|吧)?[。.!！]?\s*$|\b(end|finish) (the |my |this )?workout\b"#
+        static let time = #"秒|分钟|小时|\bminutes?\b|\bseconds?\b|\bhours?\b"#
+        static let amountOfTime = #"([\d.]+|[一二两三四五六七八九十百半]+|\b(a|an|another|one|two|three|four|five|half an?)\b)\s*(more\s*)?个?半?\s*(秒钟?|分钟?|小时|会儿?|阵|minutes?|mins?|seconds?|secs?|hours?|bit|while)半?"#
+        static let between = #"之间|组间|\bbetween\b"#
+        static let change = #"换|删|去掉|不做|不练|不想|取消|\bswap\b|\breplace\b|\bremove\b|\bdelete\b|\bswitch\b|\bskip\b|\bcancel\b|\bscratch\b|\bundo\b"#
+        /// 「换成 60 公斤，8 个」说的是重量
+        static let newWeight = #"(换(成|到|了)?|switch(ed)? to)\s*([\d.]+|[一二两三四五六七八九十百]+)\s*(公斤|千克|斤|磅|kg|lbs?|pounds?|的|[，,\s]\s*\S)"#
+        static let aMinute = #"\b(another|a|one more|1 more)\s+minute\b"#
+    }
+
+    private func says(_ pattern: String, _ text: String) -> Range<String.Index>? { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) }
+
+    // MARK: - 规则
+
+    func rules(_ text: String) -> VoiceAction? {
+        if says(Say.undo, text) != nil { return .undo }
+        if says(Say.skip, text) != nil { return .skipRest }
+        if says(Say.finish, text) != nil { return .finishWorkout }
+        // 「上次卧推多重」里没有要记的东西
+        if says(Say.question, text) != nil {
+            guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mention(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }
+            return .history(exercise, best: says(Say.best, text) != nil)
+        }
+        if says(Say.change, text) != nil, says(Say.newWeight, text) == nil { return nil }
+        if let action = add(text) ?? moreSets(text) ?? addSimilar(text) { return action }
+        // 说了要加、要做，却没听懂是什么动作，不能当成做完了一组
+        if says(Say.addSets, text) != nil, says(Say.past, text) == nil, !SpokenSetParser.saysLoadOrReps(text) { return nil }
+        if let verb = addVerb(text), says(Say.now, String(text[verb])) != nil || SpokenSetParser.hasUnknownWords(String(text[verb.upperBound...])) { return nil }
+        return log(text)
+    }
+
+    /// 加深蹲、加一个动作，高位下拉，4 组 12 个
+    private func add(_ text: String) -> VoiceAction? {
+        guard let rest = afterVerb(text), let named = mention(in: rest) else { return nil }
+        switch named.what {
+        case .exercise(let exercise): return .add(exercise, plan: plan(named.rest, for: exercise), startsNow: says(Say.now, text) != nil, isGuess: named.isLoose)
+        // 已经在训练里：「加两组卧推」是加组，「加卧推」没什么可做的
+        case .entry: return nil
+        }
+    }
+
+    /// 「80 公斤 8 个，加……」前半句是成绩，不算
+    private func addVerb(_ text: String) -> Range<String.Index>? { says(Say.add, text).flatMap { SpokenSetParser.hasNumber(String(text[..<$0.lowerBound])) ? nil : $0 } }
+    private func afterVerb(_ text: String) -> String? { addVerb(text).map { String(text[$0.upperBound...]) } }
+
+    /// 名字说得不全或不太一样：找最像的，先问再加
+    private func addSimilar(_ text: String) -> VoiceAction? {
+        guard let rest = afterVerb(text), says(Say.rest, text) == nil, says(Say.time, text) == nil, SpokenSetParser.hasUnknownWords(rest) else { return nil }
+        let name = String(rest.prefix { !$0.isNumber && !"，,。.一二两三四五六七八九十".contains($0) })   // l10n: 要听懂的说法
+        guard let found = exerciseNamed(name), !isInWorkout(found.exercise) else { return nil }
+        return .add(found.exercise, plan: plan(String(rest.dropFirst(name.count)), for: found.exercise), startsNow: says(Say.now, text) != nil, isGuess: true)
+    }
+
+    private func isInWorkout(_ exercise: Exercise) -> Bool { entries.contains { $0.exercise === exercise } }
+
+    private func moreSets(_ text: String) -> VoiceAction? {
+        guard let phrase = says(Say.addSets, text), says(Say.past, text) == nil else { return nil }
+        let named = mention(in: text)
+        guard let entry = named?.entry ?? current, named?.exercise == nil, let count = setCount(String(text[phrase])) else { return nil }
+        // 「加 5 公斤做两组」说的是成绩
+        guard !SpokenSetParser.saysLoadOrReps(text) else { return nil }
+        // 提到了别的词，可能是没认出来的动作
+        if named == nil, SpokenSetParser.hasUnknownWords(text.replacingCharacters(in: phrase, with: " ")) { return nil }
+        return .addSets(count, entry)
+    }
+
+    private func log(_ text: String) -> VoiceAction? {
+        var named = mention(in: text)
+        // 「肩推」是简称，训练里的「坐姿哑铃推举」也算，但要先问
+        if let name = named, name.exercise != nil, !name.isFull, let entry = entries.first(where: { $0.spokenNames.contains { $0.contains(name.said) } }) {
+            (named!.what, named!.isLoose) = (.entry(entry), true)
+        }
+        if case .exercise(let exercise)? = named?.what {
+            // 「再来个腿弯举」没说成绩，是想加上
+            if !SpokenSetParser.hasNumber(named!.rest) { return says(Say.another, text) == nil ? nil : .add(exercise, plan: [], startsNow: false, isGuess: true) }
+            guard !saysOnlyTime(text, exercise.mode), let result = SpokenSetParser.parse(named!.rest, in: Self.context(for: exercise)) else { return nil }
+            return .logNew(result, exercise)
+        }
+        guard let entry = named?.entry ?? current, !saysOnlyTime(text, entry.mode) else { return nil }
+        var context = SpokenSetWriter.context(for: entry)
+        let rest = named?.rest ?? text
+        // 「上一组其实只做了 6 个」是改刚才那组，不是又做了一组
+        if says(Say.correct, text) != nil, let set = lastDone(named?.entry) {
+            context = SpokenSetWriter.context(for: set.entry ?? entry)
+            (context.planned, context.last) = (set.values, set.values)
+            guard let result = SpokenSetParser.parse(rest, in: context), result.sets.count == 1, var values = result.sets.first else { return nil }
+            values.kind = result.kind ?? set.kind
+            values.incline = set.incline
+            if values.rpe == 0 { values.rpe = set.rpe }
+            return .correct(values, set)
+        }
+        guard var result = SpokenSetParser.parse(rest, in: context) else { return nil }
+        // 光一个「一」多半是别的意思，例如 that last one
+        if entry.mode.usesReps, result.sets.count == 1, result.sets[0].reps == 1, !SpokenSetParser.saysWork(rest) { return nil }
+        // 可能说的是别的动作，让用户看一眼记到了哪里
+        if named?.isLoose == true || SpokenSetParser.hasUnknownWords(rest) { result.needsCheck = true }
+        return .log(result, entry)
+    }
+
+    /// 「再给我一分钟」「休息改成 90 秒」说的不是成绩
+    private func saysOnlyTime(_ text: String, _ mode: TrackingMode) -> Bool {
+        let isRest = says(Say.rest, text) != nil
+        // 计时动作里「休息两分钟」不能当成做了两分钟
+        guard mode.usesReps else { return isRest }
+        guard isRest || says(Say.time, text) != nil else { return false }
+        if isRest, says(Say.between, text) != nil { return true }
+        return !SpokenSetParser.saysWork(text.replacingOccurrences(of: Say.amountOfTime, with: " ", options: [.regularExpression, .caseInsensitive]))
+    }
+
+    private func lastDone(_ entry: WorkoutEntry?) -> SetEntry? {
+        (entry?.sortedSets ?? workout.completedSets).filter { $0.isCompleted && $0.completedAt != nil }.max { ($0.completedAt!, $0.order) < ($1.completedAt!, $1.order) }
+    }
+
+    // MARK: - 核对大模型的回答
+
+    func check(_ intent: VoiceIntent, _ text: String) -> VoiceAction? {
+        // 名字必须是原话里有的，模型偶尔会编一个
+        let spoken = ExerciseNames.key(text)
+        func heard(_ name: String) -> String? { name.isEmpty || !spoken.contains(ExerciseNames.key(name)) ? nil : name }
+        var name = heard(intent.exercise), newName = heard(intent.newExercise)
+        // 模型有时会翻译或编造名字，这时直接从原话里找
+        let isMadeUp = !intent.exercise.isEmpty && name == nil || !intent.newExercise.isEmpty && newName == nil
+        if isMadeUp || (intent.kind == .replaceExercise && newName == nil) {
+            let said = saidNames(in: text)
+            if intent.kind == .replaceExercise { (name, newName) = (said.count > 1 ? said[0] : nil, said.last) } else { name = said.first ?? name }
+        }
+        /// 说了名字却不在训练里时不能乱猜成当前动作
+        let entry = name.map { entryNamed($0) } ?? current
+        switch intent.kind {
+        case .logSets, .unknown:
+            return nil
+        case .addExercise:
+            guard let name, let found = exerciseNamed(name), !isInWorkout(found.exercise) else { return nil }
+            return .add(found.exercise, plan: plan(afterVerb(text) ?? text, for: found.exercise), startsNow: says(Say.now, text) != nil, isGuess: found.isGuess)
+        case .replaceExercise:
+            guard let newName, let found = exerciseNamed(newName) else { return nil }
+            // 「用哑铃卧推代替杠铃卧推」，模型会把新旧填反
+            if let name, name != newName, let entry = entries.first(where: { $0.exercise === found.exercise }), let other = exerciseNamed(name), !isInWorkout(other.exercise) { return .replace(entry, other.exercise) }
+            // 模型有时把新动作填到两个空里
+            guard let old = name == newName ? current : entry, old.exercise !== found.exercise else { return nil }
+            return .replace(old, found.exercise)
+        case .removeExercise:
+            // 没说是哪个动作：「刚才多记了一组，去掉」要撤销的是那一组，不是整个动作
+            if name == nil, says(Say.thisExercise, text) == nil { return .undo }
+            return entry.map { .remove($0) }
+        case .addSets:
+            guard says(Say.addWord, text) != nil else { return says(Say.start, text) == nil ? nil : .skipRest }
+            guard let entry, !SpokenSetParser.saysLoadOrReps(text) else { return nil }
+            return .addSets(setCount(text) ?? 1, entry)
+        case .setRest:
+            guard let entry = entry ?? current, let seconds = seconds(text), (5...1800).contains(seconds) else { return nil }
+            // 「再给我一分钟」只管这一次
+            if says(Say.more, text) != nil, says(Say.everyRest, text) == nil { return .extendRest(seconds) }
+            return .setRest(seconds, entry)
+        case .extendRest, .skipRest:
+            // 「再给我一分钟」「等等，我还累」不可能是跳过休息
+            if intent.kind == .skipRest, says(Say.time, text) == nil, says(Say.tired, text) == nil { return .skipRest }
+            return .extendRest(min(1800, max(5, seconds(text) ?? (says(Say.aMinute, text) == nil ? 30 : 60))))
+        case .undo: return .undo
+        case .finishWorkout: return .finishWorkout
+        case .askHistory:
+            guard let exercise = name.flatMap({ entryNamed($0)?.exercise ?? exerciseNamed($0)?.exercise }) ?? (name == nil ? current?.exercise : nil) else { return nil }
+            return .history(exercise, best: says(Say.best, text) != nil)
+        }
+    }
+
+    /// 原话里依次提到的动作
+    private func saidNames(in text: String) -> [String] {
+        var text = text, found: [(String, Int)] = []
+        while found.count < 3, let hit = mention(in: text) {
+            guard let range = text.range(of: hit.said) else { break }
+            found.append((hit.said, text.distance(from: text.startIndex, to: range.lowerBound)))
+            // 占住位置，后面的先后顺序才对
+            text.replaceSubrange(range, with: String(repeating: " ", count: hit.said.count))
+        }
+        return found.sorted { $0.1 < $1.1 }.map(\.0)
+    }
+
+    private func seconds(_ text: String) -> Int? {
+        SpokenSetParser.parse(text, in: .init(mode: .duration))?.sets.first?.durationSeconds
+    }
+
+    private func setCount(_ text: String) -> Int? {
+        SpokenSetParser.setCount(text).flatMap { (1...10).contains($0) ? $0 : nil }
+    }
+
+    private func plan(_ text: String, for exercise: Exercise) -> [SetValues] {
+        guard var result = SpokenSetParser.parse(text, in: Self.context(for: exercise)) else { return [] }
+        // 说了每组怎么做、没说几组，就排 3 组
+        if result.sets.count == 1, SpokenSetParser.setCount(text) == nil { result.sets = Array(repeating: result.sets[0], count: 3) }
+        return result.sets
+    }
+
+    static func context(for exercise: Exercise) -> SpokenSetParser.Context {
+        let last = WorkoutService.lastSets(exercise).first?.values
+        return SpokenSetWriter.context(mode: exercise.mode, equipment: exercise.equipment, planned: last ?? SetValues(reps: exercise.mode.usesReps ? 10 : 0), last: nil)
+    }
+
+    // MARK: - 说的是哪个动作
+
+    struct Mention {
+        enum What {
+            case entry(WorkoutEntry), exercise(Exercise)
+            @MainActor var names: [String] {
+                switch self {
+                case .entry(let e): e.spokenNames
+                case .exercise(let e): e.spokenNames
+                }
+            }
+        }
+        var what: What
+        /// 去掉动作名之后的话，免得名字里的数字被当成成绩
+        var rest: String
+        /// 原话里的动作名
+        var said = ""
+        var isFull = true
+        /// 器材对不上，要先问
+        var isLoose = false
+        var entry: WorkoutEntry? { if case .entry(let e) = what { e } else { nil } }
+        var exercise: Exercise? { if case .exercise(let e) = what { e } else { nil } }
+    }
+
+    private var entries: [WorkoutEntry] { workout.sortedEntries }
+
+    /// 先在训练里找，再到动作库里找。「上斜卧推」里也有「卧推」，所以取最长的；一样长时以训练里的为准。
+    func mention(in text: String) -> Mention? {
+        let words = ExerciseNames.words(text)
+        var best: (what: Mention.What, hit: ExerciseNames.Hit)?
+        for entry in [current].compactMap({ $0 }) + entries {
+            if let hit = ExerciseNames.find(ExerciseNames.forms(of: entry.spokenNames), in: words), hit.length > best?.hit.length ?? 0 { best = (.entry(entry), hit) }
+        }
+        let found = library.compactMap { exercise in
+            ExerciseNames.find(ExerciseNames.forms(of: exercise.spokenNames), in: words).flatMap { hit in hit.length > best?.hit.length ?? 0 ? (exercise, hit) : nil }
+        }
+        if let longest = found.map(\.1.length).max() {
+            let top = found.filter { $0.1.length == longest }, full = top.filter(\.1.isFull)
+            if let exercise = preferred((full.isEmpty ? top : full).map(\.0)) { best = (what(exercise), top.first { $0.0 === exercise }!.1) }
+        }
+        // 「腿弯举」不是「弯举」：名字的一部分比简称更长时，用更长的
+        if let range = ExerciseNames.literalPart(of: text, longerThan: best?.hit.length ?? 0, extra: entries.map(\.exerciseName)) {
+            let part = String(text[range]), hit = ExerciseNames.Hit(range: range, length: part.count, isFull: false)
+            func has(_ names: [String]) -> Bool { names.contains { $0.contains(part) } }
+            if let entry = entries.first(where: { has($0.spokenNames) }) { best = (.entry(entry), hit) }
+            else if let exercise = preferred(library.filter { has($0.spokenNames) }) { best = (.exercise(exercise), hit) }
+        }
+        guard var best else { return nil }
+        // 「哑铃弯举」不能当成杠铃弯举
+        var isLoose = false
+        if let gear = ExerciseNames.gear(before: best.hit.range, in: text) {
+            let word = text[gear].trimmingCharacters(in: .whitespaces)
+            func has(_ names: [String]) -> Bool { names.contains { $0.localizedCaseInsensitiveContains(word) } }
+            if !has(best.what.names) {
+                let range = gear.lowerBound..<best.hit.range.upperBound, said = String(text[range])
+                func extra(_ names: [String]) -> Int? { has(names) ? names.compactMap { ExerciseNames.extra(said, in: $0) }.min().flatMap { $0 <= 2 ? $0 : nil } : nil }
+                let near = library.compactMap { e in extra(e.spokenNames).map { (e, $0) } }, least = near.map(\.1).min()
+                if let entry = entries.first(where: { extra($0.spokenNames) != nil }) { best.what = .entry(entry) }
+                else if let exercise = preferred(near.filter { $0.1 == least }.map(\.0)) { best.what = .exercise(exercise) }
+                else { isLoose = true }
+                best.hit = .init(range: range, length: best.hit.length, isFull: false)
+            }
+        }
+        return Mention(what: best.what, rest: text.replacingCharacters(in: best.hit.range, with: " "), said: String(text[best.hit.range]), isFull: best.hit.isFull, isLoose: isLoose)
+    }
+
+    private func what(_ exercise: Exercise) -> Mention.What { entries.first { $0.exercise === exercise }.map { .entry($0) } ?? .exercise(exercise) }
+
+    private func entryNamed(_ name: String) -> WorkoutEntry? {
+        let named = mention(in: name)
+        if let entry = named?.entry { return entry }
+        // 说全了名字而训练里没有，就不是训练里名字相近的那个
+        if named?.isFull == true { return nil }
+        func extra(_ entry: WorkoutEntry) -> Int? { entry.spokenNames.compactMap { ExerciseNames.extra(name, in: $0) }.min() }
+        return entries.compactMap { entry in extra(entry).map { (entry, $0) } }.min { $0.1 < $1.1 }?.0
+    }
+
+    /// 只说了一部分时找最接近的；isGuess 表示不太确定，要先问用户
+    private func exerciseNamed(_ name: String) -> (exercise: Exercise, isGuess: Bool)? {
+        if let what = mention(in: name)?.what {
+            switch what {
+            case .exercise(let exercise): return (exercise, false)
+            case .entry(let entry): if let exercise = entry.exercise { return (exercise, false) }
+            }
+        }
+        let partial = library.compactMap { e in e.spokenNames.compactMap { ExerciseNames.extra(name, in: $0) }.min().map { (e, $0) } }
+        if let least = partial.map(\.1).min(), let exercise = preferred(partial.filter { $0.1 == least }.map(\.0)) { return (exercise, least > 2) }
+        let similar = library.map { e in (e, e.spokenNames.map { ExerciseNames.similarity(name, $0) }.max() ?? 0) }.filter { $0.1 >= 0.5 }
+        guard let top = similar.map(\.1).max(), let exercise = preferred(similar.filter { $0.1 == top }.map(\.0)) else { return nil }
+        return (exercise, true)
+    }
+
+    /// 动作库里常见的排在前面
+    private static let order = Dictionary(uniqueKeysWithValues: ExerciseCatalog.items.enumerated().map { ($1.key, $0) })
+
+    /// 同样匹配时：最近练过的 > 收藏的 > 不用辅助的 > 杠铃、哑铃…… > 动作库里靠前的
+    private func preferred(_ candidates: [Exercise]) -> Exercise? {
+        guard candidates.count > 1 else { return candidates.first }
+        func rank(_ e: Exercise) -> (Date, Int, Int, Int, Int) {
+            (e.finishedEntries.first?.workout?.startedAt ?? .distantPast, e.isFavorite ? 1 : 0, e.mode == .assisted ? 0 : 1, -(Equipment.allCases.firstIndex(of: e.equipment) ?? 99), -(Self.order[e.seedKey] ?? 999))
+        }
+        return candidates.map { ($0, rank($0)) }.max { $0.1 < $1.1 }?.0
+    }
+}

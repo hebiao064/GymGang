@@ -34,6 +34,37 @@ enum SpokenSetParser {
         return result
     }
 
+    /// 有没有提到重量或次数
+    static func saysLoadOrReps(_ text: String) -> Bool {
+        tokens(text).contains { [.word(.kg), .word(.jin), .word(.lb), .word(.reps), .word(.perSide), .word(.perSideAfter)].contains($0) }
+    }
+
+    static func hasNumber(_ text: String) -> Bool { tokens(written(text, .weightReps)).contains { if case .number = $0 { true } else { false } } }
+
+    /// 有没有说成绩：重量、次数、几组，或者至少两个数
+    static func saysWork(_ text: String) -> Bool {
+        saysLoadOrReps(text) || setCount(text) != nil || tokens(text).filter { if case .number = $0 { true } else { false } }.count >= 2
+    }
+
+    /// 除了成绩和「我刚才做了」这类话，还有没有听不懂的词。可能是没认出来的动作名，不能装作没听见。
+    static func hasUnknownWords(_ text: String) -> Bool {
+        let rest = scan(text).unknown.replacingOccurrences(of: filler, with: " ", options: [.regularExpression, .caseInsensitive])
+        return rest.split { !$0.isLetter }.contains { word in
+            word.first!.isASCII ? word.count >= 3 : word.count >= 2 && !word.allSatisfy { "推拉蹲举练".contains($0) }
+        }
+    }
+
+    private static let filler = #"比上|比刚才|一点|一直|有点|换成|换到|换了|我们|我|你|刚刚|刚才|刚|这|那|的|了|是|都|在|又|就|也|还|有|呢|啊|嗯|呃|哦|额|噢|哎|好|吧|吗|嘛|呀|完|得|地|过|今天|感觉|觉得|轻松|很|太|挺|比较|累|难|大概|差不多|左右|杠铃|哑铃|器械|重|力|现在|终于|应该|其实|只|全部|全|每|第|可以|结束|动作|正式|训练|帮|给|记录|记|写|来|再|到|从|把|休息|"#
+        + #"\b(switched to|switch to|did|just|got|get|was|were|the|that|this|these|those|today|hit|pushed|pulled|lifted|okay|yeah|barbell|dumbbells?|machine|bar|pretty|easy|hard|heavy|light|felt|feels|about|around|each|per|all|weight|now|here|have|had|log|record|please|working|only|actually|rest|total|time|times|every|one|and|then|its|it's|for|with|from|they|them|some|more|round)\b"#
+
+    /// 「加两组」「add another set」里的组数
+    static func setCount(_ text: String) -> Int? {
+        let tokens = tokens(text)
+        guard let i = tokens.firstIndex(of: .word(.sets)) else { return nil }
+        for token in tokens[..<i].reversed() { if case .number(let n) = token { return Int(n) } }
+        return tokens[..<i].contains(.word(.same)) ? 1 : nil
+    }
+
     // MARK: - 分词
 
     enum Word {
@@ -79,29 +110,38 @@ enum SpokenSetParser {
     /// 英文听写会把 one thirty five 写成 1:35，把 and a half 写成 1/2
     private static func written(_ text: String, _ mode: TrackingMode) -> String {
         text.replacingOccurrences(of: #"\b([1-9]):(\d\d)\b"#, with: mode == .duration || mode == .cardio ? "$1分$2秒" : "$1$2", options: .regularExpression)
+            // 「轻一点」「一直」里没有数；「一点五」还是 1.5
+            .replacingOccurrences(of: #"(?<![\d十百])一(点(?![\d一二三四五六七八九])|直|起|定|般|些|阵|会儿?)"#, with: " ", options: .regularExpression)
+            // 「比上次少一个」不是又做了一个
+            .replacingOccurrences(of: #"比\S{1,4}?[多少]了?\s*[\d一二两三四五六]+\s*[个次下]"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"(\d)\s*(½|\s1/2)"#, with: "$1.5", options: .regularExpression)
     }
 
-    static func tokens(_ text: String) -> [Token] {
+    static func tokens(_ text: String) -> [Token] { scan(text).tokens }
+
+    /// unknown 是不认识的部分，认识的地方留空格
+    private static func scan(_ text: String) -> (tokens: [Token], unknown: String) {
         var text = text.folding(options: [.widthInsensitive, .caseInsensitive], locale: nil)
         for (wrong, right) in homophones { text = text.replacingOccurrences(of: wrong, with: right, options: .regularExpression) }
         // 「62点5」；「两个 20 的哑铃」里的「两个」不是次数
         text = text.replacingOccurrences(of: #"(\d)点(\d)"#, with: "$1.$2", options: .regularExpression)
         text = text.replacingOccurrences(of: #"[两2]\s*[个只]\s*(?=\d+(\.\d+)?\s*(公斤|千克|kg|磅|斤)?\s*的)"#, with: " ", options: .regularExpression)
         let chars = Array(text)
-        var result: [Token] = [], i = 0
+        var result: [Token] = [], unknown = "", i = 0
         func isLetter(_ index: Int) -> Bool { chars.indices.contains(index) && chars[index].isASCII && chars[index].isLetter }
         while i < chars.count {
             // 第三组
             if chars[i] == "第", let (_, end) = number(chars, i + 1), end < chars.count, chars[end] == "组" {
-                result.append(.word(.setMark)); i = end + 1; continue
+                result.append(.word(.setMark)); unknown += " "; i = end + 1; continue
             }
-            if let (word, end) = lookUp(chars, i, isLetter) { result.append(.word(word)); i = end; continue }
-            if let (value, end) = number(chars, i) { result.append(.number(value)); i = end; continue }
+            if let (word, end) = lookUp(chars, i, isLetter) { result.append(.word(word)); unknown += " "; i = end; continue }
+            if let (value, end) = number(chars, i) { result.append(.number(value)); unknown += " "; i = end; continue }
             // 不认识的英文整个跳过，免得从单词中间开始认
+            let start = i
             if isLetter(i) { while isLetter(i) { i += 1 } } else { i += 1 }
+            unknown += String(chars[start..<i])
         }
-        return result
+        return (result, unknown)
     }
 
     private static func lookUp(_ chars: [Character], _ start: Int, _ isLetter: (Int) -> Bool) -> (Word, Int)? {
@@ -335,6 +375,7 @@ enum SpokenSetParser {
                     if word(i) == .reps { i += 1 }
                     result += isSets ? [.count(Int(n)), .reps(reps)] : [.weight(context.unit.toKg(n)), .reps(reps)]
                     if isSets, word(i) == .times { hint = .toWeight; i += 1 }   // 3x8x80
+                case .half? where word(i + 1) == .minutes: result.append(.duration(Int(n * 60 + 30))); i += 2   // 2 and a half minutes
                 case .half?: result.append(.bare(n + 0.5, hint: hinted)); i += 1
                 default: result.append(signed == 0 ? .bare(n, hint: hinted) : .change(signed * context.unit.toKg(n)))
                 }
@@ -470,6 +511,8 @@ enum SpokenSetParser {
             var needsCheck = false
             var sets: [SetValues] = []
             for item in items {
+                // 「休息两分钟」里只有时间，不是做了一组
+                if context.mode.usesReps, item.reps == nil, !item.hasLoad, item.hasWork { return nil }
                 var set = base ?? SetValues()
                 (set.rpe, set.kind) = (item.rpe.map { min(10, max(6, $0)) } ?? 0, .normal)
                 if let weight = item.weight { set.weightKg = weight }

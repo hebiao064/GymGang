@@ -20,10 +20,12 @@ struct VoiceBar: View {
             card("checkmark.circle.fill", note.text, tr("已记下")) {
                 button(tr("撤销"), "arrow.uturn.backward") { logger.undo() }
             }
-            .task(id: logger.logCount) {
-                try? await Task.sleep(for: .seconds(6))
-                if !Task.isCancelled, case .logged = logger.phase { logger.dismiss() }
+            .task(id: logger.logCount) { await hide(after: 6) }
+        case .answer(let note):
+            card("checkmark.circle.fill", note.text, tr("完成")) {
+                button(tr("关闭"), "xmark") { logger.dismiss() }
             }
+            .task(id: logger.logCount) { await hide(after: 10) }
         case .failed(let error):
             card("exclamationmark.circle.fill", error.message, error == .denied ? tr("到系统设置里打开后就能用") : VoiceExample.text) {
                 button(tr("关闭"), "xmark") { logger.dismiss() }
@@ -33,6 +35,15 @@ struct VoiceBar: View {
                     button(tr("重说"), "mic.fill", prominent: true) { record() }
                 }
             }
+        }
+    }
+
+    private func hide(after seconds: Double) async {
+        try? await Task.sleep(for: .seconds(seconds))
+        guard !Task.isCancelled else { return }
+        switch logger.phase {
+        case .logged, .answer: logger.dismiss()
+        default: break
         }
     }
 

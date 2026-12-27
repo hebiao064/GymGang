@@ -10,7 +10,7 @@ enum VoiceCommand: String {
 
 /// 提示用户可以怎么说
 enum VoiceExample {
-    static var text: String { tr("例如「80 公斤 8 个」「每边 20，10 个」") }
+    static var text: String { tr("例如「每边 20，10 个」「加深蹲，4 组 8 个」") }
 }
 
 /// 开始听。系统要求录音期间一直显示实时活动。

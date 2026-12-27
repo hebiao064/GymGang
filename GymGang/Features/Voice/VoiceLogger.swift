@@ -2,7 +2,7 @@ import Observation
 import SwiftData
 import UIKit
 
-/// 语音记组的全过程：听 → 听懂 → 写进训练 → 可以撤销。界面、锁屏按钮、控制中心和 Siri 都走这里。
+/// 语音助手的全过程：听 → 听懂 → 执行 → 可以撤销。界面、锁屏按钮、控制中心和 Siri 都走这里。
 @MainActor @Observable
 final class VoiceLogger {
     static let shared: VoiceLogger = {
@@ -13,15 +13,14 @@ final class VoiceLogger {
     }()
 
     struct Proposal {
-        let entry: WorkoutEntry
-        let result: SpokenSetParser.Result
+        let action: VoiceAction
         let note: Note
     }
     /// 「杠铃卧推 · 80 kg × 8」
     struct Note {
         var exercise: String
-        var sets: String
-        var text: String { "\(exercise) · \(sets)" }
+        var detail: String
+        var text: String { exercise.isEmpty ? detail : "\(exercise) · \(detail)" }
     }
     enum Phase {
         case idle, starting
@@ -31,6 +30,8 @@ final class VoiceLogger {
         /// 可能听错了，先给用户看一眼
         case check(Proposal)
         case logged(Note)
+        /// 回答问题，或做了不能撤销的事
+        case answer(Note)
         case failed(VoiceError)
     }
 
@@ -39,15 +40,19 @@ final class VoiceLogger {
     private(set) var logCount = 0
     private(set) var lastEntry: WorkoutEntry?
 
-    /// 规则听不懂时的后备，例如交给服务器上的大模型。没有设置就直接提示没听懂。
-    @ObservationIgnored var fallback: ((String, SpokenSetParser.Context) async -> SpokenSetParser.Result?)?
+    /// 规则听不懂时来判断想做什么；没有就直接提示没听懂
+    @ObservationIgnored var assistant: VoiceAssistant? = VoiceAssistants.onDevice()
     /// 停顿多久算说完：已经听懂时短一些，话没说全时多等一会儿
     @ObservationIgnored var pauses = (complete: 1.4, partial: 3.0, silence: 7.0, longest: 25.0)
 
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private let source: SpeechSource
     @ObservationIgnored private let timer: RestTimer
-    @ObservationIgnored private var undoable: SpokenSetWriter.Undo?
+    @ObservationIgnored private var undoable: (() -> Void)?
+    /// 刚加的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
+    @ObservationIgnored private var focus: (entry: WorkoutEntry, since: Date)?
+    /// 这一轮用的动作名单，不用每听到几个字就重读一遍
+    @ObservationIgnored private var interpreter: VoiceInterpreter?
     @ObservationIgnored private var pauseTask: Task<Void, Never>?
     @ObservationIgnored private var limitTask: Task<Void, Never>?
     @ObservationIgnored private var lastShown = Date.distantPast
@@ -94,12 +99,14 @@ final class VoiceLogger {
         let round = round
         do {
             guard let workout else { throw VoiceError.noWorkout }
-            guard let current = SpokenSetWriter.current(in: workout) else { throw VoiceError.noExercise }
             phase = .starting
+            let interpreter = makeInterpreter(workout)
+            self.interpreter = interpreter
+            assistant?.prepare()
             // 必须先有实时活动，系统才允许在后台录音
             show(.init(phase: .listening, text: ""))
             await LiveActivityController.flush()
-            try await source.start(hints: Self.hints(for: workout, current: current)) { [weak self] in self?.receive($0, round) }
+            try await source.start(hints: Self.hints(interpreter)) { [weak self] in self?.receive($0, round) }
             // 麦克风还没打开完就点了取消，要马上关掉，不能在背后继续录
             guard round == self.round else { return source.close(nil) }
             if case .starting = phase { phase = .listening("") }
@@ -134,7 +141,7 @@ final class VoiceLogger {
         }
         // 锁屏上不用逐字刷新
         if Date().timeIntervalSince(lastShown) > 0.4 { show(.init(phase: .listening, text: text)) }
-        wait(understand(text).map { $0.result.needsCheck ? pauses.partial : pauses.complete } ?? pauses.partial, round)
+        wait(interpreter?.rules(text).map { $0.needsCheck ? pauses.partial : pauses.complete } ?? pauses.partial, round)
     }
 
     private func wait(_ seconds: Double, _ round: Int) {
@@ -161,54 +168,77 @@ final class VoiceLogger {
 
     private func settle(_ texts: [String], _ round: Int) async {
         guard let text = texts.first else { return fail(.silence) }
-        let understood = texts.lazy.compactMap(understand)
-        // 第一种写法有疑问时，看看其他写法有没有更合理的
-        var found = understood.first { !$0.result.needsCheck } ?? understood.first
-        if found == nil, let fallback, let workout, let target = SpokenSetWriter.target(of: text, in: workout) {
-            // 猜出来的一律先确认
-            if var result = await fallback(text, SpokenSetWriter.context(for: target.entry)) { result.needsCheck = true; found = (target.entry, result) }
-            guard round == self.round else { return }
+        guard let action = await understand(texts) else {
+            if round == self.round { fail(interpreter?.current == nil ? .noExercise : .notUnderstood(text)) }
+            return
         }
-        guard let found else { return fail(.notUnderstood(text)) }
-        if found.result.needsCheck {
-            let proposal = Proposal(entry: found.entry, result: found.result, note: note(found.result, of: found.entry))
+        guard round == self.round, let runner else { return }
+        if case .finishWorkout = action, runner.workout.completedSets.isEmpty { return fail(.nothingDone) }
+        if action.needsCheck {
+            let proposal = Proposal(action: action, note: runner.describe(action))
             phase = .check(proposal)
             source.close(.ask)
-            show(.init(phase: .check, text: proposal.note.sets, exercise: proposal.note.exercise))
+            show(.init(phase: .check, text: proposal.note.detail, exercise: proposal.note.exercise))
         } else {
             source.close(.go)
-            commit(found.result, to: found.entry)
+            perform(action)
         }
     }
 
-    private func understand(_ text: String) -> (entry: WorkoutEntry, result: SpokenSetParser.Result)? {
-        guard let workout, let target = SpokenSetWriter.target(of: text, in: workout) else { return nil }
-        return SpokenSetParser.parse(target.text, in: SpokenSetWriter.context(for: target.entry)).map { (target.entry, $0) }
+    private func understand(_ texts: [String]) async -> VoiceAction? {
+        guard let interpreter, let text = texts.first else { return nil }
+        // 第一种写法有疑问时，看看其他写法有没有更合理的
+        let ruled = texts.lazy.compactMap(interpreter.rules)
+        if let action = ruled.first(where: { !$0.needsCheck }) ?? ruled.first { return action }
+        guard let intent = await assistant?.intent(of: text) else { return nil }
+        return interpreter.check(intent, text)
     }
 
-    // MARK: - 记
+    private func makeInterpreter(_ workout: Workout) -> VoiceInterpreter {
+        VoiceInterpreter(workout: workout, current: current(in: workout), context: container!.mainContext)
+    }
+
+    private func current(in workout: Workout) -> WorkoutEntry? {
+        if let focus, focus.entry.modelContext != nil, focus.entry.workout === workout, !(workout.completedSets.contains { ($0.completedAt ?? .distantPast) > focus.since }) { return focus.entry }
+        return SpokenSetWriter.current(in: workout)
+    }
+
+    private var runner: VoiceActionRunner? {
+        guard let workout, let context = container?.mainContext else { return nil }
+        return VoiceActionRunner(workout: workout, context: context, timer: timer)
+    }
+
+    // MARK: - 做
 
     func confirm() {
         guard case .check(let proposal) = phase else { return }
-        guard proposal.entry.modelContext != nil, let workout, proposal.entry.workout === workout else { return cancel() }
-        commit(proposal.result, to: proposal.entry)
+        perform(proposal.action)
     }
 
-    private func commit(_ result: SpokenSetParser.Result, to entry: WorkoutEntry) {
-        guard let context = container?.mainContext else { return }
-        let note = note(result, of: entry)
-        undoable = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
-        lastEntry = entry
+    private func perform(_ action: VoiceAction) {
+        if case .undo = action {
+            guard undoable != nil else { return fail(.nothingToUndo) }
+            undoable?()
+            undoable = nil
+        }
+        let wasBusy = workout.flatMap(current(in:))?.sets?.contains { !$0.isCompleted } == true
+        guard let runner, let outcome = runner.run(action) else { return fail(.changed) }
+        switch action {
+        case .undo, .history: break
+        default: undoable = outcome.undo
+        }
+        if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { focus = (entry, Date()) }
+        lastEntry = outcome.entry
         logCount += 1
-        phase = .logged(note)
+        phase = outcome.undo == nil ? .answer(outcome.note) : .logged(outcome.note)
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-        show(.init(phase: .logged, text: note.sets, exercise: note.exercise))
+        show(.init(phase: outcome.undo == nil ? .answer : .logged, text: outcome.note.detail, exercise: outcome.note.exercise))
     }
 
     func undo() {
-        guard let undoable, let context = container?.mainContext else { return }
+        guard let undoable else { return }
         self.undoable = nil
-        SpokenSetWriter.revert(undoable, in: context, timer: timer)
+        undoable()
         dismiss()
     }
 
@@ -243,24 +273,28 @@ final class VoiceLogger {
 
     // MARK: - Siri
 
-    enum Reply { case logged(Note), check(Note) }
+    enum Reply { case done(Note), check(Proposal) }
 
-    /// Siri 已经把话转成了文字。confirmed 表示用户听过一遍并同意了。
-    func log(_ text: String, confirmed: Bool = false) throws -> Reply {
+    /// Siri 已经把话转成了文字。需要确认时由 Siri 问，用户同意后调用 confirm(_:)。
+    func handle(_ text: String) async throws -> Reply {
         guard let workout else { throw VoiceError.noWorkout }
-        guard SpokenSetWriter.current(in: workout) != nil else { throw VoiceError.noExercise }
-        guard let found = understand(text) else { throw VoiceError.notUnderstood(text) }
-        if found.result.needsCheck, !confirmed { return .check(note(found.result, of: found.entry)) }
-        commit(found.result, to: found.entry)
-        return .logged(note(found.result, of: found.entry))
+        interpreter = makeInterpreter(workout)
+        guard let action = await understand([text]), let runner else { throw interpreter?.current == nil ? VoiceError.noExercise : .notUnderstood(text) }
+        if case .finishWorkout = action, workout.completedSets.isEmpty { throw VoiceError.nothingDone }
+        if action.needsCheck { return .check(Proposal(action: action, note: runner.describe(action))) }
+        return .done(try confirm(action))
+    }
+
+    func confirm(_ action: VoiceAction) throws -> Note {
+        perform(action)
+        switch phase {
+        case .logged(let note), .answer(let note): return note
+        case .failed(let error): throw error
+        default: throw VoiceError.changed
+        }
     }
 
     // MARK: - 显示
-
-    private func note(_ result: SpokenSetParser.Result, of entry: WorkoutEntry) -> Note {
-        let unit = UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
-        return Note(exercise: entry.title, sets: SpokenSetWriter.summary(result.sets, mode: entry.mode, unit: unit))
-    }
 
     private func show(_ voice: RestActivityAttributes.Voice?) {
         guard let workout else { return }
@@ -268,10 +302,12 @@ final class VoiceLogger {
         LiveActivityController.show(voice, for: workout, rest: timer.current)
     }
 
-    /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错
-    private static func hints(for workout: Workout, current: WorkoutEntry) -> [String] {
-        let names = ([current] + workout.sortedEntries).flatMap(SpokenSetWriter.names)
-        let phrases = ["公斤", "每边", "组", "八个", "十个", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "kg", "reps", "each side", "same again"]   // l10n: 要听懂的说法
-        return Array((phrases + names).prefix(100))
+    /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错。最多 100 个，训练里的动作排前面。
+    private static func hints(_ interpreter: VoiceInterpreter) -> [String] {
+        let phrases = ["公斤", "每边", "组", "八个", "十个", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "加一个动作", "kg", "reps", "each side", "same again"]   // l10n: 要听懂的说法
+        let isChinese = SpeechLanguage.current.locale.language.languageCode == .chinese
+        func names(_ all: [String]) -> [String] { all.filter { ($0.first?.isASCII == true) != isChinese } }
+        let library = interpreter.library.sorted { $0.isFavorite && !$1.isFavorite }
+        return Array((phrases + interpreter.workout.sortedEntries.flatMap { names($0.spokenNames) } + library.flatMap { names($0.spokenNames) }).prefix(100))
     }
 }

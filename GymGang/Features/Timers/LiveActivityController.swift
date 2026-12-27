@@ -33,7 +33,7 @@ enum LiveActivityController {
     /// 休息开始、调整时传入休息；休息结束传 nil，回到「训练中」
     static func show(_ rest: RestTimer.Rest?) {
         // 休息结束就不再提示刚才记了什么
-        if rest == nil, voice?.phase == .logged { voice = nil }
+        if rest == nil, [.logged, .answer].contains(voice?.phase) { voice = nil }
         update(rest, startsActivity: rest != nil)
     }
 

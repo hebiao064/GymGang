@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIRS = ["GymGang", "Shared", "GymGangWatch", "GymGangWidgets", "GymGangWatchWidgets"]
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 # 演示数据和内置清单不用 tr()，清单里的名称由 catalog() 提取；SpokenSetParser 里是要听懂的说法
-SKIP = re.compile(r"(DemoData|Demo|DebugScreens|ExerciseCatalog|FoodCatalogData|ProgramLibraryData|ImportedExerciseNames|ExerciseGuideText\+\w+|BodyFigure|L10n|SpokenSetParser)\.swift$")
+SKIP = re.compile(r"(DemoData|Demo|DebugScreens|ExerciseCatalog|FoodCatalogData|ProgramLibraryData|ImportedExerciseNames|ExerciseGuideText\+\w+|BodyFigure|L10n|SpokenSetParser|OnDeviceAssistant)\.swift$")
 
 WRAPPED = re.compile(r"\btr(Key)?\($")
 # 小组件的名称和说明由系统显示，跟手机语言走，系统会自己查 Localizable.strings
