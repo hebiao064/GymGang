@@ -243,7 +243,7 @@
 "不记录" = "None";
 "不设置图片时，会显示目标肌群的示意图" = "Without an image, a diagram of the target muscles is shown";
 "不错" = "Good";
-"不需要注册账号，没有广告和统计代码，也不会联网上传任何内容。所有记录都保存在这台设备上。" = "There’s no account to create, no ads, and no analytics code, and nothing is uploaded over the internet. All your records are stored on this device.";
+"不需要注册账号，没有广告和统计代码，记录不会上传，都保存在这台设备上。" = "No account needed. No ads or analytics. Your records aren’t uploaded and stay on this device.";
 "与上期持平" = "Same as the previous period";
 "与之前等长的一段时间对比。容量和组数不含热身组。" = "Compared with the previous period of the same length. Volume and sets don’t include warm-ups.";
 "与去年同期对比。容量和组数不含热身组。" = "Compared with the same period last year. Volume and sets don’t include warm-ups.";
@@ -2151,3 +2151,38 @@
 "删除这场没练完的训练？" = "Delete this unfinished workout?";
 "云端的这份备份会删除，无法恢复。" = "This cloud backup will be deleted. You can’t undo this.";
 "连不上服务器，记录已存在手机里，联网后会自动上传。" = "Can’t reach the server. Your records are saved on this iPhone and will upload once you’re back online.";
+
+/* 语音记组 */
+"说话的语言" = "Spoken language";
+"语音记组" = "Voice logging";
+"训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "During a workout, tap the microphone on the Lock Screen card or the workout page and say your weight and reps, such as “45 each side for 8”, “3 sets of 10 at 135”, or “same again”. You can also tell Siri “Log a set with GymGang”, or add Record Set to the Action button, Control Center, or the bottom of the Lock Screen.";
+"说一组" = "Record Set";
+"说出重量和次数来记录" = "Say the weight and reps to log them";
+"跟随界面语言" = "Same as app language";
+"先开始训练，再说一组" = "Start a workout first, then record a set";
+"先给这次训练加动作" = "Add an exercise to this workout first";
+"没有麦克风或语音识别权限" = "Microphone or speech recognition access is off";
+"第一次使用请先打开 App，在训练页点「说一组」" = "For the first time, open the app and tap Record Set on the workout page";
+"语音识别暂时不可用，稍后再试" = "Speech recognition isn’t available right now. Try again later.";
+"麦克风正被占用，稍后再试" = "The microphone is in use. Try again later.";
+"没听到声音，再说一次" = "Didn’t hear anything. Try again.";
+"没听懂「%@」" = "Didn’t understand “%@”";
+"%@ 组 %@" = "%@ sets of %@";
+"没听错的话，点对勾记下" = "If that’s right, tap the checkmark";
+"重说" = "Say again";
+"已记下" = "Logged";
+"撤销" = "Undo";
+"到系统设置里打开后就能用" = "Turn it on in Settings to use voice logging";
+"正在听…" = "Listening…";
+"说完了" = "Done talking";
+"记一组" = "Log Set";
+"告诉 Siri 重量和次数，记到正在进行的训练里。" = "Tell Siri the weight and reps to log them in your current workout.";
+"成绩" = "Result";
+"这一组的重量和次数？" = "What were the weight and reps?";
+"，再说一次重量和次数" = ". Say the weight and reps again.";
+"%@，对吗？" = "%@. Is that right?";
+"记好了，%@" = "Logged %@";
+"例如「80 公斤 8 个」「每边 20，10 个」" = "Try “185 for 8” or “45 each side, 10 reps”";
+"说出重量和次数，记到正在进行的训练里。" = "Say the weight and reps to log them in your current workout.";
+"操作" = "Action";
+"说一组时，语音由苹果的语音识别转成文字：手机支持时在本机完成，不支持时会发给苹果处理。我们收不到录音，App 也不保存录音。" = "When you record a set, Apple’s speech recognition turns what you say into text: on your iPhone when it supports that, or on Apple’s servers when it doesn’t. We never receive the audio, and the app doesn’t keep it.";

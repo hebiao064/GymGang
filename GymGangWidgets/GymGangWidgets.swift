@@ -10,6 +10,7 @@ struct GymGangWidgetBundle: WidgetBundle {
         DietWidget()
         FastingWidget()
         RestLiveActivity()
+        RecordSetControl()
     }
 }
 

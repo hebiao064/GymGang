@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.3.0", "5", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.4.0", "6", "GymGang"
 LOCAL = "--local" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -31,7 +31,8 @@ T = {
     "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
     "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
     "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍摄进度照片、训练视频和扫描食品条码。",
-    "INFOPLIST_KEY_NSMicrophoneUsageDescription": "录制训练视频时会一并录下声音。",
+    "INFOPLIST_KEY_NSMicrophoneUsageDescription": "用于听你说出重量和次数来记录一组，录制训练视频时也会一并录下声音。",
+    "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "用于把你说的重量和次数转成文字。优先在手机上识别，手机不支持时由苹果的服务器识别。",
     "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "用于把分享海报和分析视频存到相册。"}),
  "GymGangWidgets": dict(type="app-extension", ext="appex", dirs=["GymGangWidgets", "Shared"], deps=[], cfg={**IOS,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".widgets", "CODE_SIGN_ENTITLEMENTS": "Config/Widgets.entitlements", "SKIP_INSTALL": "YES",

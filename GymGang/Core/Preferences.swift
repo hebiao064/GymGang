@@ -10,6 +10,7 @@ enum Pref {
     static let birthYear = "birthYear"             // Int，默认 0
     static let nickname = "nickname"               // String
     static let voiceCues = "voiceCues"             // Bool，训练语音播报
+    static let voiceLanguage = "voiceLanguage"     // SpeechLanguage，语音记组说哪种语言，默认跟随界面
     static let restCountUp = "restCountUp"         // Bool，休息用正计时
     static let countUpAlert = "countUpAlert"       // Int 秒，正计时提醒；0 关闭
     static let healthSync = "healthSync"           // Bool，与 Apple 健康同步

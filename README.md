@@ -11,6 +11,7 @@ English | [简体中文](README.zh-CN.md)
 ## Features
 
 - **Workouts**: sets, supersets, rest timer with Live Activity, templates, history, records and estimated 1RM
+- **Voice logging**: say “45 each side for 8” or “3 sets of 10 at 135” from the Lock Screen, Action button, Siri or the app; plates and bar weight are added up for you, and speech is turned into text on the iPhone when it supports that
 - **Exercises**: 200+ built-in exercises, each with a 3D demo drawn in real time with Metal, a muscle map and written tips
 - **Plans**: built-in programs and a plan builder based on your goal and equipment
 - **Diet and body**: food log, water, fasting, weight and measurements, optional Apple Health sync

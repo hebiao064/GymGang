@@ -2,5 +2,6 @@
 "NSHealthShareUsageDescription" = "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。";
 "NSHealthUpdateUsageDescription" = "用于把训练、体重、体脂率、腰围、饮食和饮水写入「健康」App。";
 "NSCameraUsageDescription" = "用于拍摄进度照片、训练视频和扫描食品条码。";
-"NSMicrophoneUsageDescription" = "录制训练视频时会一并录下声音。";
+"NSMicrophoneUsageDescription" = "用于听你说出重量和次数来记录一组，录制训练视频时也会一并录下声音。";
+"NSSpeechRecognitionUsageDescription" = "用于把你说的重量和次数转成文字。优先在手机上识别，手机不支持时由苹果的服务器识别。";
 "NSPhotoLibraryAddUsageDescription" = "用于把分享海报和分析视频存到相册。";

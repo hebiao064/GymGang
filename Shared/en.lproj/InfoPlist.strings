@@ -2,5 +2,6 @@
 "NSHealthShareUsageDescription" = "Reads your weight, body fat, heart rate, calories, and workouts to add them to your records.";
 "NSHealthUpdateUsageDescription" = "Saves your workouts, weight, body fat, waist, food, and water to the Health app.";
 "NSCameraUsageDescription" = "Used to take progress photos, record training videos, and scan food barcodes.";
-"NSMicrophoneUsageDescription" = "Sound is recorded along with your training videos.";
+"NSMicrophoneUsageDescription" = "Used to hear the weight and reps you say when logging a set, and to record sound with your training videos.";
+"NSSpeechRecognitionUsageDescription" = "Used to turn the weight and reps you say into text. This happens on your iPhone when supported, and on Apple’s servers when it isn’t.";
 "NSPhotoLibraryAddUsageDescription" = "Used to save share posters and analyzed videos to your photo library.";

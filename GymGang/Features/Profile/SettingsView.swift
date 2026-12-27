@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(Pref.restCountUp) private var restCountUp = false
     @AppStorage(Pref.countUpAlert) private var countUpAlert = 0
     @AppStorage(Pref.voiceCues) private var voiceCues = false
+    @AppStorage(Pref.voiceLanguage) private var voiceLanguage = SpeechLanguage.auto
     @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
     @AppStorage(Pref.coachEnabled) private var coachEnabled = false
     @AppStorage(CoachPref.lowLessons) private var lowLessons = CoachPref.defaultLowLessons
@@ -50,6 +51,14 @@ struct SettingsView: View {
                 Text(tr("训练"))
             } footer: {
                 Text(tr("默认休息时间用于新加入训练的动作，也可以给每个动作单独设置。语音会播报休息开始和结束，播报时会压低正在播放的音乐。"))
+            }
+
+            Section {
+                Picker(tr("说话的语言"), selection: $voiceLanguage) { ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) } }
+            } header: {
+                Text(tr("语音记组"))
+            } footer: {
+                Text(tr("训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。"))
             }
 
             Section {

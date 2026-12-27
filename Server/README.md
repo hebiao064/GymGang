@@ -86,6 +86,7 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 - Content is stored on the server unencrypted, so **anyone who can log in to the server can read it**. Restrict access and encrypt the disk.
 - Progress photos, cycle tracking and coaching clients are uploaded only if the user turns them on. Turning them off deletes them from the cloud immediately.
 - The app does not upload workouts or weight read from Apple Health, and never uploads heart rate or calories.
+- Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported.
 - A workout in progress is backed up about once a minute as a separate draft. The draft is deleted when the workout is finished or discarded.
 - Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Backups still contain the old data until they expire, so do not set `BACKUP_DAYS` longer than the period you promise your users (30 days in the bundled privacy policy). If synced copies are kept longer elsewhere, count that time too.
 - Logs contain only the request path, status code and duration.

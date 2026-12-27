@@ -1,0 +1,5 @@
+/* 这个文件必须有，否则中文手机上 Siri 只认英文说法 */
+"用${applicationName}说一组" = "用${applicationName}说一组";
+"用${applicationName}记一组" = "用${applicationName}记一组";
+"${applicationName}记一组" = "${applicationName}记一组";
+"在${applicationName}记一组" = "在${applicationName}记一组";

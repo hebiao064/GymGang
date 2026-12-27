@@ -37,6 +37,8 @@ final class RestTimer {
     @ObservationIgnored private let defaults: UserDefaults
     private static let notificationID = "rest-timer"
     static let storageKey = "restTimer.current"
+    /// 界面、手表和锁屏按钮共用同一个计时
+    static let shared = RestTimer()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

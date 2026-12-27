@@ -1,0 +1,80 @@
+import SwiftUI
+
+/// 训练页底部的语音记组状态：正在听、请确认、已记下、没听懂。没在用时不占地方。
+struct VoiceBar: View {
+    @Environment(\.openURL) private var openURL
+    private var logger: VoiceLogger { .shared }
+
+    var body: some View {
+        switch logger.phase {
+        case .idle: EmptyView()
+        case .starting: listening("")
+        case .listening(let text), .working(let text): listening(text)
+        case .check(let proposal):
+            card("questionmark.circle.fill", proposal.note.text, tr("没听错的话，点对勾记下")) {
+                button(tr("取消"), "xmark") { logger.cancel() }
+                button(tr("重说"), "mic.fill") { record() }
+                button(tr("记录"), "checkmark", prominent: true) { logger.confirm() }
+            }
+        case .logged(let note):
+            card("checkmark.circle.fill", note.text, tr("已记下")) {
+                button(tr("撤销"), "arrow.uturn.backward") { logger.undo() }
+            }
+            .task(id: logger.logCount) {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled, case .logged = logger.phase { logger.dismiss() }
+            }
+        case .failed(let error):
+            card("exclamationmark.circle.fill", error.message, error == .denied ? tr("到系统设置里打开后就能用") : VoiceExample.text) {
+                button(tr("关闭"), "xmark") { logger.dismiss() }
+                if error == .denied {
+                    button(tr("去设置"), "gear", prominent: true) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                } else {
+                    button(tr("重说"), "mic.fill", prominent: true) { record() }
+                }
+            }
+        }
+    }
+
+    static func record() { Task { try? await VoiceLogger.shared.record() } }
+    private func record() { Self.record() }
+
+    private func listening(_ text: String) -> some View {
+        card("waveform", text.isEmpty ? tr("正在听…") : text, VoiceExample.text) {
+            button(tr("取消"), "xmark") { logger.cancel() }
+            button(tr("说完了"), "checkmark", prominent: true) { Task { await logger.finish() } }
+        }
+    }
+
+    private func card(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(Color.accentColor)
+                .symbolEffect(.variableColor.iterative, isActive: symbol == "waveform")
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            HStack(spacing: 8, content: buttons)
+        }
+        .padding(12)
+        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+        .accessibilityIdentifier("voiceBar")
+    }
+
+    private func button(_ title: String, _ symbol: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .frame(width: 44, height: 44)
+                .background(prominent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}

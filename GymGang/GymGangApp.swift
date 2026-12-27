@@ -5,7 +5,7 @@ import SwiftUI
 struct GymGangApp: App {
     private let container: ModelContainer
     @State private var session = Session()
-    @State private var restTimer = RestTimer()
+    @State private var restTimer = RestTimer.shared
 
     @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var language = AppLanguage.zh
 
@@ -18,6 +18,7 @@ struct GymGangApp: App {
                 container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
                 try Seed.run(container.mainContext)
                 try DemoData.fill(container.mainContext)
+                VoiceLogger.shared.activate(container)
                 return
             }
             #endif
@@ -29,6 +30,8 @@ struct GymGangApp: App {
             // 系统可能在后台唤醒 App 来接收手表的训练，此时界面不会出现
             WatchBridge.shared.listen(container: container)
             BackgroundSync.register(container)
+            // 锁屏按钮和 Siri 也会在后台唤醒 App
+            VoiceLogger.shared.activate(container)
         } catch {
             fatalError("无法打开数据库：\(error)")
         }

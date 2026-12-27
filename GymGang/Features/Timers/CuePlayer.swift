@@ -10,12 +10,15 @@ final class CuePlayer: NSObject {
 
     enum Tone: CaseIterable {
         case tick, go, finish
+        /// 语音记组没听清或要确认
+        case ask
         /// 依次播放的（频率，秒数）
         var notes: [(hz: Double, seconds: Double)] {
             switch self {
             case .tick: [(880, 0.12)]
             case .go: [(1320, 0.4)]
             case .finish: [(880, 0.16), (1109, 0.16), (1319, 0.4)]
+            case .ask: [(660, 0.14), (494, 0.26)]
             }
         }
         var duration: Double { notes.reduce(0) { $0 + $1.seconds } }
@@ -31,10 +34,16 @@ final class CuePlayer: NSObject {
         (try? AVAudioPlayer(data: Self.wav(tone.notes))).map { (tone, $0) }
     })
     private var speaking = false
+    /// 正在录音，不能改会话类别，也不能出声盖住用户说的话
+    private(set) var isRecording = false
     private var watchdog: Task<Void, Never>?
 
     /// text 只有在打开语音播报时才会念
     func play(_ tone: Tone? = nil, vibrate: Bool = false, say text: String? = nil) {
+        if isRecording {
+            if vibrate { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
+            return
+        }
         let voice = text != nil && UserDefaults.standard.bool(forKey: Pref.voiceCues)
         if voice {
             speaking = true
@@ -52,7 +61,8 @@ final class CuePlayer: NSObject {
         if voice, let text {
             let utterance = AVSpeechUtterance(string: text)
             utterance.voice = AVSpeechSynthesisVoice(language: AppLanguage.current == .zh ? "zh-CN" : "en-US")
-            utterance.preUtteranceDelay = tone?.duration ?? 0
+            // 等正在响的提示音放完再开口
+            utterance.preUtteranceDelay = players.values.filter(\.isPlaying).map { $0.duration - $0.currentTime }.max() ?? 0
             // 只念最新的一句
             if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
             synthesizer.speak(utterance)
@@ -70,6 +80,31 @@ final class CuePlayer: NSObject {
     /// 离开计时页面时停掉还没说完的话
     func silence() {
         if speaking { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    // MARK: 录音
+
+    /// 切到录音。用手机自己的麦克风，耳机里的音乐只会变小声，不会断，也不会变成通话音质。
+    func beginRecording() throws {
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        speaking = false
+        try session.setCategory(.playAndRecord, mode: .default, options: [.duckOthers, .allowBluetoothA2DP, .defaultToSpeaker])
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        try session.setActive(true)
+        isRecording = true
+    }
+
+    /// 录完了。锁着屏也要听得到结果，所以这一声用 playback，放完归还会话。
+    func endRecording(_ tone: Tone?) {
+        guard isRecording else { return }
+        isRecording = false
+        speaking = true
+        try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
+        if let tone, let player = players[tone] {
+            player.currentTime = 0
+            player.play()
+        }
+        Task { await releaseSession() }
     }
 
     private func releaseSession() async {

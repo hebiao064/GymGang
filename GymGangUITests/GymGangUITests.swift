@@ -57,6 +57,48 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(weights.element(boundBy: 2).value as? String, "62.5")
     }
 
+    /// 点麦克风 → 听 → 记下 → 撤销，再从锁屏卡片上记一次
+    @MainActor
+    func testVoiceLogsFromAppAndLockScreen() {
+        let app = launch("-openWorkout", "YES", "-say", "每边20公斤做了8个")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let microphone = app.buttons["说一组"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        let done = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '已完成'")).firstMatch
+        let before = done.label
+        microphone.tap()
+        XCTAssertTrue(app.buttons["说完了"].waitForExistence(timeout: wait))
+        snap("voice-listening")
+        let undo = app.buttons["撤销"], confirm = app.buttons["记录"]
+        // 和计划重量差得远时会先问一句
+        for _ in 0..<40 where !undo.exists && !confirm.exists { usleep(250_000) }
+        if confirm.exists { snap("voice-check"); confirm.tap() }
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        snap("voice-logged")
+        XCTAssertNotEqual(done.label, before)
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+        XCTAssertEqual(done.label, before)
+
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        usleep(1_500_000)
+        XCUIDevice.shared.press(.home)
+        let lockButton = springboard.buttons["说一组"]
+        XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
+        snap("voice-lock-idle")
+        lockButton.tap()
+        XCTAssertTrue(springboard.buttons["说完了"].waitForExistence(timeout: 10))
+        snap("voice-lock-listening")
+        let lockUndo = springboard.buttons["撤销"], lockConfirm = springboard.buttons["记录"]
+        for _ in 0..<40 where !lockUndo.exists && !lockConfirm.exists { usleep(250_000) }
+        if lockConfirm.exists { snap("voice-lock-check"); lockConfirm.tap() }
+        XCTAssertTrue(lockUndo.waitForExistence(timeout: 10))
+        snap("voice-lock-logged")
+        app.activate()
+        XCTAssertNotEqual(done.label, before)
+    }
+
     @MainActor
     func testDiscardWorkout() {
         let app = launch("-openWorkout", "YES")

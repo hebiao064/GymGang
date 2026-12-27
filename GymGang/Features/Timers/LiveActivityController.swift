@@ -8,6 +8,7 @@ enum LiveActivityController {
     private typealias RestActivity = Activity<RestActivityAttributes>
     private static var workoutName = ""
     private static var workoutStart: Date?
+    private static var voice: RestActivityAttributes.Voice?
     /// 更新要按顺序执行，否则「结束」可能被更早的「更新」盖掉
     private static var queue: Task<Void, Never>?
 
@@ -17,6 +18,7 @@ enum LiveActivityController {
 
     /// 训练开始时调用，显示训练名和已用时间
     static func start(_ workout: Workout) {
+        voice = nil
         workoutName = workout.displayName
         workoutStart = workout.startedAt
         #if DEBUG
@@ -30,6 +32,23 @@ enum LiveActivityController {
 
     /// 休息开始、调整时传入休息；休息结束传 nil，回到「训练中」
     static func show(_ rest: RestTimer.Rest?) {
+        // 休息结束就不再提示刚才记了什么
+        if rest == nil, voice?.phase == .logged { voice = nil }
+        update(rest, startsActivity: rest != nil)
+    }
+
+    /// 语音记组的进展。录音期间必须有实时活动，否则系统会停掉后台录音，所以没有时会新建一个。
+    static func show(_ voice: RestActivityAttributes.Voice?, for workout: Workout, rest: RestTimer.Rest?) {
+        self.voice = voice
+        // App 可能是被锁屏按钮在后台唤醒的，这时还没有调用过 start
+        if workoutName.isEmpty { (workoutName, workoutStart) = (workout.displayName, workout.startedAt) }
+        update(rest, startsActivity: voice != nil)
+    }
+
+    /// 等前面的更新都送到。App 在后台时，做完事马上会被系统挂起。
+    static func flush() async { await queue?.value }
+
+    private static func update(_ rest: RestTimer.Rest?, startsActivity: Bool) {
         let expired = RestActivity.activities.filter { $0.activityState == .ended || $0.attributes.startedAt.timeIntervalSinceNow < -maxAge }
         endAll(expired)
         let current = active.first { activity in !expired.contains { $0.id == activity.id } }
@@ -38,11 +57,12 @@ enum LiveActivityController {
             restEnd: rest.flatMap { $0.isCountUp ? nil : $0.end },
             restStart: rest?.start,
             exercise: rest?.title ?? current?.content.state.exercise ?? "",
-            detail: rest.map(detail) ?? "")
+            detail: rest.map(detail) ?? "",
+            voice: voice)
         let staleDate = rest.flatMap { $0.isCountUp ? nil : $0.end }
         if let current {
             enqueue { await current.update(ActivityContent(state: state, staleDate: staleDate)) }
-        } else if rest != nil {
+        } else if startsActivity {
             request(state, staleDate: staleDate)
         }
     }
@@ -51,6 +71,7 @@ enum LiveActivityController {
     static func end() {
         workoutName = ""
         workoutStart = nil
+        voice = nil
         endAll(RestActivity.activities)
     }
 

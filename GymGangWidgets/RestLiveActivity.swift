@@ -1,4 +1,5 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -24,10 +25,14 @@ struct RestLiveActivity: Widget {
                     Text(status.title).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.trailing, 6)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    RestStatusRow(context: context)
+                    TrainingStatus(context: context)
                 }
             } compactLeading: {
-                Image(systemName: status.symbol).foregroundStyle(Color.brand).accessibilityLabel(status.title)
+                if context.state.voice?.phase == .listening {
+                    Image(systemName: "waveform").foregroundStyle(Color.brand).accessibilityLabel(tr("正在听…"))
+                } else {
+                    Image(systemName: status.symbol).foregroundStyle(Color.brand).accessibilityLabel(status.title)
+                }
             } compactTrailing: {
                 // 系统计时文字会占满可用宽度，需要限宽
                 RestTimeText(status: status).font(.body.weight(.semibold)).frame(maxWidth: 52)
@@ -99,7 +104,110 @@ struct RestTimeText: View {
     }
 }
 
-/// 动作名 + 大号时间 + 进度条，锁屏和展开的灵动岛共用
+/// 休息状态和语音记组，锁屏和展开的灵动岛共用
+struct TrainingStatus: View {
+    let context: ActivityViewContext<RestActivityAttributes>
+    var body: some View {
+        if let voice = context.state.voice, voice.phase != .logged {
+            VoiceStatusRow(voice: voice)
+        } else {
+            HStack(spacing: 10) {
+                RestStatusRow(context: context)
+                if context.state.voice != nil { VoiceButton(command: .undo) }
+                VoiceButton(command: .record, prominent: true)
+            }
+        }
+    }
+}
+
+/// 正在听、请确认、没听懂
+private struct VoiceStatusRow: View {
+    let voice: RestActivityAttributes.Voice
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).font(.title2).foregroundStyle(Color.brand).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(voice.text.isEmpty ? tr("正在听…") : voice.text).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
+                Text(voice.phase == .check ? tr("\(voice.exercise ?? "")，对吗？") : VoiceExample.text).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            VoiceButton(command: .cancel)
+            switch voice.phase {
+            case .listening: VoiceButton(command: .finish, prominent: true)
+            case .check:
+                VoiceButton(command: .record)
+                VoiceButton(command: .confirm, prominent: true)
+            default: VoiceButton(command: .record, prominent: true)
+            }
+        }
+        // 和休息状态一样高，切换时卡片不跳
+        .frame(minHeight: 56)
+    }
+    private var symbol: String {
+        switch voice.phase {
+        case .listening: "waveform"
+        case .check: "questionmark.circle.fill"
+        default: "exclamationmark.circle.fill"
+        }
+    }
+}
+
+/// 手机锁着时，系统要先认出面容或指纹才会执行按钮
+private struct VoiceButton: View {
+    let command: VoiceCommand
+    var prominent = false
+    var body: some View {
+        Group {
+            if command == .record {
+                Button(intent: RecordSetIntent()) { label }
+            } else {
+                Button(intent: VoiceActionIntent(command)) { label }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+    private var label: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .frame(width: 44, height: 44)
+            .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .circle)
+    }
+    private var symbol: String {
+        switch command {
+        case .record: "mic.fill"
+        case .finish, .confirm: "checkmark"
+        case .cancel: "xmark"
+        case .undo: "arrow.uturn.backward"
+        }
+    }
+    private var title: String {
+        switch command {
+        case .record: tr("说一组")
+        case .finish: tr("说完了")
+        case .confirm: tr("记录")
+        case .cancel: tr("取消")
+        case .undo: tr("撤销")
+        }
+    }
+}
+
+/// 控制中心、锁屏底部和操作按钮里的「说一组」
+struct RecordSetControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "RecordSet") {
+            ControlWidgetButton(action: RecordSetIntent()) {
+                Label { Text(LocalizedStringResource("说一组")) } icon: { Image(systemName: "mic.fill") }
+            }
+        }
+        .displayName(LocalizedStringResource("说一组"))
+        .description(LocalizedStringResource("说出重量和次数，记到正在进行的训练里。"))
+    }
+}
+
+/// 动作名 + 大号时间 + 进度条
 struct RestStatusRow: View {
     let context: ActivityViewContext<RestActivityAttributes>
     var body: some View {
@@ -107,15 +215,24 @@ struct RestStatusRow: View {
         VStack(spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(headline(status)).font(.headline).lineLimit(1)
-                    if !context.state.detail.isEmpty {
+                    if let logged = context.state.voice {
+                        Text(logged.exercise ?? "").font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brand).accessibilityLabel(tr("已记下"))
+                            Text(logged.text).lineLimit(2).minimumScaleFactor(0.6)
+                        }
+                        .font(.subheadline.weight(.semibold))
+                    } else {
+                        Text(headline(status)).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    if context.state.voice == nil, !context.state.detail.isEmpty {
                         Text(context.state.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
                 RestTimeText(status: status)
                     .font(.system(size: 34, weight: .bold, design: .rounded))
-                    .frame(maxWidth: 130, alignment: .trailing)
+                    .frame(maxWidth: 96, alignment: .trailing)
             }
             if case .countdown(let range) = status {
                 ProgressView(timerInterval: range, countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
@@ -146,7 +263,7 @@ private struct RestLockScreenView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            RestStatusRow(context: context)
+            TrainingStatus(context: context)
         }
         .padding()
         .environment(\.locale, .app)

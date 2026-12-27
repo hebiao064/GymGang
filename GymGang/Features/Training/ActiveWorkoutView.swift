@@ -91,6 +91,11 @@ private struct TrainingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .pageBackground()
         .onAppear { if expanded.isEmpty { expandNext(after: nil) } }
+        .onChange(of: VoiceLogger.shared.logCount) {
+            guard let entry = VoiceLogger.shared.lastEntry, entry.workout === workout else { return }
+            expanded.insert(entry.persistentModelID)
+            expandNext(after: entry)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in editing = true }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in editing = false }
         .alert(tr("完成训练？"), isPresented: $confirmFinish) {
@@ -127,6 +132,7 @@ private struct TrainingView: View {
 
     @ViewBuilder private var bottomBar: some View {
         VStack(spacing: 8) {
+            VoiceBar().padding(.horizontal, 12)
             if timer.endDate != nil {
                 RestBar().padding(.horizontal, 12).transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -152,6 +158,8 @@ private struct TrainingView: View {
             BarButton(title: tr("更多"), icon: "square.grid.2x2") { sheet = .more }
             BarButton(title: tr("加动作"), icon: "plus.circle.fill", prominent: true) { sheet = .pick }
                 .accessibilityLabel(tr("添加动作"))
+            BarButton(title: tr("说一组"), icon: "mic.fill", action: VoiceBar.record)
+                .accessibilityHint(tr("说出重量和次数来记录"))
             BarButton(title: tr("写心得"), icon: "square.and.pencil") { sheet = .note }
             BarButton(title: tr("完成", "finish"), icon: "checkmark.circle") {
                 if workout.completedSets.isEmpty { nothingDone = true } else { confirmFinish = true }
@@ -229,12 +237,14 @@ private struct TrainingView: View {
     private func finish(at date: Date) {
         TrainingKeyboard.hide()
         SetStopwatch.shared.cancel()
+        VoiceLogger.shared.cancel()
         timer.stop()
         onFinish(date)
     }
 
     private func discard() {
         SetStopwatch.shared.cancel()
+        VoiceLogger.shared.cancel()
         timer.stop()
         session.pendingDiscard = workout
         session.presented = nil
@@ -509,7 +519,7 @@ private struct BarButton: View {
                     .font(prominent ? .title : .title3)
                     .foregroundStyle(prominent ? Color.accentColor : Color.primary)
                     .frame(height: 32)
-                Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 52)
             .contentShape(.rect)

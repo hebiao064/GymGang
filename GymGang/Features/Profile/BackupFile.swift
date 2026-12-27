@@ -156,7 +156,7 @@ extension BackupFile {
 /// 随备份保存的设置。健康同步需要在新设备上重新授权，不包含在内。
 enum BackupPreferences {
     private static let keys: Set<String> = [
-        Pref.unit, Pref.autoRest, Pref.defaultRest, Pref.gender, Pref.heightCm, Pref.birthYear, Pref.nickname, Pref.voiceCues, Pref.restCountUp, Pref.countUpAlert,
+        Pref.unit, Pref.autoRest, Pref.defaultRest, Pref.gender, Pref.heightCm, Pref.birthYear, Pref.nickname, Pref.voiceCues, Pref.voiceLanguage, Pref.restCountUp, Pref.countUpAlert,
         Pref.cycleEnabled, Pref.coachEnabled, Pref.kcalGoal, Pref.proteinGoal, Pref.carbsGoal, Pref.fatGoal, Pref.waterGoalMl,
         AppAppearance.key, CoachPref.lowLessons, "intervalPlans", "fastingHours",
     ]

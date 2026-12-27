@@ -1,0 +1,5 @@
+/* Siri 的英文说法，键和 VoiceShortcuts.swift 里的一致 */
+"用${applicationName}说一组" = "Record a set with ${applicationName}";
+"用${applicationName}记一组" = "Log a set with ${applicationName}";
+"${applicationName}记一组" = "Log a set in ${applicationName}";
+"在${applicationName}记一组" = "Log my set in ${applicationName}";
