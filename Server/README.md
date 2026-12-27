@@ -1,74 +1,89 @@
-# 账号与同步服务器
+# Account and sync server
 
-负责 Apple / Google 登录、云端备份和多设备同步。用 Node 24.2 以上版本直接运行，不需要安装依赖；数据存在一个 SQLite 文件和图片文件夹里。
+English | [简体中文](README.zh-CN.md)
 
-## 在本机试用
+Handles Apple and Google sign-in, cloud backup and multi-device sync. It runs directly on Node 24.2 or later with no dependencies to install. Data lives in one SQLite file and an image folder.
+
+## Try it locally
 
 ```sh
 cd Server
-npm run dev        # http://localhost:8787，带免验证的「开发登录」
+npm run dev        # http://localhost:8787, with a "Developer sign-in" that skips verification
 ```
 
-然后在 Xcode 里运行 App（调试版默认连本机），打开「我的 → 账号与同步 → 开发登录」。
+Then run the app from Xcode (debug builds connect to this machine by default) and open Profile → Account & sync → Developer sign-in.
 
-## 上线
+## Deploy
 
-1. **Apple**：在 developer.apple.com 给 App ID 打开 Sign in with Apple；在 Keys 里新建一个勾选它的密钥，下载 `.p8`。
-2. **Google**（可选）：在 Google Cloud Console 建一个 iOS 类型的 OAuth 客户端，填 App 的 Bundle ID。
-3. 把 `.env.example` 复制成 `.env`，按注释填好。
-4. 准备一台云主机和域名，运行 `npm start`，或者用 Docker：
+1. **Apple**: on developer.apple.com, enable Sign in with Apple for your App ID. Under Keys, create a key with Sign in with Apple checked and download the `.p8` file.
+2. **Google** (optional): in Google Cloud Console, create an OAuth client of type iOS and enter the app's Bundle ID.
+3. Copy `.env.example` to `.env` and fill it in, following the notes below.
+4. Get a cloud host and a domain, then run `npm start`, or use Docker:
    ```sh
    docker build -t liftlog-server .
-   docker run -d --restart unless-stopped --env-file .env -v liftlog-data:/data -v /路径/AuthKey.p8:/key.p8:ro \
+   docker run -d --restart unless-stopped --env-file .env -v liftlog-data:/data -v /path/to/AuthKey.p8:/key.p8:ro \
      -e DATA_DIR=/data -e APPLE_PRIVATE_KEY_FILE=/key.p8 -p 127.0.0.1:8787:8787 liftlog-server
    ```
-5. 前面放一个提供 HTTPS 的反向代理，并设 `TRUST_PROXY=1`。用 Caddy 只要两行：
+5. Put an HTTPS reverse proxy in front and set `TRUST_PROXY=1`. With Caddy it takes a few lines:
    ```
    api.example.com {
      reverse_proxy 127.0.0.1:8787
    }
    ```
-6. 在 App 的 `LiftLog/Features/Account/AccountConfig.swift` 填服务器地址、Google 客户端 ID、隐私政策和用户协议的网址，重新编译。
+6. In the app, edit `LiftLog/Features/Account/AccountConfig.swift`: enter the server address, the Google client ID, and the URLs of your privacy policy and terms. Then rebuild.
 
-服务器只能跑一个进程，不要开多个实例共用一个数据目录。
+Run only one server process. Do not point several instances at the same data folder.
 
-## 备份
+### Settings in `.env`
+
+| Name | Meaning |
+|---|---|
+| `APPLE_AUDIENCES` | Bundle ID of the app that may sign in. Must match the app exactly |
+| `GOOGLE_AUDIENCES` | iOS client ID from Google Cloud. Leave empty to turn off Google sign-in |
+| `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Used to revoke Apple authorization when a user deletes their account. Required for the App Store |
+| `DATA_DIR` | Data folder. Keep it on a disk that is backed up |
+| `TRUST_PROXY` | Set to `1` behind a reverse proxy such as Caddy or Nginx, otherwise leave empty |
+| `MAX_USER_MB` | Storage limit per user, in MB |
+
+Never commit `.env` or the `.p8` private key.
+
+## Backups
 
 ```sh
-npm run backup -- /另一块磁盘/备份
+npm run backup -- /another/disk/backups
 ```
 
-运行时也能执行，建议每天定时跑，并复制到别的机器。用户数据只有这一份，丢了只能靠每个人手机上的那份补回来。
+This also works while the server is running. Schedule it daily and copy the result to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
 
-恢复时先停掉服务器，把某一次备份文件夹里的 `liftlog.db` 和 `blobs` 放进空的数据目录，再启动。每份备份都带新的编号，各台手机下次同步时会发现云端恢复过，自动把备份之后的内容补传上来，不会用旧内容盖掉手机上的。
+To restore, stop the server, put `liftlog.db` and `blobs` from one backup folder into an empty data folder, and start the server again. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
 
-## 数据规则
+## Data rules
 
-- 内容以明文存在服务器上，**能登录服务器的人都能看到**。请限制访问，并给磁盘加密。
-- 进度照片、经期、学员资料要用户自己打开才上传；关闭后云端立即删除。
-- App 不上传从「Apple 健康」读来的训练、体重，也不上传心率和热量。
-- 注销会立即删除全部数据，Apple 授权随后在后台撤销，失败会每小时重试；已有的备份文件里仍有旧数据，要按你承诺的期限清理。
-- 日志只记请求路径、状态码和耗时。
+- Content is stored on the server unencrypted, so **anyone who can log in to the server can read it**. Restrict access and encrypt the disk.
+- Progress photos, cycle tracking and coaching clients are uploaded only if the user turns them on. Turning them off deletes them from the cloud immediately.
+- The app does not upload workouts or weight read from Apple Health, and never uploads heart rate or calories.
+- Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Existing backup files still contain the old data, so clean them up within the period you promise your users.
+- Logs contain only the request path, status code and duration.
 
-## 接口
+## API
 
-除登录外都要带 `Authorization: Bearer 令牌`。出错时返回 `{"error":{"code":"…"}}`。
+Everything except sign-in needs `Authorization: Bearer <token>`. Errors are returned as `{"error":{"code":"…"}}`.
 
-| 接口 | 作用 |
+| Endpoint | Purpose |
 |---|---|
-| `POST /v1/auth/challenge` | 取一次性随机数，写进身份令牌的 nonce |
-| `POST /v1/auth/apple`、`/google` | 用身份令牌登录，返回会话令牌 |
-| `GET /v1/me`、`DELETE /v1/me` | 账号信息、注销 |
-| `POST`、`DELETE /v1/me/identities/{apple,google}` | 绑定、解绑登录方式 |
-| `PUT /v1/me/optional` | 同意上传哪些敏感分类 |
-| `POST /v1/signout` | 退出，`everywhere` 为真时退出所有设备 |
-| `GET /v1/sync?since=游标`、`POST /v1/sync` | 拉取和写入记录，规则见 `src/sync.ts` |
-| `PUT /v1/blobs/{sha256}?kind=分类`、`GET /v1/blobs/{sha256}`、`POST /v1/blobs/missing` | 图片 |
+| `POST /v1/auth/challenge` | Get a one-time random value to use as the identity token's nonce |
+| `POST /v1/auth/apple`, `/google` | Sign in with an identity token, returns a session token |
+| `GET /v1/me`, `DELETE /v1/me` | Account info, delete account |
+| `POST`, `DELETE /v1/me/identities/{apple,google}` | Link or unlink a sign-in method |
+| `PUT /v1/me/optional` | Choose which sensitive categories may be uploaded |
+| `POST /v1/signout` | Sign out. With `everywhere` set to true, signs out all devices |
+| `GET /v1/sync?since=<cursor>`, `POST /v1/sync` | Pull and write records. The rules are in `src/sync.ts` |
+| `PUT /v1/blobs/{sha256}?kind=<category>`, `GET /v1/blobs/{sha256}`, `POST /v1/blobs/missing` | Images |
 
-## 测试
+## Tests
 
 ```sh
 npm install && npm run check && npm test
 ```
 
-App 端的同步测试也可以对着真实服务器跑：先 `npm run dev`，再给测试进程设环境变量 `TEST_RUNNER_LIFTLOG_SERVER=http://localhost:8787`，运行 `SyncTests`。
+The app's sync tests can also run against a real server: start `npm run dev`, set the environment variable `TEST_RUNNER_LIFTLOG_SERVER=http://localhost:8787` for the test process, and run `SyncTests`.

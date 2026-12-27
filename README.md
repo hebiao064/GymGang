@@ -43,8 +43,8 @@ Free signing expires after 7 days; run the script again to renew. This version h
 | `LiftLog/` | iPhone app (SwiftUI, SwiftData) |
 | `LiftLogWidgets/`, `LiftLogWatch/`, `LiftLogWatchWidgets/` | Widgets, watch app, complications |
 | `Shared/` | Code and translations used by all targets |
-| `Server/` | Optional account and sync server (Node, SQLite), see [its README](Server/README.md) (in Chinese) |
-| `Tools/Motion/` | How the 3D demos work and how to add one, see [its README](Tools/Motion/README.md) (in Chinese) |
+| `Server/` | Optional account and sync server (Node, SQLite), see [its README](Server/README.md) |
+| `Tools/Motion/` | How the 3D demos work and how to add one, see [its README](Tools/Motion/README.md) |
 | `Config/` | Project generator, translation check, install script |
 
 Source strings are Chinese and wrapped in `tr("…")`; English lives in `*/en.lproj`. After changing any text, run `python3 Config/strings.py`, which reports missing or unused translations. Most code comments are in Chinese.

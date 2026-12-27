@@ -43,8 +43,8 @@ open LiftLog.xcodeproj          # 工程和 scheme 仍叫 LiftLog
 | `LiftLog/` | iPhone App（SwiftUI、SwiftData） |
 | `LiftLogWidgets/`、`LiftLogWatch/`、`LiftLogWatchWidgets/` | 小组件、手表 App、表盘组件 |
 | `Shared/` | 各部分共用的代码和译文 |
-| `Server/` | 可选的账号和同步服务器（Node、SQLite），见[说明](Server/README.md) |
-| `Tools/Motion/` | 3D 示范的原理和添加方法，见[说明](Tools/Motion/README.md) |
+| `Server/` | 可选的账号和同步服务器（Node、SQLite），见[说明](Server/README.zh-CN.md) |
+| `Tools/Motion/` | 3D 示范的原理和添加方法，见[说明](Tools/Motion/README.zh-CN.md) |
 | `Config/` | 工程生成、译文检查、安装脚本 |
 
 源文字是中文，写在 `tr("…")` 里，英文译文在各个 `en.lproj`。改过文字后运行 `python3 Config/strings.py`，它会列出漏译和没人用的译文。
