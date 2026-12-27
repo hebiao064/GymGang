@@ -38,6 +38,22 @@ Run only one server process. Do not point several instances at the same data fol
 
 When upgrading, keep your existing data directory or Docker volume. The server opens the existing database under its original name. New installations use `gymgang.db`.
 
+### One-command deployment to Azure
+
+```sh
+az login
+Server/deploy/azure.sh NAME GOOGLE_CLIENT_ID CONTACT
+```
+
+This creates an Ubuntu server (2 cores, 4 GB of memory, 64 GB disk) and a backup storage account, then installs Node, Caddy and an HTTPS certificate. The address is `https://NAME.westus2.cloudapp.azure.com`. At December 2026 list prices it costs about $40 a month. For about $13, put `SIZE=Standard_B2ats_v2 DISK_GB=32 DISK_SKU=StandardSSD_LRS STORE_SKU=Standard_LRS` in front.
+
+- The server runs the code on the `main` branch on GitHub. To update, push and run the same command again with the same arguments. Any argument you leave out is cleared.
+- Only ports 80 and 443 are open. There is no SSH; use `az vm run-command` for maintenance.
+- A backup runs daily and is synced to the storage account, which keeps another copy in a second region. Backups are kept for 21 days and can be recovered for 7 days after deletion.
+- To delete everything, run `az group delete -n gymgang`. **This deletes the backups too.**
+
+On an Ubuntu 24.04 server from another provider, run `DOMAIN=your.domain GOOGLE=client-id deploy/setup.sh` as root. You then need to sync `/var/backups/gymgang` elsewhere yourself.
+
 ### Settings in `.env`
 
 | Name | Meaning |

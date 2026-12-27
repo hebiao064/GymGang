@@ -38,6 +38,22 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
 
 升级时请沿用原来的数据目录或 Docker 卷。服务器会按原文件名打开已有数据库。新安装使用 `gymgang.db`。
 
+### 一键部署到 Azure
+
+```sh
+az login
+Server/deploy/azure.sh 名称 Google客户端ID 联系方式
+```
+
+会创建一台 Ubuntu 服务器（2 核、4 GB 内存、64 GB 硬盘）和一个备份存储，装好 Node、Caddy 和 HTTPS 证书，网址是 `https://名称.westus2.cloudapp.azure.com`。按 2026 年 12 月的标价每月约 40 美元，想便宜些可以在前面加 `SIZE=Standard_B2ats_v2 DISK_GB=32 DISK_SKU=StandardSSD_LRS STORE_SKU=Standard_LRS`，约 13 美元。
+
+- 服务器装的是 GitHub 上 `main` 分支的代码。推送后用同样的参数再运行一次就是更新，漏填的参数会被清空。
+- 只开放 80 和 443 端口，没有 SSH，维护用 `az vm run-command`。
+- 每天备份一次，同步到备份存储，另一个地区还有一份。备份留 21 天，删掉后 7 天内还能找回。
+- 全部删除：`az group delete -n gymgang`，**备份也会一起删掉**。
+
+其他云的 Ubuntu 24.04 主机可以直接用 root 运行 `DOMAIN=域名 GOOGLE=客户端ID deploy/setup.sh`，但要自己把 `/var/backups/gymgang` 同步到别处。
+
 ### `.env` 里的设置
 
 | 名称 | 作用 |
