@@ -20,9 +20,9 @@ Then run the app from Xcode (debug builds connect to this machine by default) an
 3. Copy `.env.example` to `.env` and fill it in, following the notes below.
 4. Get a cloud host and a domain, then run `npm start`, or use Docker:
    ```sh
-   docker build -t liftlog-server .
-   docker run -d --restart unless-stopped --env-file .env -v liftlog-data:/data -v /path/to/AuthKey.p8:/key.p8:ro \
-     -e DATA_DIR=/data -e APPLE_PRIVATE_KEY_FILE=/key.p8 -p 127.0.0.1:8787:8787 liftlog-server
+   docker build -t gymgang-server .
+   docker run -d --restart unless-stopped --env-file .env -v gymgang-data:/data -v /path/to/AuthKey.p8:/key.p8:ro \
+     -e DATA_DIR=/data -e APPLE_PRIVATE_KEY_FILE=/key.p8 -p 127.0.0.1:8787:8787 gymgang-server
    ```
 5. Put an HTTPS reverse proxy in front and set `TRUST_PROXY=1`. With Caddy it takes a few lines:
    ```
@@ -35,6 +35,8 @@ Then run the app from Xcode (debug builds connect to this machine by default) an
 The server also hosts the privacy policy and terms at `/privacy` and `/terms`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service.
 
 Run only one server process. Do not point several instances at the same data folder.
+
+When upgrading, keep your existing data directory or Docker volume. The server opens the existing database under its original name. New installations use `gymgang.db`.
 
 ### Settings in `.env`
 
@@ -61,7 +63,7 @@ This also works while the server is running. Each run adds one database file und
 
 Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
 
-To restore, stop the server, copy one file from `db` into an empty data folder and name it `liftlog.db`, copy `blobs` next to it, and start the server again. Images that database does not use are removed at startup. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
+To restore, stop the server, copy one file from `db` into an empty data folder and name it `gymgang.db`, copy `blobs` next to it, and start the server again. Images that database does not use are removed at startup. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
 
 ## Data rules
 
@@ -93,4 +95,4 @@ Everything except sign-in needs `Authorization: Bearer <token>`. Errors are retu
 npm install && npm run check && npm test
 ```
 
-The app's sync tests can also run against a real server: start `npm run dev`, set the environment variable `TEST_RUNNER_LIFTLOG_SERVER=http://localhost:8787` for the test process, and run `SyncTests`.
+The app's sync tests can also run against a real server: start `npm run dev`, set the environment variable `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787` for the test process, and run `SyncTests`.

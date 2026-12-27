@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-// 生成动作示范用的人体模型：LiftLog/Features/Motion/body.mesh
+// 生成动作示范用的人体模型：GymGang/Features/Motion/body.mesh
 // 身体由一批椭球和圆锥（写在各骨头自己的坐标里）融合而成，再转成三角网格，并算好蒙皮权重和每个点属于哪块肌肉。
 // 用法：Tools/Motion/bake.sh
 

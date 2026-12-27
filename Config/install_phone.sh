@@ -24,11 +24,11 @@ P
 fi
 python3 Config/generate_project.py --local
 echo "正在编译…"
-if ! xcodebuild build -project GymGang-Local.xcodeproj -scheme LiftLog -configuration Release -destination "id=$DEVICE" \
+if ! xcodebuild build -project GymGang-Local.xcodeproj -scheme GymGang -configuration Release -destination "id=$DEVICE" \
      -derivedDataPath "$OUT" -allowProvisioningUpdates -allowProvisioningDeviceRegistration > "$OUT/build.log" 2>&1; then
   grep -E "error:|requires|Developer Mode" "$OUT/build.log" | sort -u | head -20
   echo "编译失败，完整记录在 $OUT/build.log"; exit 1
 fi
 echo "正在安装…"
-xcrun devicectl device install app --device "$DEVICE" "$OUT/Build/Products/Release-iphoneos/LiftLog.app"
+xcrun devicectl device install app --device "$DEVICE" "$OUT/Build/Products/Release-iphoneos/GymGang.app"
 xcrun devicectl device process launch --device "$DEVICE" com.hebiao.gymgang.local || echo "已装好。第一次要先在手机「设置 → 通用 → VPN 与设备管理」里信任开发者，再打开 App。"

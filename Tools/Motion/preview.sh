@@ -6,7 +6,7 @@
 #   动作写 missing：列出还没有示范的动作
 # 环境变量 ONLY="Chest Calf"：只编译这几组，别的组写到一半编译不过也不影响。
 cd "$(dirname "$0")/../.." || exit 1
-M=LiftLog/Features/Motion; OUT="$1"; shift
+M=GymGang/Features/Motion; OUT="$1"; shift
 B=$(mktemp -d); trap 'rm -r "$B"' EXIT
 cp Tools/Motion/preview.swift "$B/main.swift"
 FILES=()
@@ -18,5 +18,5 @@ for f in $M/Library/*.swift; do
     echo "extension MotionLibrary { static func $fn(_ key: String) -> Motion? { nil } }" > "$B/$n.swift"; FILES+=("$B/$n.swift")
   fi
 done
-xcrun swiftc -Onone -swift-version 5 -o "$B/preview" "$B/main.swift" $M/*.swift "${FILES[@]}" LiftLog/Core/Enums.swift LiftLog/Core/ExerciseCatalog.swift 2>&1 | grep -E "error:" && exit 1
+xcrun swiftc -Onone -swift-version 5 -o "$B/preview" "$B/main.swift" $M/*.swift "${FILES[@]}" GymGang/Core/Enums.swift GymGang/Core/ExerciseCatalog.swift 2>&1 | grep -E "error:" && exit 1
 "$B/preview" -o "$OUT" -shader $M/Motion.metal -mesh $M/body.mesh "$@"

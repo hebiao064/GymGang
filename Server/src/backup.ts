@@ -4,12 +4,14 @@
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { databasePath } from "./db.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 const source = process.env.DATA_DIR ?? "./data", target = process.argv[2], days = Number(process.env.BACKUP_DAYS || 30);
 if (!target) throw new Error("请写明备份到哪个文件夹");
 if (!(days >= 1)) throw new Error("BACKUP_DAYS 要填天数，至少是 1");
-if (!existsSync(join(source, "liftlog.db"))) throw new Error(`${source} 里没有数据库`);
+const sourceDB = databasePath(source);
+if (!existsSync(sourceDB)) throw new Error(`${source} 里没有数据库`);
 const dbs = join(target, "db"), blobs = join(target, "blobs");
 for (const folder of [dbs, blobs]) mkdirSync(folder, { recursive: true, mode: 0o700 });
 
@@ -35,7 +37,7 @@ function storeBlobs(): void {
 // 数据库前后各存一次图片，这期间新增和删除的都不会漏
 storeBlobs();
 const now = Date.now(), name = `${new Date(now).toISOString().replaceAll(":", "-")}.db`, temp = join(dbs, `${name}.part`);
-const db = new DatabaseSync(join(source, "liftlog.db"));
+const db = new DatabaseSync(sourceDB);
 db.prepare("VACUUM INTO ?").run(temp);
 db.close();
 // 换一个编号，用这份备份恢复后，各台设备会重新核对，补上备份之后的内容

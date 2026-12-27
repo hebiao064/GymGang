@@ -23,7 +23,7 @@ You need Xcode 27 or later. The Xcode project is generated, so it is not in the 
 
 ```sh
 python3 Config/generate_project.py
-open LiftLog.xcodeproj          # the project and scheme are still called LiftLog
+open GymGang.xcodeproj
 ```
 
 If Xcode asks for the Metal toolchain, run `xcodebuild -downloadComponent MetalToolchain`.
@@ -40,8 +40,8 @@ Free signing expires after 7 days; run the script again to renew. This version h
 
 | Path | Contents |
 |---|---|
-| `LiftLog/` | iPhone app (SwiftUI, SwiftData) |
-| `LiftLogWidgets/`, `LiftLogWatch/`, `LiftLogWatchWidgets/` | Widgets, watch app, complications |
+| `GymGang/` | iPhone app (SwiftUI, SwiftData) |
+| `GymGangWidgets/`, `GymGangWatch/`, `GymGangWatchWidgets/` | Widgets, watch app, complications |
 | `Shared/` | Code and translations used by all targets |
 | `Server/` | Optional account and sync server (Node, SQLite), see [its README](Server/README.md) |
 | `Tools/Motion/` | How the 3D demos work and how to add one, see [its README](Tools/Motion/README.md) |

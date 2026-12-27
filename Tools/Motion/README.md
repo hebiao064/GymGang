@@ -6,7 +6,7 @@ The exercise animations in the app are not videos. They show a 3D figure drawn i
 
 | Location | Contents |
 |---|---|
-| `LiftLog/Features/Motion/Library/*Motions.swift` | Poses, equipment and camera for every exercise, grouped by muscle. **To change an exercise, edit only these files** |
+| `GymGang/Features/Motion/Library/*Motions.swift` | Poses, equipment and camera for every exercise, grouped by muscle. **To change an exercise, edit only these files** |
 | `Gear.swift` | Common equipment: barbells, dumbbells, benches, cable stations, Smith machine and so on |
 | `Motion.swift` | Timeline, interpolation and equipment parts (`Prop`) |
 | `Skeleton.swift` | Skeleton dimensions, pose parameters (`Pose / Arm / Leg`), hands and feet reaching for targets automatically |

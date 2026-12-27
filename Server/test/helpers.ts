@@ -39,7 +39,7 @@ export async function startIssuer() {
 export type Reply = { status: number; body: any };
 
 export async function startApp(overrides: Partial<Config> = {}, issuer?: { url: string }) {
-  const dataDir = mkdtempSync(join(tmpdir(), "liftlog-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "gymgang-"));
   const at = issuer?.url ?? "http://127.0.0.1:1";
   const config: Config = {
     host: "127.0.0.1", port: 0, dataDir, appleAudiences: ["com.hebiao.gymgang"], googleAudiences: ["g-client"], devLogin: true, trustProxy: true, contact: "", maxUserBytes: 1_000_000,

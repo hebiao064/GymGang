@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { instanceOf, openDB } from "../src/db.ts";
 import { sha, startApp } from "./helpers.ts";
 
 let s: Awaited<ReturnType<typeof startApp>>;
@@ -15,12 +16,12 @@ after(() => s.close());
 const put = (token: string, data: Buffer<ArrayBuffer>, name = sha(data), kind = "exercise") => s.call("PUT", `/v1/blobs/${name}?kind=${kind}`, { token, raw: data });
 const optional = (token: string, ...kinds: string[]) => s.call("PUT", "/v1/me/optional", { token, body: { kinds } });
 const ids = (page: { body: { records: { id: string }[] } }) => page.body.records.map((r) => r.id);
-const backup = (target: string, days = "") => execFileSync(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: s.dataDir, BACKUP_DAYS: days }, cwd: target, stdio: "pipe" });
+const backup = (target: string, days = "", dataDir = s.dataDir) => execFileSync(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: dataDir, BACKUP_DAYS: days }, cwd: target, stdio: "pipe" });
 const me = async (token: string) => (await s.call("GET", "/v1/me", { token })).body;
 
 /** 记账的空间要和实际占用一致 */
 function actualBytes(user: string): number {
-  const db = new DatabaseSync(join(s.dataDir, "liftlog.db"), { readOnly: true });
+  const db = new DatabaseSync(join(s.dataDir, "gymgang.db"), { readOnly: true });
   const n = (sql: string) => (db.prepare(sql).get(user) as { n: number }).n;
   const total = n("SELECT coalesce(sum(length(CAST(coalesce(body,'') AS BLOB))+200),0) AS n FROM records WHERE user_id=?") + n("SELECT coalesce(sum(bytes),0) AS n FROM blobs WHERE user_id=?");
   db.close();
@@ -108,16 +109,32 @@ test("敏感分类要先同意；关掉后云端抹掉，别的设备不会收�
   assert.equal((await s.call("PUT", "/v1/me/optional", { token: t, body: { kinds: ["workout"] } })).status, 400);
 });
 
+test("旧版数据库可以原地使用和备份", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "gymgang-upgrade-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const original = openDB(dir), instance = instanceOf(original);
+  original.close();
+  renameSync(join(dir, "gymgang.db"), join(dir, "liftlog.db"));
+  const reopened = openDB(dir);
+  assert.equal(instanceOf(reopened), instance);
+  reopened.close();
+  const target = join(dir, "backups");
+  mkdirSync(target);
+  backup(target, "7", dir);
+  assert.equal(readdirSync(join(target, "db")).filter((file) => file.endsWith(".db")).length, 1);
+  assert.ok(!existsSync(join(dir, "gymgang.db")));
+});
+
 test("备份：图片齐全，换了编号，恢复后设备能发现", async () => {
   const t = await s.login("backup"), image = Buffer.from("in backup"), user = (await me(t)).id;
   await put(t, image);
   await s.push(t, { kind: "exercise", id: "e", body: "{}", blobs: [sha(image)] });
   const { instance, seq } = (await s.pull(t)).body;
   assert.equal(seq, 1);
-  const target = mkdtempSync(join(tmpdir(), "liftlog-backup-"));
+  const target = mkdtempSync(join(tmpdir(), "gymgang-backup-"));
   backup(target);
-  const folder = mkdtempSync(join(tmpdir(), "liftlog-restore-"));
-  copyFileSync(join(target, "db", readdirSync(join(target, "db"))[0]!), join(folder, "liftlog.db"));
+  const folder = mkdtempSync(join(tmpdir(), "gymgang-restore-"));
+  copyFileSync(join(target, "db", readdirSync(join(target, "db"))[0]!), join(folder, "gymgang.db"));
   cpSync(join(target, "blobs"), join(folder, "blobs"), { recursive: true });
   // 留下上次没清完的文件
   mkdirSync(join(folder, "blobs", "nobody"));
@@ -135,7 +152,7 @@ test("备份：图片齐全，换了编号，恢复后设备能发现", async ()
 
 test("备份：图片只存一份，删掉的留到用得到它的数据库过期", async () => {
   const t = await s.login("backup-prune"), kept = Buffer.from("kept"), gone = Buffer.from("gone"), user = (await me(t)).id;
-  const target = mkdtempSync(join(tmpdir(), "liftlog-backup-")), dbs = join(target, "db"), stored = () => readdirSync(join(target, "blobs", user)).sort();
+  const target = mkdtempSync(join(tmpdir(), "gymgang-backup-")), dbs = join(target, "db"), stored = () => readdirSync(join(target, "blobs", user)).sort();
   await put(t, kept);
   await put(t, gone);
   await s.push(t, { kind: "exercise", id: "a", body: "{}", blobs: [sha(kept)] }, { kind: "exercise", id: "b", body: "{}", blobs: [sha(gone)] });
@@ -203,7 +220,7 @@ test("关闭照片的同时补传同一批照片，留下的记录都有文件",
     for (const image of images) await put(t, image, sha(image), "photo");
     await s.push(t, ...images.map((image, i) => ({ kind: "photo", id: `p${i}`, body: `${round}`, blobs: [sha(image)] })));
     await Promise.all([optional(t), optional(t, "photo"), ...images.slice(0, 12).map((image) => put(t, image, sha(image), "photo"))]);
-    const db = new DatabaseSync(join(s.dataDir, "liftlog.db"), { readOnly: true });
+    const db = new DatabaseSync(join(s.dataDir, "gymgang.db"), { readOnly: true });
     const rows = (db.prepare("SELECT sha FROM blobs WHERE user_id = ? ORDER BY sha").all(user) as { sha: string }[]).map((b) => b.sha);
     db.close();
     assert.deepEqual(readdirSync(join(s.dataDir, "blobs", user)).sort(), rows, "数据库和文件夹要一致");
@@ -269,7 +286,7 @@ test("格式不对的请求被拒绝，服务器不会出错", async () => {
   assert.equal((await s.call("POST", "/v1/sync", { token: t, raw: Buffer.from("null") })).status, 400);
   assert.equal((await put(t, Buffer.from("x"), undefined, "workout")).status, 400);
   assert.equal((await s.call("GET", "/v1/sync?since=abc", { token: t })).status, 400);
-  assert.equal((await s.call("GET", "/v1/blobs/..%2F..%2Fliftlog.db", { token: t })).status, 404);
+  assert.equal((await s.call("GET", "/v1/blobs/..%2F..%2Fgymgang.db", { token: t })).status, 404);
   assert.equal((await s.call("GET", "/nope")).status, 404);
   assert.equal((await s.call("PATCH", "/v1/me", { token: t })).status, 405);
 });

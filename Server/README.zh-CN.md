@@ -20,9 +20,9 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
 3. 把 `.env.example` 复制成 `.env`，按注释填好。
 4. 准备一台云主机和域名，运行 `npm start`，或者用 Docker：
    ```sh
-   docker build -t liftlog-server .
-   docker run -d --restart unless-stopped --env-file .env -v liftlog-data:/data -v /路径/AuthKey.p8:/key.p8:ro \
-     -e DATA_DIR=/data -e APPLE_PRIVATE_KEY_FILE=/key.p8 -p 127.0.0.1:8787:8787 liftlog-server
+   docker build -t gymgang-server .
+   docker run -d --restart unless-stopped --env-file .env -v gymgang-data:/data -v /路径/AuthKey.p8:/key.p8:ro \
+     -e DATA_DIR=/data -e APPLE_PRIVATE_KEY_FILE=/key.p8 -p 127.0.0.1:8787:8787 gymgang-server
    ```
 5. 前面放一个提供 HTTPS 的反向代理，并设 `TRUST_PROXY=1`。用 Caddy 只要两行：
    ```
@@ -35,6 +35,8 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
 服务器自带隐私政策和用户协议页面（`/privacy`、`/terms`），App 会链接过去。请按你的实际情况修改 `src/pages.ts` 里的内容。
 
 服务器只能跑一个进程，不要开多个实例共用一个数据目录。
+
+升级时请沿用原来的数据目录或 Docker 卷。服务器会按原文件名打开已有数据库。新安装使用 `gymgang.db`。
 
 ### `.env` 里的设置
 
@@ -61,7 +63,7 @@ npm run backup -- /另一块磁盘/备份
 
 建议每天定时跑，并把整个文件夹同步到别的机器。用户数据只有这一份，丢了只能靠每个人手机上的那份补回来。
 
-恢复时先停掉服务器，从 `db` 里挑一份复制到空的数据目录，改名为 `liftlog.db`，再把 `blobs` 复制到旁边，然后启动。那份数据库用不到的图片会在启动时清掉。每份备份都带新的编号，各台手机下次同步时会发现云端恢复过，自动把备份之后的内容补传上来，不会用旧内容盖掉手机上的。
+恢复时先停掉服务器，从 `db` 里挑一份复制到空的数据目录，改名为 `gymgang.db`，再把 `blobs` 复制到旁边，然后启动。那份数据库用不到的图片会在启动时清掉。每份备份都带新的编号，各台手机下次同步时会发现云端恢复过，自动把备份之后的内容补传上来，不会用旧内容盖掉手机上的。
 
 ## 数据规则
 
@@ -93,4 +95,4 @@ npm run backup -- /另一块磁盘/备份
 npm install && npm run check && npm test
 ```
 
-App 端的同步测试也可以对着真实服务器跑：先 `npm run dev`，再给测试进程设环境变量 `TEST_RUNNER_LIFTLOG_SERVER=http://localhost:8787`，运行 `SyncTests`。
+App 端的同步测试也可以对着真实服务器跑：先 `npm run dev`，再给测试进程设环境变量 `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787`，运行 `SyncTests`。

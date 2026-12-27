@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 LiftLog.xcodeproj。改 Bundle ID、版本号或新增 target 时改这里再运行：python3 Config/generate_project.py
+"""生成 GymGang.xcodeproj。改 Bundle ID、版本号或新增 target 时改这里再运行：python3 Config/generate_project.py
 注意：会覆盖在 Xcode 里手动改过的工程设置（例如签名 Team，请填到 Config/local.json）。
 加 --local 生成 GymGang-Local.xcodeproj：用免费的个人团队装到自己手机上，编号单独一套，不含手表和 Apple 登录。安装用 Config/install_phone.sh。"""
 import hashlib, json, pathlib, sys
@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.3.0", "4", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.3.0", "5", "GymGang"
 LOCAL = "--local" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -21,7 +21,7 @@ EXT_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Fra
 health = {"INFOPLIST_KEY_NSHealthShareUsageDescription": "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。",
           "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、体重、体脂率、腰围、饮食和饮水写入「健康」App。"}
 T = {
- "LiftLog": dict(type="application", ext="app", dirs=["LiftLog", "Shared"], deps=["LiftLogWidgets", "LiftLogWatch"], cfg={**IOS, **health,
+ "GymGang": dict(type="application", ext="app", dirs=["GymGang", "Shared"], deps=["GymGangWidgets", "GymGangWatch"], cfg={**IOS, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "CODE_SIGN_ENTITLEMENTS": "Config/App.entitlements",
     "INFOPLIST_FILE": "Config/App-Info.plist", "GYMGANG_SERVER": TEAMS.get("server", ""), "GYMGANG_GOOGLE_CLIENT_ID": TEAMS.get("googleClientID", ""),
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
@@ -33,26 +33,26 @@ T = {
     "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍摄进度照片、训练视频和扫描食品条码。",
     "INFOPLIST_KEY_NSMicrophoneUsageDescription": "录制训练视频时会一并录下声音。",
     "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "用于把分享海报和分析视频存到相册。"}),
- "LiftLogWidgets": dict(type="app-extension", ext="appex", dirs=["LiftLogWidgets", "Shared"], deps=[], cfg={**IOS,
+ "GymGangWidgets": dict(type="app-extension", ext="appex", dirs=["GymGangWidgets", "Shared"], deps=[], cfg={**IOS,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".widgets", "CODE_SIGN_ENTITLEMENTS": "Config/Widgets.entitlements", "SKIP_INSTALL": "YES",
     "INFOPLIST_FILE": "Config/WidgetExtension-Info.plist", "INFOPLIST_KEY_CFBundleDisplayName": NAME, "LD_RUNPATH_SEARCH_PATHS": EXT_PATHS}),
- "LiftLogWatch": dict(type="application", ext="app", dirs=["LiftLogWatch", "Shared"], deps=["LiftLogWatchWidgets"], cfg={**WATCH, **health,
+ "GymGangWatch": dict(type="application", ext="app", dirs=["GymGangWatch", "Shared"], deps=["GymGangWatchWidgets"], cfg={**WATCH, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".watchkitapp", "CODE_SIGN_ENTITLEMENTS": "Config/Watch.entitlements", "SKIP_INSTALL": "YES",
     "INFOPLIST_FILE": "Config/Watch-Info.plist", "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "INFOPLIST_KEY_CFBundleDisplayName": NAME,
     "INFOPLIST_KEY_WKCompanionAppBundleIdentifier": BUNDLE, "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait"}),
- "LiftLogWatchWidgets": dict(type="app-extension", ext="appex", dirs=["LiftLogWatchWidgets", "Shared"], deps=[], cfg={**WATCH,
+ "GymGangWatchWidgets": dict(type="app-extension", ext="appex", dirs=["GymGangWatchWidgets", "Shared"], deps=[], cfg={**WATCH,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".watchkitapp.widgets", "CODE_SIGN_ENTITLEMENTS": "Config/WatchWidgets.entitlements", "SKIP_INSTALL": "YES",
     "INFOPLIST_FILE": "Config/WidgetExtension-Info.plist", "INFOPLIST_KEY_CFBundleDisplayName": NAME, "LD_RUNPATH_SEARCH_PATHS": EXT_PATHS}),
- "LiftLogTests": dict(type="bundle.unit-test", ext="xctest", dirs=["LiftLogTests"], deps=["LiftLog"], cfg={**IOS,
-    "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".tests", "BUNDLE_LOADER": "$(TEST_HOST)", "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/LiftLog.app/LiftLog"}),
- "LiftLogUITests": dict(type="bundle.ui-testing", ext="xctest", dirs=["LiftLogUITests"], deps=["LiftLog"], cfg={**IOS,
-    "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".uitests", "TEST_TARGET_NAME": "LiftLog"}),
+ "GymGangTests": dict(type="bundle.unit-test", ext="xctest", dirs=["GymGangTests"], deps=["GymGang"], cfg={**IOS,
+    "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".tests", "BUNDLE_LOADER": "$(TEST_HOST)", "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/GymGang.app/GymGang"}),
+ "GymGangUITests": dict(type="bundle.ui-testing", ext="xctest", dirs=["GymGangUITests"], deps=["GymGang"], cfg={**IOS,
+    "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".uitests", "TEST_TARGET_NAME": "GymGang"}),
 }
 if LOCAL:
-    T = {n: T[n] for n in ("LiftLog", "LiftLogWidgets")}
-    T["LiftLog"]["deps"] = ["LiftLogWidgets"]
-    T["LiftLog"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/Local.entitlements"
-    T["LiftLogWidgets"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/LocalWidgets.entitlements"
+    T = {n: T[n] for n in ("GymGang", "GymGangWidgets")}
+    T["GymGang"]["deps"] = ["GymGangWidgets"]
+    T["GymGang"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/Local.entitlements"
+    T["GymGangWidgets"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/LocalWidgets.entitlements"
 q = lambda v: '"' + v.replace('"', '\\"') + '"'
 out = []
 emit = lambda i, body: out.append(f"\t\t{i} = {{ {body} }};")
@@ -113,12 +113,12 @@ pc = configs("project", base,
               "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "DEBUG LOCAL_BUILD" if LOCAL else "DEBUG", "SWIFT_OPTIMIZATION_LEVEL": "-Onone"},
              {"DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym", "SWIFT_COMPILATION_MODE": "wholemodule", "VALIDATE_PRODUCT": "YES",
               **({"SWIFT_ACTIVE_COMPILATION_CONDITIONS": "LOCAL_BUILD"} if LOCAL else {})})
-tests = " ".join(f"{uid('target' + n)} = {{ TestTargetID = {uid('targetLiftLog')}; }};" for n in ("LiftLogTests", "LiftLogUITests") if n in T)
+tests = " ".join(f"{uid('target' + n)} = {{ TestTargetID = {uid('targetGymGang')}; }};" for n in ("GymGangTests", "GymGangUITests") if n in T)
 emit(P, f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; TargetAttributes = {{ {tests} }}; }}; '
      f'buildConfigurationList = {pc}; developmentRegion = "zh-Hans"; hasScannedForEncodings = 0; knownRegions = ("zh-Hans", Base, en); '
      f'mainGroup = {uid("main")}; preferredProjectObjectVersion = 77; productRefGroup = {uid("products")}; projectDirPath = ""; projectRoot = ""; '
      f'targets = {lst([uid("target" + n) for n in T])};')
-proj = ROOT / ("GymGang-Local.xcodeproj" if LOCAL else "LiftLog.xcodeproj")
+proj = ROOT / ("GymGang-Local.xcodeproj" if LOCAL else "GymGang.xcodeproj")
 (proj / "xcshareddata/xcschemes").mkdir(parents=True, exist_ok=True)
 (proj / "project.pbxproj").write_text("// !$*UTF8*$!\n{\n\tarchiveVersion = 1; classes = {}; objectVersion = 77;\n\tobjects = {\n"
                                       + "\n".join(out) + f"\n\t}};\n\trootObject = {P};\n}}\n")
@@ -141,6 +141,6 @@ def scheme(n, test_targets):
 ''')
 
 
-scheme("LiftLog", [n for n in ("LiftLogTests", "LiftLogUITests") if n in T])
+scheme("GymGang", [n for n in ("GymGangTests", "GymGangUITests") if n in T])
 if not LOCAL:
-    scheme("LiftLogWatch", [])
+    scheme("GymGangWatch", [])

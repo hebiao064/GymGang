@@ -3,7 +3,7 @@
 列出代码里用到但没翻译的文字、参数个数对不上的翻译，以及已经没人用的键。有问题时返回 1。"""
 import pathlib, re, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DIRS = ["LiftLog", "Shared", "LiftLogWatch", "LiftLogWidgets", "LiftLogWatchWidgets"]
+DIRS = ["GymGang", "Shared", "GymGangWatch", "GymGangWidgets", "GymGangWatchWidgets"]
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 # 演示数据和内置清单不用 tr()，清单里的名称由 catalog() 提取
 SKIP = re.compile(r"(DemoData|Demo|DebugScreens|ExerciseCatalog|FoodCatalogData|ProgramLibraryData|ImportedExerciseNames|ExerciseGuideText\+\w+|BodyFigure|L10n)\.swift$")
@@ -130,15 +130,15 @@ def catalog():
         if text and CJK.search(text): table.setdefault(text, note)
     read = lambda p: (ROOT / p).read_text()
     block = lambda s: "\n".join(re.findall(r'"""\n(.*?)\n\s*"""', s, re.S))
-    for line in block(read("LiftLog/Core/ExerciseCatalog.swift")).split("\n"):
+    for line in block(read("GymGang/Core/ExerciseCatalog.swift")).split("\n"):
         f = line.strip().split("|")
         if len(f) == 7: add(names, f[1], f"动作 {f[0]}")
-    for line in block(read("LiftLog/Features/Diet/FoodCatalogData.swift")).split("\n"):
+    for line in block(read("GymGang/Features/Diet/FoodCatalogData.swift")).split("\n"):
         f = line.strip().split("|")
         if len(f) == 11:
             add(names, f[1], f"食物 {f[0]}")
             add(names, f[9], "食物份量单位")
-    src = read("LiftLog/Features/Plans/ProgramLibraryData.swift")
+    src = read("GymGang/Features/Plans/ProgramLibraryData.swift")
     for lit in literals(src):
         # 卡片上的大字和肌群、星期同字，用 ##glyph 区分
         glyph = src[max(0, lit.start - 7):lit.start] == "glyph: "
@@ -146,7 +146,7 @@ def catalog():
     for line in block(src).split("\n"):
         m = re.match(r"\s*([^:]+):", line)
         if m: add(names, m[1].strip(), "计划里的训练日")
-    for p in sorted((ROOT / "LiftLog/Features/Exercises").glob("ExerciseGuideText+*.swift")):
+    for p in sorted((ROOT / "GymGang/Features/Exercises").glob("ExerciseGuideText+*.swift")):
         for line in block(p.read_text()).split("\n"):
             f = line.strip().split("|")
             for s in ";".join(f[1:]).split(";"): add(guides, s.strip(), f"动作要点 {f[0]}")
@@ -155,7 +155,7 @@ def catalog():
 
 def load(name):
     path = ROOT / f"Shared/en.lproj/{name}.strings"
-    if not path.exists(): path = ROOT / f"LiftLog/en.lproj/{name}.strings"
+    if not path.exists(): path = ROOT / f"GymGang/en.lproj/{name}.strings"
     if not path.exists(): return {}
     out = {}
     for m in re.finditer(r'^"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)";', path.read_text(), re.M):

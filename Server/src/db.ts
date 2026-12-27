@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -58,9 +58,15 @@ const migrations = [
 
 export type DB = DatabaseSync;
 
+// 旧数据目录原地使用原文件，避免把 SQLite 数据库和它的 WAL 文件拆开。
+export function databasePath(dataDir: string): string {
+  const current = join(dataDir, "gymgang.db"), legacy = join(dataDir, "liftlog.db");
+  return !existsSync(current) && existsSync(legacy) ? legacy : current;
+}
+
 export function openDB(dataDir: string): DB {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-  const db = new DatabaseSync(join(dataDir, "liftlog.db"));
+  const db = new DatabaseSync(databasePath(dataDir));
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
   if (version > migrations.length) throw new Error("数据库来自更新版本的服务器，请先更新程序");

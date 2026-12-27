@@ -23,7 +23,7 @@
 
 ```sh
 python3 Config/generate_project.py
-open LiftLog.xcodeproj          # 工程和 scheme 仍叫 LiftLog
+open GymGang.xcodeproj
 ```
 
 如果 Xcode 提示缺少 Metal 工具链，运行 `xcodebuild -downloadComponent MetalToolchain`。
@@ -40,8 +40,8 @@ open LiftLog.xcodeproj          # 工程和 scheme 仍叫 LiftLog
 
 | 位置 | 内容 |
 |---|---|
-| `LiftLog/` | iPhone App（SwiftUI、SwiftData） |
-| `LiftLogWidgets/`、`LiftLogWatch/`、`LiftLogWatchWidgets/` | 小组件、手表 App、表盘组件 |
+| `GymGang/` | iPhone App（SwiftUI、SwiftData） |
+| `GymGangWidgets/`、`GymGangWatch/`、`GymGangWatchWidgets/` | 小组件、手表 App、表盘组件 |
 | `Shared/` | 各部分共用的代码和译文 |
 | `Server/` | 可选的账号和同步服务器（Node、SQLite），见[说明](Server/README.zh-CN.md) |
 | `Tools/Motion/` | 3D 示范的原理和添加方法，见[说明](Tools/Motion/README.zh-CN.md) |

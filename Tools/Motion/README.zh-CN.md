@@ -6,7 +6,7 @@ App 里的动作动画不是视频，是一个 3D 人偶按关键姿势实时画
 
 | 位置 | 内容 |
 |---|---|
-| `LiftLog/Features/Motion/Library/*Motions.swift` | 每个动作的姿势、器械、机位，按肌群分文件。**改动作只改这里** |
+| `GymGang/Features/Motion/Library/*Motions.swift` | 每个动作的姿势、器械、机位，按肌群分文件。**改动作只改这里** |
 | `Gear.swift` | 常用器械（杠铃、哑铃、训练凳、龙门架、史密斯架……） |
 | `Motion.swift` | 时间轴、插值、器械零件 `Prop` |
 | `Skeleton.swift` | 骨架尺寸、姿势参数 `Pose / Arm / Leg`、手脚自动够目标点 |
