@@ -504,7 +504,11 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(result.sent, 1, "只算设置那一条，草稿不算")
         let uploaded = try await drafts()
         XCTAssertEqual(uploaded.count, 1)
-        XCTAssertFalse(uploaded[0].body!.contains("320") || uploaded[0].body!.contains("141"), "从「健康」来的内容不能上传")
+        // UUID 也可能包含这几位数字，直接校验上传的字段。
+        let body = try XCTUnwrap(uploaded.first?.body)
+        let row = try XCTUnwrap(SyncCoding.decode(SyncBody<BackupFile.WorkoutRow>.self, body)?.row)
+        XCTAssertEqual([row.calories, row.averageHeartRate, row.bodyWeightKg], [0, 0, 0], "从「健康」来的内容不能上传")
+        XCTAssertNil(row.isBodyWeightFromHealth)
 
         try await b.sync(cloud)
         XCTAssertEqual(try b.all(Workout.self).count, 0, "用户没同意前不能放进数据库")
