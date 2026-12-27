@@ -1,31 +1,34 @@
 import Foundation
 
-/// 账号功能的设置。服务器地址或隐私政策留空时，正式版里不会出现登录入口，App 照常离线使用
+/// 账号功能的设置。没填服务器地址时，正式版里不会出现登录入口，App 照常离线使用。
+/// 服务器地址和 Google 客户端 ID 写在 Config/local.json，由 Config/generate_project.py 放进 Info.plist
 enum AccountConfig {
-    /// 自己的服务器，如 https://api.example.com。部署方法见 Server/README.md
-    private static let productionServer = ""
     /// Google Cloud 里创建的 iOS 客户端 ID，形如 123-abc.apps.googleusercontent.com。留空则不显示 Google 登录
-    static let googleClientID = ""
-    /// 上架必填，登录页会显示
-    static let privacyPolicy = ""
-    static let terms = ""
+    static let googleClientID = info("GymGangGoogleClientID")
+    #if LOCAL_BUILD
+    /// 免费的个人团队不能用 Apple 登录
+    static let allowsApple = false
+    #else
+    static let allowsApple = true
+    #endif
 
     static let server: URL? = {
         #if DEBUG
-        // 调试版默认连本机的开发服务器，可用启动参数 -server 换地址
-        if let custom = UserDefaults.standard.string(forKey: "server") { return URL(string: custom) }
-        if productionServer.isEmpty { return URL(string: "http://localhost:8787") }
-        #endif
-        return productionServer.isEmpty ? nil : URL(string: productionServer)
-    }()
-    static var isAvailable: Bool {
-        #if DEBUG
-        server != nil
+        // 调试版总是连本机的开发服务器，免得测试数据进到正式服务器；可用启动参数 -server 换地址
+        URL(string: UserDefaults.standard.string(forKey: "server") ?? "http://localhost:8787")
         #else
-        // 收集数据却没有隐私政策，不能上架
-        server != nil && !privacyPolicy.isEmpty
+        URL(string: info("GymGangServer")).flatMap { $0.scheme == "https" ? $0 : nil }
         #endif
+    }()
+    static var isAvailable: Bool { server != nil && (allowsApple || allowsDevLogin || !googleClientID.isEmpty) }
+
+    /// 由服务器提供，内容在 Server/src/pages.ts
+    static var privacyPolicy: URL? { page("privacy") }
+    static var terms: URL? { page("terms") }
+    private static func page(_ name: String) -> URL? {
+        server?.appending(path: name).appending(queryItems: [URLQueryItem(name: "lang", value: AppLanguage.current == .zh ? "zh" : "en")])
     }
+    private static func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
 
     /// 开发服务器才有的免验证登录
     static var allowsDevLogin: Bool {

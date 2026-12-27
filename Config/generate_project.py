@@ -4,10 +4,10 @@
 加 --local 生成 GymGang-Local.xcodeproj：用免费的个人团队装到自己手机上，编号单独一套，不含手表和 Apple 登录。安装用 Config/install_phone.sh。"""
 import hashlib, json, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-# 签名用的团队编号不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
+# 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.2.0", "2", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.2.0", "3", "GymGang"
 LOCAL = "--local" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -23,6 +23,7 @@ health = {"INFOPLIST_KEY_NSHealthShareUsageDescription": "用于读取体重、�
 T = {
  "LiftLog": dict(type="application", ext="app", dirs=["LiftLog", "Shared"], deps=["LiftLogWidgets", "LiftLogWatch"], cfg={**IOS, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "CODE_SIGN_ENTITLEMENTS": "Config/App.entitlements",
+    "INFOPLIST_FILE": "Config/App-Info.plist", "GYMGANG_SERVER": TEAMS.get("server", ""), "GYMGANG_GOOGLE_CLIENT_ID": TEAMS.get("googleClientID", ""),
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "INFOPLIST_KEY_CFBundleDisplayName": NAME, "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO",
     "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.healthcare-fitness",

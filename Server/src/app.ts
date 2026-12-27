@@ -4,6 +4,7 @@ import type { Config } from "./config.ts";
 import { openDB } from "./db.ts";
 import { HttpError, optionalString, RateLimiter, readJSON, sendJSON, Slots, string } from "./http.ts";
 import { type Provider, Verifier } from "./identity.ts";
+import { renderPage } from "./pages.ts";
 import { MAX_BLOB, parseChanges, parseOptional, parseShas, Sync } from "./sync.ts";
 
 type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
@@ -41,6 +42,11 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   const providers = config.devLogin ? "(apple|google|dev)" : "(apple|google)";
 
   open("GET", /^\/healthz$/, () => { db.prepare("SELECT 1").get(); return { ok: true }; });
+  open("GET", /^\/(privacy|terms)$/, (c) => {
+    c.res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff", vary: "accept-language" })
+      .end(renderPage(c.params[0]!, c.req, c.url, config.contact));
+    return undefined;
+  });
   open("POST", /^\/v1\/auth\/challenge$/, (c) => { signInLimit.take(address(c.req)); return { nonce: accounts.challenge() }; });
   open("POST", new RegExp(`^/v1/auth/${providers}$`), async (c) => {
     signInLimit.take(address(c.req));

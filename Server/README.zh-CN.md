@@ -30,7 +30,9 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
      reverse_proxy 127.0.0.1:8787
    }
    ```
-6. 在 App 的 `LiftLog/Features/Account/AccountConfig.swift` 填服务器地址、Google 客户端 ID、隐私政策和用户协议的网址，重新编译。
+6. 在 `Config/local.json` 填 `server`（如 `https://api.example.com`）和 `googleClientID`，运行 `python3 Config/generate_project.py`，重新编译 App。
+
+服务器自带隐私政策和用户协议页面（`/privacy`、`/terms`），App 会链接过去。请按你的实际情况修改 `src/pages.ts` 里的内容。
 
 服务器只能跑一个进程，不要开多个实例共用一个数据目录。
 
@@ -43,6 +45,7 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
 | `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_PRIVATE_KEY_FILE` | 用户注销账号时撤销 Apple 授权用，上架必填 |
 | `DATA_DIR` | 数据目录，要放在会备份的磁盘上 |
 | `TRUST_PROXY` | 前面有 Caddy、Nginx 这类反向代理时填 `1`，否则留空 |
+| `CONTACT` | 隐私政策页上显示的联系方式，邮箱或网址 |
 | `MAX_USER_MB` | 每个用户的空间上限（MB） |
 
 不要把 `.env` 和 `.p8` 私钥提交到代码仓库。

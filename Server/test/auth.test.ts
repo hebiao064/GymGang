@@ -141,3 +141,18 @@ test("开发登录关掉就不存在，也不能在正式环境打开", async ()
   assert.throws(() => loadConfig({ DEV_LOGIN: "1", TRUST_PROXY: "1" }));
   assert.throws(() => loadConfig({ APPLE_TEAM_ID: "T" }), /都填/);
 });
+
+test("隐私政策和用户协议：两种语言、联系方式会转义", async () => {
+  const p = await startApp({ contact: "a\"<b>@example.com" });
+  const text = async (path: string) => { const r = await p.call("GET", path); assert.equal(r.status, 200); return r.body.toString() as string; };
+  for (const name of ["privacy", "terms"]) {
+    const en = await text(`/${name}?lang=en`), zh = await text(`/${name}?lang=zh`);
+    assert.match(en, /<html lang="en">/); assert.doesNotMatch(en.replace("简体中文", ""), /[一-龥]/);
+    assert.match(zh, /<html lang="zh-Hans">/);
+    assert.equal(en.split("<h2>").length, zh.split("<h2>").length, "两种语言的条目要一样多");
+    assert.doesNotMatch(en, /<b>/);
+  }
+  assert.match(await text("/privacy"), /<html lang="en">/, "默认英文");
+  assert.equal((await p.call("POST", "/privacy")).status, 405);
+  await p.close();
+});

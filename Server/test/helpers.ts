@@ -42,7 +42,7 @@ export async function startApp(overrides: Partial<Config> = {}, issuer?: { url: 
   const dataDir = mkdtempSync(join(tmpdir(), "liftlog-"));
   const at = issuer?.url ?? "http://127.0.0.1:1";
   const config: Config = {
-    host: "127.0.0.1", port: 0, dataDir, appleAudiences: ["com.hebiao.gymgang"], googleAudiences: ["g-client"], devLogin: true, trustProxy: true, maxUserBytes: 1_000_000,
+    host: "127.0.0.1", port: 0, dataDir, appleAudiences: ["com.hebiao.gymgang"], googleAudiences: ["g-client"], devLogin: true, trustProxy: true, contact: "", maxUserBytes: 1_000_000,
     endpoints: { appleKeys: `${at}/keys`, googleKeys: `${at}/keys`, appleToken: `${at}/token`, appleRevoke: `${at}/revoke` }, ...overrides,
   };
   const app = createApp(config);

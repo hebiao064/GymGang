@@ -92,14 +92,14 @@ struct AccountView: View {
     }
 
     @ViewBuilder private var legal: some View {
-        let links = [(tr("隐私政策"), AccountConfig.privacyPolicy), (tr("用户协议"), AccountConfig.terms)].compactMap { title, link in URL(string: link).flatMap { link.isEmpty ? nil : (title, $0) } }
+        let links = [(tr("隐私政策"), AccountConfig.privacyPolicy), (tr("用户协议"), AccountConfig.terms)].compactMap { title, link in link.map { (title, $0) } }
         if !links.isEmpty { HStack(spacing: 16) { ForEach(links, id: \.0) { Link($0.0, destination: $0.1).font(.footnote) } } }
     }
 
     /// 登录按钮。except 里的已经绑定过
     @ViewBuilder private func providers(except: [String] = [], _ use: @escaping (AccountAPI.Credential) async throws -> Void) -> some View {
         Group {
-            if !except.contains("apple") {
+            if !except.contains("apple"), AccountConfig.allowsApple {
                 AppleButton(dark: scheme == .dark, isLinking: !except.isEmpty) { run(tr("正在登录")) { try await use(AppleSignIn.credential(nonce: store.challenge())) } }
                     .frame(height: 50).id(scheme)
             }

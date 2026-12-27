@@ -30,7 +30,9 @@ Then run the app from Xcode (debug builds connect to this machine by default) an
      reverse_proxy 127.0.0.1:8787
    }
    ```
-6. In the app, edit `LiftLog/Features/Account/AccountConfig.swift`: enter the server address, the Google client ID, and the URLs of your privacy policy and terms. Then rebuild.
+6. For the app, enter `server` (such as `https://api.example.com`) and `googleClientID` in `Config/local.json`, run `python3 Config/generate_project.py`, then rebuild.
+
+The server also hosts the privacy policy and terms at `/privacy` and `/terms`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service.
 
 Run only one server process. Do not point several instances at the same data folder.
 
@@ -43,6 +45,7 @@ Run only one server process. Do not point several instances at the same data fol
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Used to revoke Apple authorization when a user deletes their account. Required for the App Store |
 | `DATA_DIR` | Data folder. Keep it on a disk that is backed up |
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy such as Caddy or Nginx, otherwise leave empty |
+| `CONTACT` | Email address or URL shown on the privacy policy page |
 | `MAX_USER_MB` | Storage limit per user, in MB |
 
 Never commit `.env` or the `.p8` private key.

@@ -13,6 +13,8 @@ export type Config = {
   apple?: Apple;
   devLogin: boolean;
   trustProxy: boolean;
+  /** 隐私政策页上的联系方式：邮箱或网址 */
+  contact: string;
   /** 每个用户的云端空间上限 */
   maxUserBytes: number;
   endpoints: { appleKeys: string; googleKeys: string; appleToken: string; appleRevoke: string };
@@ -45,6 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appleAudiences: list(env.APPLE_AUDIENCES),
     googleAudiences: list(env.GOOGLE_AUDIENCES),
     trustProxy: env.TRUST_PROXY === "1",
+    contact: env.CONTACT ?? "",
     maxUserBytes: Number(env.MAX_USER_MB ?? 1024) * 1024 * 1024,
     endpoints: defaultEndpoints,
   };
