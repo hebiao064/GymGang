@@ -47,6 +47,7 @@ Run only one server process. Do not point several instances at the same data fol
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy such as Caddy or Nginx, otherwise leave empty |
 | `CONTACT` | Email address or URL shown on the privacy policy page |
 | `MAX_USER_MB` | Storage limit per user, in MB |
+| `BACKUP_DAYS` | How many days to keep backups, 30 by default |
 
 Never commit `.env` or the `.p8` private key.
 
@@ -56,9 +57,11 @@ Never commit `.env` or the `.p8` private key.
 npm run backup -- /another/disk/backups
 ```
 
-This also works while the server is running. Schedule it daily and copy the result to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
+This also works while the server is running. Each run adds one database file under `db`. Each image is stored only once under `blobs`, and takes no extra space if the backup is on the same disk as the data. Database files older than `BACKUP_DAYS` are deleted, together with images that no remaining database uses.
 
-To restore, stop the server, put `liftlog.db` and `blobs` from one backup folder into an empty data folder, and start the server again. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
+Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
+
+To restore, stop the server, copy one file from `db` into an empty data folder and name it `liftlog.db`, copy `blobs` next to it, and start the server again. Images that database does not use are removed at startup. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
 
 ## Data rules
 
@@ -66,7 +69,7 @@ To restore, stop the server, put `liftlog.db` and `blobs` from one backup folder
 - Progress photos, cycle tracking and coaching clients are uploaded only if the user turns them on. Turning them off deletes them from the cloud immediately.
 - The app does not upload workouts or weight read from Apple Health, and never uploads heart rate or calories.
 - A workout in progress is backed up about once a minute as a separate draft. The draft is deleted when the workout is finished or discarded.
-- Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Existing backup files still contain the old data, so clean them up within the period you promise your users.
+- Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Backups still contain the old data until they expire, so do not set `BACKUP_DAYS` longer than the period you promise your users (30 days in the bundled privacy policy). If synced copies are kept longer elsewhere, count that time too.
 - Logs contain only the request path, status code and duration.
 
 ## API

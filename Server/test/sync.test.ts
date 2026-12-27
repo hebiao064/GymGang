@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ after(() => s.close());
 const put = (token: string, data: Buffer<ArrayBuffer>, name = sha(data), kind = "exercise") => s.call("PUT", `/v1/blobs/${name}?kind=${kind}`, { token, raw: data });
 const optional = (token: string, ...kinds: string[]) => s.call("PUT", "/v1/me/optional", { token, body: { kinds } });
 const ids = (page: { body: { records: { id: string }[] } }) => page.body.records.map((r) => r.id);
+const backup = (target: string, days = "") => execFileSync(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: s.dataDir, BACKUP_DAYS: days }, cwd: target, stdio: "pipe" });
 const me = async (token: string) => (await s.call("GET", "/v1/me", { token })).body;
 
 /** 记账的空间要和实际占用一致 */
@@ -114,9 +115,10 @@ test("备份：图片齐全，换了编号，恢复后设备能发现", async ()
   const { instance, seq } = (await s.pull(t)).body;
   assert.equal(seq, 1);
   const target = mkdtempSync(join(tmpdir(), "liftlog-backup-"));
-  execFileSync(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: s.dataDir }, cwd: target });
-  const folder = join(target, readdirSync(target)[0]!);
-  assert.ok(existsSync(join(folder, "blobs", user, sha(image))));
+  backup(target);
+  const folder = mkdtempSync(join(tmpdir(), "liftlog-restore-"));
+  copyFileSync(join(target, "db", readdirSync(join(target, "db"))[0]!), join(folder, "liftlog.db"));
+  cpSync(join(target, "blobs"), join(folder, "blobs"), { recursive: true });
   // 留下上次没清完的文件
   mkdirSync(join(folder, "blobs", "nobody"));
   writeFileSync(join(folder, "blobs", "nobody", "x"), "");
@@ -128,6 +130,39 @@ test("备份：图片齐全，换了编号，恢复后设备能发现", async ()
   assert.deepEqual([page.records.length, page.seq], [1, 1]);
   assert.notEqual(page.instance, instance);
   await restored.close();
+  for (const f of [target, folder]) rmSync(f, { recursive: true, force: true });
+});
+
+test("备份：图片只存一份，删掉的留到用得到它的数据库过期", async () => {
+  const t = await s.login("backup-prune"), kept = Buffer.from("kept"), gone = Buffer.from("gone"), user = (await me(t)).id;
+  const target = mkdtempSync(join(tmpdir(), "liftlog-backup-")), dbs = join(target, "db"), stored = () => readdirSync(join(target, "blobs", user)).sort();
+  await put(t, kept);
+  await put(t, gone);
+  await s.push(t, { kind: "exercise", id: "a", body: "{}", blobs: [sha(kept)] }, { kind: "exercise", id: "b", body: "{}", blobs: [sha(gone)] });
+  backup(target);
+  assert.equal(statSync(join(target, "blobs", user, sha(kept))).ino, statSync(join(s.dataDir, "blobs", user, sha(kept))).ino, "同一块磁盘上不多占空间");
+  await s.push(t, { kind: "exercise", id: "b", base: 2, body: null });
+  assert.equal(existsSync(join(s.dataDir, "blobs", user, sha(gone))), false);
+  // 上次中断留下的
+  writeFileSync(join(dbs, "2026-01-01T00-00-00.000Z.db.part"), "");
+  writeFileSync(join(target, "blobs", user, `${sha(gone)}.part`), "");
+  const [first] = readdirSync(dbs).filter((f) => f.endsWith(".db"));
+  backup(target);
+  assert.deepEqual([readdirSync(dbs).length, stored()], [2, [sha(kept), sha(gone)].sort()], "旧数据库还要用");
+  const daysAgo = (n: number) => `${new Date(Date.now() - n * 86_400_000).toISOString().replaceAll(":", "-")}.db`;
+  const nearly = daysAgo(6.9), expired = daysAgo(7.1);
+  renameSync(join(dbs, first!), join(dbs, nearly));
+  backup(target, "7");
+  assert.ok(existsSync(join(dbs, nearly)) && stored().length === 2, "还没到期");
+  renameSync(join(dbs, nearly), join(dbs, expired));
+  backup(target, "7");
+  assert.deepEqual([existsSync(join(dbs, expired)), stored()], [false, [sha(kept)]]);
+  // 账号注销后，数据库全部过期时整个文件夹都没了
+  await s.call("DELETE", "/v1/me", { token: t });
+  for (const [i, f] of readdirSync(dbs).entries()) renameSync(join(dbs, f), join(dbs, daysAgo(8 + i)));
+  backup(target, "7");
+  assert.deepEqual([readdirSync(dbs).length, existsSync(join(target, "blobs", user))], [1, false]);
+  assert.throws(() => backup(target, "0"));
   rmSync(target, { recursive: true, force: true });
 });
 
