@@ -13,6 +13,9 @@ import json, sys
 found = [d for d in json.load(open(sys.argv[1]))["result"]["devices"]
          if d["hardwareProperties"].get("deviceType") == "iPhone" and d["hardwareProperties"].get("reality") == "physical"
          and d["connectionProperties"].get("pairingState") == "paired"]
+online = [d for d in found if d["connectionProperties"].get("tunnelState") != "unavailable"]
+if found and not online: sys.exit("手机已配对，但现在连不上。请解锁手机并保持亮屏，和这台电脑连同一个 Wi-Fi，关掉 VPN，再试一次。")
+found = online
 if len(found) == 1: print(found[0]["hardwareProperties"]["udid"])
 elif found: sys.exit("找到多台 iPhone，请把设备 ID 写在命令后面：\n" + "\n".join(f'{d["hardwareProperties"]["udid"]}  {d["deviceProperties"].get("name", "")}' for d in found))
 else: sys.exit("没有找到 iPhone。请用数据线连接、解锁手机，并点「信任此电脑」。")
