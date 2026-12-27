@@ -18,5 +18,6 @@ for f in $M/Library/*.swift; do
     echo "extension MotionLibrary { static func $fn(_ key: String) -> Motion? { nil } }" > "$B/$n.swift"; FILES+=("$B/$n.swift")
   fi
 done
-xcrun swiftc -Onone -swift-version 5 -o "$B/preview" "$B/main.swift" $M/*.swift "${FILES[@]}" GymGang/Core/Enums.swift GymGang/Core/ExerciseCatalog.swift 2>&1 | grep -E "error:" && exit 1
+xcrun swiftc -Onone -swift-version 5 -o "$B/preview" "$B/main.swift" $M/*.swift "${FILES[@]}" \
+  GymGang/Core/Enums.swift GymGang/Core/ExerciseCatalog.swift Shared/L10n.swift Shared/WidgetSnapshot.swift || exit 1
 "$B/preview" -o "$OUT" -shader $M/Motion.metal -mesh $M/body.mesh "$@"
