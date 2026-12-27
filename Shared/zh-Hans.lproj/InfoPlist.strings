@@ -1,0 +1,6 @@
+/* 与 Config/generate_project.py 里的说明一致。这个文件必须有，否则中文手机上小组件名称会显示成英文 */
+"NSHealthShareUsageDescription" = "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。";
+"NSHealthUpdateUsageDescription" = "用于把训练、体重、体脂率、腰围、饮食和饮水写入「健康」App。";
+"NSCameraUsageDescription" = "用于拍摄进度照片、训练视频和扫描食品条码。";
+"NSMicrophoneUsageDescription" = "录制训练视频时会一并录下声音。";
+"NSPhotoLibraryAddUsageDescription" = "用于把分享海报和分析视频存到相册。";

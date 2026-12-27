@@ -1,0 +1,59 @@
+import Foundation
+
+/// 动作搜索：名称、肌群、细分、器材，支持汉字、英文、全拼和首字母（wt → 卧推）。
+/// 多个词用空格隔开，需要同时命中，例如「哑铃 胸」。
+enum ExerciseSearch {
+    static func matches(_ exercise: Exercise, _ query: String) -> Bool {
+        let words = words(query)
+        guard !words.isEmpty else { return true }
+        // 中英文名称都能搜，和界面语言无关
+        let fields = [exercise.name, exercise.displayName, exercise.muscle.title, exercise.subMuscle?.title ?? "", exercise.equipment.title] + (exercise.isCustom ? [] : [AppLanguage.english[exercise.name] ?? ""])
+        return words.allSatisfy { word in fields.contains { matches($0, word: word) } }
+    }
+
+    static func matches(_ text: String, word: String) -> Bool {
+        let index = index(text)
+        if index.text.contains(word) { return true }
+        guard word.allSatisfy({ $0.isASCII && $0.isLetter }) else { return false }
+        // 全拼只从字的开头匹配，避免 "an" 命中几乎所有动作
+        return index.initials.contains(word) || index.pinyin.contains { $0.hasPrefix(word) }
+    }
+
+    static func words(_ query: String) -> [String] {
+        query.folding(options: [.widthInsensitive, .caseInsensitive], locale: nil).split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    struct Index {
+        /// 小写原文，去掉空格
+        var text: String
+        var initials: String
+        /// 从每个字开始到结尾的全拼："wotui"、"tui"
+        var pinyin: [String]
+    }
+
+    static func index(_ text: String) -> Index {
+        if let hit = cache.object(forKey: text as NSString) { return hit.index }
+        let index = makeIndex(text)
+        cache.setObject(Box(index), forKey: text as NSString)
+        return index
+    }
+
+    private final class Box {
+        let index: Index
+        init(_ index: Index) { self.index = index }
+    }
+    private static let cache = NSCache<NSString, Box>()
+
+    private static func makeIndex(_ text: String) -> Index {
+        // 系统按单字取最常用的读音，这几个字在动作名里读另一个音
+        var latin = text
+        for (char, same) in ["弹": "谈", "地": "第"] { latin = latin.replacingOccurrences(of: char, with: same) }   // l10n: 拼音对照
+        let buffer = NSMutableString(string: latin)
+        CFStringTransform(buffer, nil, kCFStringTransformToLatin, false)
+        CFStringTransform(buffer, nil, kCFStringTransformStripCombiningMarks, false)
+        let syllables = (buffer as String).lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init)
+        return Index(text: text.folding(options: [.widthInsensitive, .caseInsensitive], locale: nil).filter { !$0.isWhitespace },
+                     initials: String(syllables.compactMap(\.first)),
+                     pinyin: syllables.indices.map { syllables[$0...].joined() })
+    }
+}

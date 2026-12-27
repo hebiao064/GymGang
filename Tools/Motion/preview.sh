@@ -1,0 +1,22 @@
+#!/bin/bash
+# 把动作示范画成拼图，顺便检查手脚够不到目标、穿进地面等问题。
+# 用法：Tools/Motion/preview.sh 输出.png [选项] 动作key或肌群…      例：preview.sh /tmp/a.png -n 3 squat lunge
+#   -n 每个动作画几帧（默认 3；一上一下的动作画从起始到顶点，多个姿势的动作铺满整个循环）
+#   -c 每行几个动作（默认 2）  -s 每帧边长（默认 220）  -yaw / -pitch 换机位  -dark 1 深色
+#   动作写 missing：列出还没有示范的动作
+# 环境变量 ONLY="Chest Calf"：只编译这几组，别的组写到一半编译不过也不影响。
+cd "$(dirname "$0")/../.." || exit 1
+M=LiftLog/Features/Motion; OUT="$1"; shift
+B=$(mktemp -d); trap 'rm -r "$B"' EXIT
+cp Tools/Motion/preview.swift "$B/main.swift"
+FILES=()
+for f in $M/Library/*.swift; do
+  n=$(basename "$f" Motions.swift)
+  if [ -z "$ONLY" ] || [[ " $ONLY " == *" $n "* ]]; then FILES+=("$f"); else
+    fn=$(echo "$n" | sed -E 's/^(.)/\1/' | awk '{print tolower(substr($0,1,1)) substr($0,2)}')
+    case $fn in shoulder|trap|forearm|glute) fn=${fn}s;; calf) fn=calves;; esac
+    echo "extension MotionLibrary { static func $fn(_ key: String) -> Motion? { nil } }" > "$B/$n.swift"; FILES+=("$B/$n.swift")
+  fi
+done
+xcrun swiftc -Onone -swift-version 5 -o "$B/preview" "$B/main.swift" $M/*.swift "${FILES[@]}" LiftLog/Core/Enums.swift LiftLog/Core/ExerciseCatalog.swift 2>&1 | grep -E "error:" && exit 1
+"$B/preview" -o "$OUT" -shader $M/Motion.metal -mesh $M/body.mesh "$@"

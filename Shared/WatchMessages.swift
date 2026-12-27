@@ -1,0 +1,657 @@
+import Foundation
+
+// 手机与手表之间的消息，以及两端共用的纯逻辑（放在这里才能写单元测试）。
+// 兼容约定：字段只增不改，新增的必须是可选类型；含义变了才升 WatchWire.version。
+// 对方版本更高时不解析也不确认，发送方会保留数据，等升级后再同步。
+
+// MARK: - 打包
+
+enum WatchWire {
+    static let version = 1
+    /// applicationContext 单次上限约 65 KB，资料之外还要装进行中的训练和确认列表
+    static let limit = 48_000
+
+    enum Key {
+        static let version = "v"
+        // 手机 → 手表
+        static let library = "library"
+        static let live = "live"
+        static let received = "received"
+        // 手表 → 手机
+        static let workout = "workout"
+        static let workoutID = "workoutID"
+        static let edits = "edits"
+        static let refresh = "refresh"
+    }
+
+    static func pack(_ value: some Encodable) -> Data? {
+        guard let json = try? JSONEncoder().encode(value) else { return nil }
+        return try? (json as NSData).compressed(using: .zlib) as Data
+    }
+
+    static func unpack<T: Decodable>(_ type: T.Type, from data: Any?) -> T? {
+        guard let data = data as? Data, let json = try? (data as NSData).decompressed(using: .zlib) as Data else { return nil }
+        return try? JSONDecoder().decode(type, from: json)
+    }
+
+    static func isReadable(_ message: [String: Any]) -> Bool { (message[Key.version] as? Int ?? 0) <= version }
+
+    /// 一周从周一开始，与 App 一致
+    static var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.locale = .app
+        c.firstWeekday = 2
+        return c
+    }
+}
+
+// MARK: - 训练数据
+
+/// 与 App 的 TrackingMode 同名同值
+enum WatchMode: String {
+    case weightReps, bodyweight, assisted, duration, cardio
+    var usesReps: Bool { self != .duration && self != .cardio }
+}
+
+/// 一组的数值，含义与 App 的 SetEntry 相同：kg、秒、米
+struct WatchValues: Codable, Hashable {
+    /// normal / warmup / drop / failure
+    var kind = "normal"
+    var weightKg = 0.0
+    var reps = 0
+    var seconds = 0
+    var meters = 0.0
+    var incline = 0.0
+    var rpe = 0.0
+
+    var isWarmup: Bool { kind == "warmup" }
+
+    /// 填够了才能打勾
+    func isFilled(_ mode: WatchMode) -> Bool {
+        switch mode {
+        case .weightReps, .bodyweight, .assisted: reps > 0
+        case .duration: seconds > 0
+        case .cardio: seconds > 0 || meters > 0
+        }
+    }
+}
+
+struct WatchExercise: Codable, Hashable, Identifiable {
+    var key: String
+    var name: String
+    var mode: String
+    /// 肌群中文名，用于分组
+    var muscle: String
+    var rest: Int
+    /// 置顶备注
+    var note = ""
+    /// 上次训练的正式组
+    var last: [WatchValues] = []
+    var id: String { key }
+    var displayName: String { trName(name) }
+}
+
+/// 可以直接开始的一次训练：个人模板，或计划里的一天
+struct WatchPlan: Codable, Hashable, Identifiable {
+    struct Item: Codable, Hashable {
+        var key: String
+        /// weightKg 为 0 表示沿用上次
+        var sets: [WatchValues]
+        var rest: Int
+        var note = ""
+        var superset = ""
+    }
+    var id: UUID
+    var name: String
+    var subtitle = ""
+    /// 计划安排的日期；模板为空
+    var date: Date?
+    var items: [Item]
+    var displayName: String { trName(name) }
+}
+
+struct WatchDay: Codable, Hashable {
+    /// 当天零点
+    var date: Date
+    var minutes: Int
+    var volumeKg = 0.0
+}
+
+struct WatchFasting: Codable, Hashable {
+    var start: Date
+    var targetHours: Double
+    var end: Date { start.addingTimeInterval(max(0, targetHours) * 3600) }
+}
+
+/// 手机推给手表的资料
+struct WatchLibrary: Codable, Equatable {
+    var unit = "kg"
+    var autoRest = true
+    var bodyWeightKg = 0.0
+    var exercises: [WatchExercise] = []
+    /// 最近练过的动作，从近到远
+    var recentKeys: [String] = []
+    var routines: [WatchPlan] = []
+    /// 启用中的计划里还没练的日子（一周内）
+    var planDays: [WatchPlan] = []
+    var autoPostpone = true
+    /// 近两周有训练的日子
+    var trained: [WatchDay] = []
+    var fasting: WatchFasting?
+    var intervals: [WatchInterval] = []
+    /// 手机上选的界面语言，手表跟着换
+    var language: String?
+
+    func exercise(_ key: String) -> WatchExercise? { exercises.first { $0.key == key } }
+
+    /// 今天该练的。手机还没打开过、错过的训练没来得及顺延时，取最早错过的那次。
+    func todayPlans(at now: Date, finished: Set<UUID> = []) -> [WatchPlan] {
+        let calendar = WatchWire.calendar
+        let pending = planDays.filter { $0.date != nil && !finished.contains($0.id) }
+        let due = pending.filter { calendar.isDate($0.date!, inSameDayAs: now) }
+        guard due.isEmpty, autoPostpone else { return due }
+        let today = calendar.startOfDay(for: now)
+        return pending.filter { $0.date! < today }.min { $0.date! < $1.date! }.map { [$0] } ?? []
+    }
+
+    /// 打包并保证不超过上限：先去掉不常用的动作，再从末尾减少模板
+    func packed(limit: Int = WatchWire.limit) -> Data? {
+        var copy = self
+        while let data = WatchWire.pack(copy) {
+            if data.count <= limit { return data }
+            guard copy.trim() else { return nil }
+        }
+        return nil
+    }
+
+    private mutating func trim() -> Bool {
+        let used = Set((routines + planDays).flatMap(\.items).map(\.key))
+        let before = exercises.count
+        exercises.removeAll { !used.contains($0.key) && !recentKeys.contains($0.key) }
+        if exercises.count < before { return true }
+        guard !routines.isEmpty else { return false }
+        routines.removeLast(max(1, routines.count / 5))
+        return true
+    }
+}
+
+struct WatchSet: Codable, Hashable, Identifiable {
+    var id = UUID().uuidString
+    var values = WatchValues()
+    var isDone = false
+    var doneAt: Date?
+    /// 最近一次改动（打勾、取消或改数值）的时刻
+    var changedAt: Date?
+
+    /// 两端都改过同一组时，新的为准
+    var stamp: Date { max(changedAt ?? .distantPast, doneAt ?? .distantPast) }
+}
+
+struct WatchEntry: Codable, Hashable, Identifiable {
+    var id = UUID().uuidString
+    var key: String
+    var name: String
+    var mode: String
+    var rest: Int
+    var note = ""
+    /// 相同且非空的动作组成超级组
+    var superset = ""
+    var sets: [WatchSet]
+    var isSkipped = false
+
+    var displayName: String { trName(name) }
+    var trackingMode: WatchMode { WatchMode(rawValue: mode) ?? .weightReps }
+    var doneCount: Int { sets.filter(\.isDone).count }
+}
+
+struct WatchTarget: Codable, Hashable {
+    var entry: String
+    /// 为空表示这个动作的组都做完了
+    var set: String?
+}
+
+struct WatchWorkout: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var name: String
+    var startedAt: Date
+    var endedAt: Date?
+    var entries: [WatchEntry] = []
+    /// 来自计划时对应的 ProgramDay.id
+    var dayID: UUID?
+    /// 手机上正在进行、在手表继续记录的训练
+    var isFromPhone = false
+    var bodyWeightKg = 0.0
+    var calories = 0.0
+    var heartRate = 0.0
+    var healthKitID = ""
+    var note = ""
+    var displayName: String { trName(name) }
+}
+
+// MARK: - 训练流程
+
+extension WatchWorkout {
+    /// 按计划或模板生成一次训练，plan 为空就是自由训练
+    init(plan: WatchPlan?, library: WatchLibrary, at now: Date = Date()) {
+        self.init(name: plan?.name ?? trKey("自由训练"), startedAt: now)
+        bodyWeightKg = library.bodyWeightKg
+        dayID = plan?.date == nil ? nil : plan?.id
+        for item in plan?.items ?? [] {
+            guard let exercise = library.exercise(item.key) else { continue }
+            entries.append(Self.entry(exercise, sets: item.sets, rest: item.rest, note: item.note, superset: item.superset))
+        }
+    }
+
+    /// 训练中加动作：沿用上次的组数和数值，没练过就是 3 组
+    mutating func add(_ exercise: WatchExercise) -> String {
+        let mode = WatchMode(rawValue: exercise.mode) ?? .weightReps
+        let fallback = WatchValues(reps: mode.usesReps ? 10 : 0, seconds: mode == .duration ? 45 : mode == .cardio ? 1200 : 0)
+        var sets = exercise.last.map { v in WatchValues(weightKg: v.weightKg, reps: v.reps, seconds: v.seconds, meters: v.meters, incline: v.incline) }
+        if sets.isEmpty { sets = Array(repeating: fallback, count: mode == .cardio ? 1 : 3) }
+        let entry = Self.entry(exercise, sets: sets, rest: exercise.rest)
+        entries.append(entry)
+        return entry.id
+    }
+
+    /// 预填规则与手机一致：计划写明的数值优先，否则用上次同一组的
+    private static func entry(_ exercise: WatchExercise, sets: [WatchValues], rest: Int, note: String = "", superset: String = "") -> WatchEntry {
+        var n = 0
+        let filled = sets.map { planned -> WatchSet in
+            var v = planned
+            if !v.isWarmup {
+                let last = n < exercise.last.count ? exercise.last[n] : exercise.last.last
+                n += 1
+                if v.weightKg <= 0 { v.weightKg = last?.weightKg ?? 0 }
+                if v.seconds <= 0 { v.seconds = last?.seconds ?? 0 }
+                if v.meters <= 0 { v.meters = last?.meters ?? 0 }
+                if v.incline <= 0 { v.incline = last?.incline ?? 0 }
+            }
+            return WatchSet(values: v)
+        }
+        return WatchEntry(key: exercise.key, name: exercise.name, mode: exercise.mode, rest: rest, note: note, superset: superset, sets: filled)
+    }
+
+    // MARK: 查找
+
+    func entry(_ id: String?) -> WatchEntry? { entries.first { $0.id == id } }
+    func entryIndex(ofSet id: String) -> Int? { entries.firstIndex { $0.sets.contains { $0.id == id } } }
+    func set(_ id: String) -> WatchSet? { entryIndex(ofSet: id).flatMap { entries[$0].sets.first { $0.id == id } } }
+
+    var allSets: [WatchSet] { entries.flatMap(\.sets) }
+    var doneSets: [WatchSet] { allSets.filter(\.isDone) }
+    var lastDoneAt: Date? { doneSets.compactMap(\.doneAt).max() }
+    var hasPending: Bool { entries.contains { !$0.isSkipped && $0.sets.contains { !$0.isDone } } }
+
+    /// 不含热身组；自重动作加上体重，辅助动作减去辅助重量
+    var volumeKg: Double {
+        entries.reduce(0) { total, entry in
+            entry.sets.filter { $0.isDone && !$0.values.isWarmup }.reduce(total) { sum, set in
+                let v = set.values
+                let load = switch entry.trackingMode {
+                case .weightReps: v.weightKg
+                case .bodyweight: bodyWeightKg + v.weightKg
+                case .assisted: max(0, bodyWeightKg - v.weightKg)
+                case .duration, .cardio: 0.0
+                }
+                return sum + load * Double(v.reps)
+            }
+        }
+    }
+
+    /// 按出现顺序给超级组编号 A、B、C…；只剩一个动作的不算
+    var supersetLetters: [String: String] {
+        let ids = entries.map(\.superset)
+        var result: [String: String] = [:]
+        for id in ids where !id.isEmpty && result[id] == nil && ids.filter({ $0 == id }).count > 1 {
+            result[id] = String(UnicodeScalar(UInt8(65 + result.count % 26)))
+        }
+        return result
+    }
+
+    private func members(of entry: WatchEntry) -> [WatchEntry] {
+        entry.superset.isEmpty ? [entry] : entries.filter { $0.superset == entry.superset && ($0.id == entry.id || !$0.isSkipped) }
+    }
+
+    // MARK: 顺序
+
+    /// 接下来做哪一组：先把当前动作（或所在超级组）做完，再往后找，最后回头补漏掉的
+    func next(after entryID: String?) -> WatchTarget? {
+        guard !entries.isEmpty else { return nil }
+        let start = entries.firstIndex { $0.id == entryID } ?? 0
+        for entry in entries[start...] + entries[..<start] where !entry.isSkipped {
+            if let target = pending(in: members(of: entry)) { return target }
+        }
+        return nil
+    }
+
+    /// 超级组轮流做：热身组先做完，然后做得少的动作优先
+    private func pending(in members: [WatchEntry]) -> WatchTarget? {
+        let candidates = members.compactMap { entry -> (isWarmup: Bool, done: Int, target: WatchTarget)? in
+            guard let set = entry.sets.first(where: { !$0.isDone }) else { return nil }
+            let warm = set.values.isWarmup
+            let done = entry.sets.filter { $0.isDone && $0.values.isWarmup == warm }.count
+            return (warm, done, WatchTarget(entry: entry.id, set: set.id))
+        }
+        let warmups = candidates.filter(\.isWarmup)
+        return (warmups.isEmpty ? candidates : warmups).min { $0.done < $1.done }?.target
+    }
+
+    /// 做完一组后休息多久。超级组等一轮做完；全部做完后不再休息。
+    func restSeconds(afterSet id: String) -> Int? {
+        guard hasPending, let i = entryIndex(ofSet: id), let set = entries[i].sets.first(where: { $0.id == id }) else { return nil }
+        func progress(_ e: WatchEntry) -> (done: Int, total: Int) {
+            let same = e.sets.filter { $0.values.isWarmup == set.values.isWarmup }
+            return (same.filter(\.isDone).count, same.count)
+        }
+        let group = members(of: entries[i])
+        let mine = progress(entries[i]).done
+        guard group.map(progress).allSatisfy({ $0.done >= min(mine, $0.total) }) else { return nil }
+        let rest = group.map(\.rest).max() ?? 0
+        return rest > 0 ? rest : nil
+    }
+
+    // MARK: 修改
+
+    /// 改一组的数值，并带上后面重量相同的同类组，省得每组都转一遍表冠。返回所有变化的组。
+    mutating func setValues(_ values: WatchValues, forSet id: String, at now: Date) -> [WatchSet] {
+        guard let e = entryIndex(ofSet: id), let s = entries[e].sets.firstIndex(where: { $0.id == id }) else { return [] }
+        let old = entries[e].sets[s].values
+        guard old != values else { return [] }
+        entries[e].sets[s].values = values
+        entries[e].sets[s].changedAt = now
+        var changed = [entries[e].sets[s]]
+        guard old.weightKg != values.weightKg, !entries[e].sets[s].isDone else { return changed }
+        for i in entries[e].sets.indices.dropFirst(s + 1) {
+            let other = entries[e].sets[i]
+            guard !other.isDone, other.values.kind == old.kind, other.values.weightKg == old.weightKg else { continue }
+            entries[e].sets[i].values.weightKg = values.weightKg
+            entries[e].sets[i].changedAt = now
+            changed.append(entries[e].sets[i])
+        }
+        return changed
+    }
+
+    /// 打勾或取消打勾
+    mutating func setDone(_ done: Bool, forSet id: String, at date: Date, now: Date = Date()) -> WatchSet? {
+        guard let e = entryIndex(ofSet: id), let s = entries[e].sets.firstIndex(where: { $0.id == id }) else { return nil }
+        entries[e].sets[s].isDone = done
+        entries[e].sets[s].doneAt = done ? date : nil
+        entries[e].sets[s].changedAt = now
+        return entries[e].sets[s]
+    }
+
+    /// 再加一组时默认照抄最后一组
+    func newSet(for entryID: String) -> WatchSet? {
+        guard let entry = entry(entryID) else { return nil }
+        var values = entry.sets.last?.values ?? WatchValues(reps: entry.trackingMode.usesReps ? 10 : 0)
+        values.kind = "normal"
+        values.rpe = 0
+        return WatchSet(values: values)
+    }
+
+    /// 只保留打了勾的组，去掉空动作
+    var pruned: WatchWorkout {
+        var copy = self
+        copy.entries = entries.compactMap { entry in
+            var e = entry
+            e.sets = entry.sets.filter(\.isDone)
+            return e.sets.isEmpty ? nil : e
+        }
+        return copy
+    }
+}
+
+// MARK: - 接着手机的训练练
+
+/// 手机上进行中的训练。workout 为空表示没有。
+struct WatchLive: Codable, Equatable {
+    var sentAt: Date
+    var workout: WatchWorkout?
+    /// 手机已经处理过的手表修改
+    var applied: [UUID] = []
+}
+
+/// 手表对手机训练的一次修改。手表先在本地生效，同时发给手机；可能重复送达，按 id 去重。
+struct WatchEdit: Codable, Hashable, Identifiable {
+    struct Finish: Codable, Hashable {
+        var endedAt: Date
+        var calories = 0.0
+        var heartRate = 0.0
+        var healthKitID = ""
+    }
+    enum Action: Codable, Hashable {
+        /// exercise 是动作的 key：训练已在手机上结束时，靠它把这组补回去
+        case update(WatchSet, exercise: String)
+        case add(WatchSet, entry: String)
+        case remove(set: String)
+        case finish(Finish)
+    }
+    var id = UUID()
+    var workoutID: UUID
+    var at: Date
+    var action: Action
+
+    var updatedSet: String? { if case .update(let set, _) = action { set.id } else { nil } }
+    var isFinish: Bool { if case .finish = action { true } else { false } }
+}
+
+extension WatchWorkout {
+    /// 在手机发来的最新状态上重放还没被处理的修改。同一组以较新的改动为准。
+    mutating func apply(_ edit: WatchEdit) {
+        guard edit.workoutID == id else { return }
+        switch edit.action {
+        case .update(let new, _):
+            guard let e = entryIndex(ofSet: new.id), let s = entries[e].sets.firstIndex(where: { $0.id == new.id }),
+                  new.stamp >= entries[e].sets[s].stamp else { return }
+            entries[e].sets[s] = new
+        case .add(let set, let entry):
+            guard let e = entries.firstIndex(where: { $0.id == entry }), self.set(set.id) == nil else { return }
+            entries[e].sets.append(set)
+        case .remove(let set):
+            guard let e = entryIndex(ofSet: set) else { return }
+            entries[e].sets.removeAll { $0.id == set }
+        case .finish(let finish):
+            endedAt = finish.endedAt
+        }
+    }
+}
+
+// MARK: - 间歇计时
+
+struct WatchInterval: Codable, Hashable, Identifiable {
+    var id: String
+    var name: String
+    var prepare = 10
+    var work = 20
+    var rest = 10
+    var rounds = 8
+    var sets = 1
+    var setRest = 60
+    var displayName: String { trName(name) }
+
+    struct Phase: Equatable {
+        enum Kind { case prepare, work, rest, setRest }
+        var kind: Kind
+        var seconds: Int
+        var round: Int
+        var set: Int
+        /// 从开始算起的秒数
+        var start: Int
+        var end: Int { start + seconds }
+        var title: String {
+            switch kind {
+            case .prepare: tr("准备")
+            case .work: tr("运动")
+            case .rest: tr("休息")
+            case .setRest: tr("组间休息")
+            }
+        }
+    }
+
+    /// 从没和手机同步过时用这些
+    static let presets = [
+        WatchInterval(id: "tabata", name: "Tabata"),
+        WatchInterval(id: "hiit", name: "HIIT", work: 40, rest: 20, rounds: 10),
+        WatchInterval(id: "emom", name: "EMOM", work: 60, rest: 0, rounds: 10),
+    ]
+
+    /// 规则与手机端 IntervalPlan.phases 相同：每组最后一轮后不休息，组间用组间休息
+    var phases: [Phase] {
+        var list: [Phase] = []
+        func add(_ kind: Phase.Kind, _ seconds: Int, _ round: Int, _ set: Int) {
+            guard seconds > 0 else { return }
+            list.append(Phase(kind: kind, seconds: seconds, round: round, set: set, start: list.last?.end ?? 0))
+        }
+        add(.prepare, prepare, 1, 1)
+        for set in 1...max(1, sets) {
+            for round in 1...max(1, rounds) {
+                add(.work, work, round, set)
+                if round < rounds { add(.rest, rest, round, set) }
+            }
+            if set < sets { add(setRest > 0 ? .setRest : .rest, setRest > 0 ? setRest : rest, rounds, set) }
+        }
+        return list
+    }
+
+    var summary: String {
+        var text = tr("运动 \(work) 秒")
+        if rest > 0 { text += tr("，休息 \(rest) 秒") }
+        text += tr("，\(rounds) 轮")
+        if sets > 1 { text += tr(" × \(sets) 组") }
+        return text
+    }
+}
+
+/// 一次间歇计时的进度。只记时刻，恢复后按当前时间重新推算。
+struct WatchIntervalRun: Codable, Equatable {
+    var plan: WatchInterval
+    var startedAt: Date
+    /// 阶段时间轴 0 点对应的时刻；暂停时为空
+    var anchor: Date?
+    /// 暂停时停在时间轴的哪里
+    var held: TimeInterval = 0
+    var skippedSeconds: TimeInterval = 0
+    var skippedRounds = 0
+
+    init(plan: WatchInterval, at now: Date = Date()) {
+        self.plan = plan
+        startedAt = now
+        anchor = now
+    }
+
+    struct Position: Equatable {
+        var index: Int
+        var phase: WatchInterval.Phase
+        var remaining: TimeInterval
+        var secondsLeft: Int { Int(remaining.rounded(.up)) }
+    }
+
+    var isPaused: Bool { anchor == nil }
+    var total: TimeInterval { TimeInterval(plan.phases.last?.end ?? 0) }
+    var totalRounds: Int { max(1, plan.rounds) * max(1, plan.sets) }
+
+    func elapsed(at now: Date) -> TimeInterval {
+        min(total, max(0, anchor.map { now.timeIntervalSince($0) } ?? held))
+    }
+
+    /// nil 表示全部完成
+    func position(at now: Date) -> Position? {
+        let t = elapsed(at: now), phases = plan.phases
+        guard let i = phases.firstIndex(where: { t < Double($0.end) }) else { return nil }
+        return Position(index: i, phase: phases[i], remaining: Double(phases[i].end) - t)
+    }
+
+    mutating func pause(at now: Date) {
+        held = elapsed(at: now)
+        anchor = nil
+    }
+
+    mutating func resume(at now: Date) {
+        guard anchor == nil else { return }
+        anchor = now.addingTimeInterval(-held)
+    }
+
+    /// 跳到下一阶段
+    mutating func skip(at now: Date) {
+        guard let p = position(at: now) else { return }
+        skippedSeconds += p.remaining
+        if p.phase.kind == .work { skippedRounds += 1 }
+        if anchor == nil { held = TimeInterval(p.phase.end) } else { anchor = now.addingTimeInterval(-TimeInterval(p.phase.end)) }
+    }
+
+    func completedRounds(at now: Date) -> Int {
+        let t = elapsed(at: now)
+        return max(0, plan.phases.filter { $0.kind == .work && Double($0.end) <= t }.count - skippedRounds)
+    }
+
+    /// 记为一次没有动作的训练，时长只算实际计时的部分
+    func record(at now: Date) -> WatchWorkout {
+        let rounds = completedRounds(at: now)
+        var workout = WatchWorkout(name: plan.name, startedAt: startedAt)
+        workout.endedAt = startedAt.addingTimeInterval(max(0, elapsed(at: now) - skippedSeconds).rounded())
+        workout.note = plan.summary + (rounds < totalRounds ? tr("（完成 \(rounds)/\(totalRounds) 轮）") : "")
+        return workout
+    }
+}
+
+// MARK: - 表盘组件
+
+/// 手表 App 写、表盘组件读
+struct WatchGlance: Codable, Equatable {
+    var trained: [WatchDay] = []
+    var fasting: WatchFasting?
+
+    private static let key = "watchGlance"
+    private static var defaults: UserDefaults { UserDefaults(suiteName: WidgetSnapshot.appGroup) ?? .standard }
+
+    static func load() -> WatchGlance {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(WatchGlance.self, from: $0) } ?? WatchGlance()
+    }
+    func save() {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        Self.defaults.set(data, forKey: Self.key)
+    }
+
+    /// 手机资料加上还没同步到手机的训练
+    init(trained: [WatchDay] = [], fasting: WatchFasting? = nil, unsynced: [WatchWorkout] = []) {
+        self.trained = trained
+        self.fasting = fasting
+        for workout in unsynced {
+            let date = WatchWire.calendar.startOfDay(for: workout.startedAt)
+            let minutes = Int(max(0, (workout.endedAt ?? workout.startedAt).timeIntervalSince(workout.startedAt)) / 60)
+            if let i = self.trained.firstIndex(where: { $0.date == date }) {
+                self.trained[i].minutes += minutes
+                self.trained[i].volumeKg += workout.volumeKg
+            } else {
+                self.trained.append(WatchDay(date: date, minutes: minutes, volumeKg: workout.volumeKg))
+            }
+        }
+    }
+
+    struct Week: Equatable {
+        /// 周一到周日是否练过
+        var days = [Bool](repeating: false, count: 7)
+        var today = 0
+        var minutes = 0
+        var volumeKg = 0.0
+        var count: Int { days.filter { $0 }.count }
+        /// 「2 小时 5 分」
+        var timeText: String { minutes >= 60 ? tr("\(minutes / 60) 小时 \(minutes % 60) 分") : tr("\(minutes) 分钟") }
+    }
+
+    func week(at now: Date) -> Week {
+        let calendar = WatchWire.calendar
+        var week = Week()
+        guard let start = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return week }
+        func index(_ date: Date) -> Int { calendar.dateComponents([.day], from: start, to: calendar.startOfDay(for: date)).day ?? -1 }
+        week.today = index(now)
+        for day in trained {
+            let i = index(day.date)
+            guard (0..<7).contains(i), day.date >= start else { continue }
+            week.days[i] = true
+            week.minutes += day.minutes
+            week.volumeKg += day.volumeKg
+        }
+        return week
+    }
+}

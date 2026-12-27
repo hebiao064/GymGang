@@ -1,0 +1,16 @@
+.DS_Store
+# 由 Config/generate_project.py 生成
+*.xcodeproj
+xcuserdata
+build
+DerivedData
+*.xcresult
+# 本机设置和密钥，不要提交
+Config/local.json
+.env
+*.p8
+*.p12
+*.key
+*.cer
+*.mobileprovision
+*.certSigningRequest

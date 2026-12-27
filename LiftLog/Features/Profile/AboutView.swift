@@ -1,0 +1,42 @@
+import SwiftUI
+
+struct AboutView: View {
+    private static func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
+    static var appName: String { info("CFBundleDisplayName") }
+
+    var body: some View {
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    Image(systemName: "dumbbell.fill").font(.system(size: 34)).foregroundStyle(.white)
+                        .frame(width: 76, height: 76).background(Color.accentColor.gradient, in: .rect(cornerRadius: 18))
+                        .accessibilityHidden(true)
+                    Text(Self.appName).font(.title2.bold())
+                    Text(tr("版本 \(Self.info("CFBundleShortVersionString"))（\(Self.info("CFBundleVersion"))）")).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+            }
+            Section(tr("隐私")) {
+                if AccountConfig.isAvailable {
+                    text(tr("不登录也能使用全部训练功能，记录只保存在这台设备上。没有广告和统计代码。"))
+                    text(tr("登录后，训练、动作、模板、计划、饮食、身体数据和设置会上传到我们的服务器，只用来备份和在你的设备之间同步。进度照片、经期和学员资料默认不上传，由你自己决定。从「健康」读取的数据不会上传。"))
+                    text(tr("在「账号与同步」里可以随时注销账号，云端数据会立即删除。"))
+                } else {
+                    text(tr("不需要注册账号，没有广告和统计代码，也不会联网上传任何内容。所有记录都保存在这台设备上。"))
+                }
+                text(tr("只有在你打开「Apple 健康」同步后，才会和「健康」App 之间读写训练、饮食和身体数据。经期记录和进度照片不会写入「健康」。"))
+                text(tr("相机只在你拍摄进度照片、训练视频或扫码时使用。保存海报时只申请写入相册，不读取你的其他照片。"))
+                text(tr("备份、海报和表格只有在你主动分享时才会离开这台设备。"))
+            }
+            Section(tr("免责声明")) {
+                text(tr("本 App 提供的训练计划、热量、力量水平和经期推算都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。"))
+                text(tr("如果你有伤病、慢性病、正在怀孕，或训练时感到胸闷、头晕、剧烈疼痛，请停止训练并咨询医生。大重量训练请使用保护架或请人保护。"))
+            }
+        }
+        .navigationTitle(tr("关于"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func text(_ s: String) -> some View { Text(s).font(.subheadline) }
+}

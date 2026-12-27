@@ -1,0 +1,354 @@
+import SwiftUI
+
+/// 当前这一组。休息和组内计时时换成对应的倒计时。
+struct RecordPage: View {
+    @Environment(TrainingEngine.self) private var training
+    /// 滑到别的页时表冠用来滚动列表，不能继续改数值
+    let isVisible: Bool
+    @State private var picking = false
+    @State private var showSets = false
+    @State private var shownEntry = ""
+
+    var body: some View {
+        // 弹窗挂在外层：换组或开始休息时里面的内容会换掉，弹窗不受影响
+        ZStack { content }
+            .sheet(isPresented: $showSets) { EntrySetsView(entryID: shownEntry) }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let rest = training.rest {
+            RestPanel(rest: rest)
+        } else if let timing = training.timing {
+            TimingPanel(timing: timing)
+        } else if let entry = training.entry, let set = training.set {
+            // 换组时重建，表冠从新的数值开始
+            SetPanel(entry: entry, set: set, isActive: isVisible && !showSets) {
+                shownEntry = entry.id
+                showSets = true
+            }
+            .id(set.id)
+        } else if let workout = training.workout {
+            ScrollView { idle(workout).buttonStyle(.bordered).controlSize(.large) }
+                .sheet(isPresented: $picking) { ExercisePicker { training.addExercise($0) } }
+        }
+    }
+
+    @ViewBuilder
+    private func idle(_ workout: WatchWorkout) -> some View {
+        VStack(spacing: 8) {
+            if workout.entries.isEmpty {
+                Image(systemName: "dumbbell.fill").font(.title).foregroundStyle(Color.brand).accessibilityHidden(true)
+                Text(tr("还没有动作")).font(.headline)
+                if workout.isFromPhone { Text(tr("请在手机上添加")).font(.footnote).foregroundStyle(.secondary) } else {
+                    Button(tr("添加动作"), systemImage: "plus") { picking = true }.tint(.brand)
+                }
+            } else {
+                Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(.green).accessibilityHidden(true)
+                Text(workout.hasPending ? tr("「\(training.entry?.displayName ?? "")」做完了") : tr("全部做完了")).font(.headline).multilineTextAlignment(.center)
+                if workout.hasPending {
+                    Button(tr("下一个动作"), systemImage: "arrow.right") { training.goNext() }.tint(.brand)
+                } else if !workout.doneSets.isEmpty {
+                    Button(tr("结束训练"), systemImage: "checkmark") { training.isFinishing = true }.tint(.brand)
+                }
+                if let entry = training.entry { Button(tr("再加一组"), systemImage: "plus") { training.addSet(to: entry.id) } }
+                if !workout.isFromPhone { Button(tr("添加动作"), systemImage: "plus.square.on.square") { picking = true } }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - 记录一组
+
+private struct SetPanel: View {
+    @Environment(PhoneStore.self) private var store
+    @Environment(TrainingEngine.self) private var training
+    @Environment(HealthSession.self) private var health
+    let entry: WatchEntry
+    let set: WatchSet
+    let isActive: Bool
+    let showSets: () -> Void
+    @FocusState private var focus: SetField?
+
+    /// 多数时候重量沿用上次，次数更常改
+    private var defaultField: SetField? { entry.trackingMode.usesReps ? .reps : SetField.fields(for: entry.trackingMode).first }
+
+    var body: some View {
+        let mode = entry.trackingMode
+        VStack(spacing: 5) {
+            Button(action: showSets) { header(mode) }
+                .buttonStyle(.plain)
+                .accessibilityHint(tr("查看和调整所有组"))
+            HStack(spacing: 5) {
+                ForEach(SetField.fields(for: mode), id: \.self) { field in
+                    ValueTile(field: field, mode: mode, unit: store.unit, values: set.values, isActive: isActive, focus: $focus) { value in
+                        var v = set.values
+                        field.write(value, to: &v, unit: store.unit)
+                        training.setValues(v)
+                    }
+                }
+            }
+            HStack(spacing: 5) {
+                if !mode.usesReps {
+                    Button { training.startTiming() } label: {
+                        Image(systemName: "stopwatch").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .rect(cornerRadius: 14))
+                    }
+                    .accessibilityLabel(tr("开始计时"))
+                }
+                Button { training.complete() } label: {
+                    Label(tr("完成"), systemImage: "checkmark")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.brand, in: .rect(cornerRadius: 14))
+                }
+                .disabled(!set.values.isFilled(mode))
+                .opacity(set.values.isFilled(mode) ? 1 : 0.4)
+                .accessibilityLabel(tr("完成这一组"))
+            }
+            .buttonStyle(.plain)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .task { if isActive { focus = defaultField } }
+        .onChange(of: isActive) { focus = isActive ? defaultField : nil }
+    }
+
+    private func header(_ mode: WatchMode) -> some View {
+        let superset = training.workout?.supersetLetters[entry.superset]
+        let last = previous(mode)
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                if let superset {
+                    Text(superset).font(.caption2.bold()).padding(.horizontal, 5).background(Color.brand.opacity(0.4), in: .capsule).accessibilityLabel(tr("超级组 \(superset)"))
+                }
+                Text(entry.displayName).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 6) {
+                Text(entry.progress(of: set))
+                    .foregroundStyle(set.values.isWarmup ? Color.orange : Color.secondary)
+                if let last { Text(tr("上次 \(last)")).foregroundStyle(.secondary) }
+                Spacer(minLength: 0)
+                if health.heartRate > 0 {
+                    Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
+                }
+            }
+            .font(.caption2.monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .contentShape(.rect)
+    }
+
+    /// 上次同一序号的正式组
+    private func previous(_ mode: WatchMode) -> String? {
+        guard !set.values.isWarmup, let last = store.library.exercise(entry.key)?.last, !last.isEmpty else { return nil }
+        let index = entry.sets.prefix { $0.id != set.id }.filter { !$0.values.isWarmup }.count
+        return index < last.count ? last[index].text(mode, unit: store.unit) : nil
+    }
+}
+
+private struct HeartLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// 一个可以用数码表冠调节的数值
+private struct ValueTile: View {
+    let field: SetField
+    let mode: WatchMode
+    let unit: WatchUnit
+    let values: WatchValues
+    let isActive: Bool
+    let focus: FocusState<SetField?>.Binding
+    let onChange: (Double) -> Void
+    @State private var crown = 0.0
+
+    private var value: Double { field.value(values, unit: unit) }
+    private var step: Double { field.step(mode, unit: unit) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(field.text(values, unit: unit))
+                .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+            Text(field.label(mode, unit: unit)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 72)
+        .background(.quaternary, in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focus.wrappedValue == field ? Color.brand : .clear, lineWidth: 2) }
+        .contentShape(.rect)
+        .focusable(isActive)
+        .digitalCrownRotation($crown, from: 0, through: field.maximum, by: step, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .focused(focus, equals: field)
+        .focusEffectDisabled()
+        .onTapGesture { focus.wrappedValue = field }
+        .onAppear { crown = value }
+        .onChange(of: crown) {
+            // 数值可能不在刻度上（如 62.25）；差距超过半格才算转动过表冠
+            let snapped = (crown / step).rounded() * step
+            if abs(crown - value) > step * 0.6 { onChange(snapped) }
+        }
+        .onChange(of: value) { if abs(crown - value) > step * 0.6 { crown = value } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(field.spokenName(mode))
+        .accessibilityValue(field.text(values, unit: unit))
+        .accessibilityAdjustableAction { direction in
+            let next = value + (direction == .increment ? step : -step)
+            onChange(min(field.maximum, max(0, next)))
+        }
+    }
+}
+
+// MARK: - 休息
+
+private struct RestPanel: View {
+    @Environment(PhoneStore.self) private var store
+    @Environment(TrainingEngine.self) private var training
+    let rest: TrainingEngine.Rest
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(tr("休息")).font(.caption).foregroundStyle(.secondary)
+            Text(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true)
+                .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .multilineTextAlignment(.center)
+            ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                .tint(.brand)
+                .accessibilityHidden(true)
+            if let entry = training.entry, let set = training.set {
+                Text(tr("接下来：\(entry.displayName) \(entry.title(of: set)) \(set.values.text(entry.trackingMode, unit: store.unit))"))
+                    .font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                button("−15", label: tr("减少 15 秒")) { training.adjustRest(-15) }
+                button(tr("跳过"), label: tr("跳过休息"), prominent: true) { training.stopRest() }
+                button("+15", label: tr("增加 15 秒")) { training.adjustRest(15) }
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func button(_ title: String, label: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+// MARK: - 组内计时
+
+private struct TimingPanel: View {
+    @Environment(TrainingEngine.self) private var training
+    let timing: TrainingEngine.Timing
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text(training.entry?.displayName ?? "").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 0)
+            Group {
+                if let end = timing.end {
+                    Text(timerInterval: timing.start...end, countsDown: true)
+                } else {
+                    Text(timing.start, style: .timer)
+                }
+            }
+            .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .multilineTextAlignment(.center)
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                Button { training.stopTiming() } label: {
+                    Image(systemName: "xmark").font(.headline).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .rect(cornerRadius: 14))
+                }
+                .accessibilityLabel(tr("取消计时"))
+                Button { training.finishTiming() } label: {
+                    Text(tr("停止并完成")).font(.headline).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44).background(Color.brand, in: .rect(cornerRadius: 14))
+                }
+                .layoutPriority(1)
+            }
+            .buttonStyle(.plain)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+// MARK: - 一个动作的所有组
+
+private struct EntrySetsView: View {
+    @Environment(PhoneStore.self) private var store
+    @Environment(TrainingEngine.self) private var training
+    @Environment(\.dismiss) private var dismiss
+    let entryID: String
+
+    var body: some View {
+        NavigationStack {
+            if let entry = training.workout?.entry(entryID) {
+                List {
+                    notes(entry)
+                    Section {
+                        ForEach(entry.sets) { set in row(set, in: entry) }
+                        Button(tr("加一组"), systemImage: "plus") { training.addSet(to: entryID) }
+                        if entry.sets.count > 1, let last = entry.sets.last, !last.isDone {
+                            Button(tr("减一组"), systemImage: "minus") { training.removeSet(last.id) }
+                        }
+                    }
+                    Section {
+                        Button(tr("跳过这个动作"), systemImage: "forward.fill") {
+                            training.toggleSkip(entryID)
+                            dismiss()
+                        }
+                    }
+                }
+                .navigationTitle(entry.displayName)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func notes(_ entry: WatchEntry) -> some View {
+        let lines = [store.library.exercise(entry.key)?.note ?? "", entry.note].filter { !$0.isEmpty }
+        if !lines.isEmpty { Text(lines.joined(separator: "\n")).font(.footnote).foregroundStyle(.secondary) }
+    }
+
+    private func row(_ set: WatchSet, in entry: WatchEntry) -> some View {
+        Button {
+            if set.isDone { training.reopen(set.id) } else { training.select(entry: entry.id, set: set.id) }
+            dismiss()
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title(of: set)).font(.caption2).foregroundStyle(.secondary)
+                    Text(set.values.text(entry.trackingMode, unit: store.unit)).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: set.isDone ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(set.isDone ? Color.green : Color.secondary)
+                    .accessibilityLabel(set.isDone ? tr("已完成") : tr("未完成"))
+            }
+            .frame(minHeight: 44)
+        }
+        .accessibilityHint(set.isDone ? tr("改回未完成并修改") : tr("从这一组继续"))
+        .swipeActions {
+            if entry.sets.count > 1 { Button(tr("删除"), systemImage: "trash", role: .destructive) { training.removeSet(set.id) } }
+        }
+    }
+}

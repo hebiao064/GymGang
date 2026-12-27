@@ -1,0 +1,421 @@
+import Foundation
+import Observation
+import UserNotifications
+import WatchKit
+
+/// 一次训练的流程：做到哪一组、休息、组内计时、结束。每次变化都存盘，异常退出后接着练。
+@MainActor @Observable
+final class TrainingEngine {
+    struct Rest: Codable, Equatable {
+        var start: Date
+        var end: Date
+    }
+    /// 组内秒表，用于平板支撑和有氧
+    struct Timing: Codable, Equatable {
+        var set: String
+        var start: Date
+        /// 倒计时的秒数；0 为正计时
+        var target: Int
+        var end: Date? { target > 0 ? start.addingTimeInterval(TimeInterval(target)) : nil }
+    }
+    private struct Saved: Codable {
+        var workout: WatchWorkout
+        var target: WatchTarget?
+        var rest: Rest?
+        var timing: Timing?
+    }
+
+    private(set) var workout: WatchWorkout?
+    private(set) var target: WatchTarget?
+    private(set) var rest: Rest?
+    private(set) var timing: Timing?
+    /// 正在看完成页
+    var isFinishing = false
+    /// 手机的训练在手机上结束了，回到首页时提示一次
+    var phoneEnded = false
+
+    @ObservationIgnored private let store: PhoneStore
+    @ObservationIgnored private let health: HealthSession
+    @ObservationIgnored private var alarm: Task<Void, Never>?
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    /// 手机唤起了手表 App，但训练数据还没到：在这之前收到就自动打开
+    @ObservationIgnored private var followUntil = Date.distantPast
+    private static let file = "active.json", notificationID = "watch-timer"
+
+    init(store: PhoneStore, health: HealthSession) {
+        self.store = store
+        self.health = health
+        store.onLive = { [weak self] in self?.phoneChanged() }
+        #if DEBUG
+        if WatchDemo.isEnabled { return }
+        #endif
+        guard let saved = LocalFiles.load(Saved.self, from: Self.file) else { return }
+        (workout, target, rest, timing) = (saved.workout, saved.target, saved.rest, saved.timing)
+        health.start(at: saved.workout.startedAt)
+        startAlarm()
+        // 退出期间手机上可能已经改过或结束
+        if store.live != nil { phoneChanged() }
+    }
+
+    // MARK: - 当前位置
+
+    var entry: WatchEntry? { workout?.entry(target?.entry) }
+    var set: WatchSet? { target?.set.flatMap { workout?.set($0) } }
+
+    // MARK: - 开始
+
+    func start(_ plan: WatchPlan?) {
+        begin(WatchWorkout(plan: plan, library: store.library))
+    }
+
+    /// 接着手机上的训练练。invited 表示由手机唤起，这时本地的手机训练可能是旧的，一分钟内收到新的会换过去。
+    func followPhone(invited: Bool = false) {
+        if invited { followUntil = Date().addingTimeInterval(60) }
+        guard workout == nil, let phone = store.phoneWorkout else { return }
+        begin(rebased(phone))
+    }
+
+    private func begin(_ new: WatchWorkout) {
+        guard workout == nil else { return }
+        phoneEnded = false
+        isFinishing = false
+        workout = new
+        target = new.next(after: nil)
+        save(now: true)
+        play(.start)
+        health.start(at: new.startedAt)
+    }
+
+    /// 从后台回来：会话没起来就再试一次，过期的计时收尾
+    func becameActive() {
+        guard let workout else { return }
+        health.start(at: workout.startedAt)
+        startAlarm()
+    }
+
+    // MARK: - 记录
+
+    func setValues(_ values: WatchValues) {
+        guard let id = target?.set, let changed = workout?.setValues(values, forSet: id, at: Date()), !changed.isEmpty else { return }
+        submit(changed)
+        save()
+    }
+
+    func complete(at date: Date = Date()) {
+        guard let id = target?.set, let entry, let current = set, current.values.isFilled(entry.trackingMode) else { return play(.failure) }
+        stopTiming()
+        setDone(true, set: id, at: date)
+        play(.success)
+        target = workout?.next(after: entry.id) ?? WatchTarget(entry: entry.id, set: nil)
+        startRest(after: id, at: date)
+        save(now: true)
+    }
+
+    /// 把做完的一组改回未完成并定位过去，改好后重新打勾
+    func reopen(_ id: String) {
+        guard let entry = workout.flatMap({ w in w.entryIndex(ofSet: id).map { w.entries[$0] } }) else { return }
+        stopRest()
+        stopTiming()
+        setDone(false, set: id, at: Date())
+        target = WatchTarget(entry: entry.id, set: id)
+        save(now: true)
+    }
+
+    private func setDone(_ done: Bool, set id: String, at date: Date) {
+        guard let changed = workout?.setDone(done, forSet: id, at: date) else { return }
+        submit([changed], soon: true)
+    }
+
+    func select(entry id: String, set: String? = nil) {
+        guard var w = workout, let i = w.entries.firstIndex(where: { $0.id == id }) else { return }
+        w.entries[i].isSkipped = false
+        workout = w
+        stopTiming()
+        let next = set ?? w.entries[i].sets.first { !$0.isDone }?.id
+        target = WatchTarget(entry: id, set: next)
+        save(now: true)
+    }
+
+    func goNext() {
+        guard let next = workout?.next(after: target?.entry) else { return }
+        target = next
+        save(now: true)
+    }
+
+    func toggleSkip(_ id: String) {
+        guard let i = workout?.entries.firstIndex(where: { $0.id == id }) else { return }
+        if let timing, workout?.entryIndex(ofSet: timing.set) == i { stopTiming() }
+        workout?.entries[i].isSkipped.toggle()
+        if target?.entry == id || target?.set == nil { moveOn(from: id) }
+        save(now: true)
+    }
+
+    func addSet(to id: String) {
+        guard let w = workout, let i = w.entries.firstIndex(where: { $0.id == id }), let new = w.newSet(for: id) else { return }
+        workout?.entries[i].sets.append(new)
+        workout?.entries[i].isSkipped = false
+        if w.isFromPhone { store.submit(.add(new, entry: id), for: w.id, soon: true) }
+        if target?.set == nil { target = WatchTarget(entry: id, set: new.id) }
+        save(now: true)
+    }
+
+    /// 至少留一组
+    func removeSet(_ id: String) {
+        guard let w = workout, let i = w.entryIndex(ofSet: id), w.entries[i].sets.count > 1 else { return }
+        if timing?.set == id { stopTiming() }
+        workout?.entries[i].sets.removeAll { $0.id == id }
+        if w.isFromPhone { store.submit(.remove(set: id), for: w.id, soon: true) }
+        if target?.set == id { moveOn(from: w.entries[i].id) }
+        save(now: true)
+    }
+
+    func addExercise(_ exercise: WatchExercise) {
+        guard let id = workout?.add(exercise) else { return }
+        select(entry: id)
+    }
+
+    private func moveOn(from id: String) {
+        target = workout?.next(after: id) ?? WatchTarget(entry: id, set: nil)
+    }
+
+    // MARK: - 休息
+
+    private func startRest(after set: String, at date: Date) {
+        guard store.library.autoRest, let seconds = workout?.restSeconds(afterSet: set) else { return stopRest() }
+        let end = date.addingTimeInterval(TimeInterval(seconds))
+        guard end > Date() else { return stopRest() }
+        rest = Rest(start: date, end: end)
+        startAlarm()
+    }
+
+    func adjustRest(_ delta: TimeInterval) {
+        guard var new = rest else { return }
+        new.end = new.end.addingTimeInterval(delta)
+        guard new.end > Date() else { return stopRest() }
+        rest = new
+        startAlarm()
+        save(now: true)
+    }
+
+    func stopRest() {
+        guard rest != nil else { return }
+        rest = nil
+        startAlarm()
+        save(now: true)
+    }
+
+    // MARK: - 组内计时
+
+    /// 计时动作按目标倒计时；有氧往上计时
+    func startTiming() {
+        guard let entry, let set else { return }
+        rest = nil
+        timing = Timing(set: set.id, start: Date(), target: entry.trackingMode == .duration ? set.values.seconds : 0)
+        play(.start)
+        startAlarm()
+        save(now: true)
+    }
+
+    /// 写入实际用时并完成这一组
+    func finishTiming(at date: Date = Date()) {
+        guard let timing, let w = workout, let e = w.entryIndex(ofSet: timing.set), var values = w.set(timing.set)?.values else { return stopTiming() }
+        let elapsed = max(1, Int(date.timeIntervalSince(timing.start)))
+        values.seconds = timing.target > 0 ? min(elapsed, timing.target) : elapsed
+        if let changed = workout?.setValues(values, forSet: timing.set, at: Date()) { submit(changed) }
+        target = WatchTarget(entry: w.entries[e].id, set: timing.set)
+        complete(at: date)
+    }
+
+    func stopTiming() {
+        guard timing != nil else { return }
+        timing = nil
+        startAlarm()
+    }
+
+    // MARK: - 提醒
+
+    /// 休息和组内倒计时共用：最后 3 秒各轻点一下，结束时明显震动
+    private func startAlarm() {
+        alarm?.cancel()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        guard let end = rest?.end ?? timing?.end else { return }
+        alarm = Task { [weak self] in
+            for left in [3.0, 2, 1, 0] {
+                let at = end.addingTimeInterval(-left)
+                let wait = at.timeIntervalSinceNow
+                if wait < -1, left > 0 { continue }
+                try? await Task.sleep(for: .seconds(max(0, wait)))
+                guard !Task.isCancelled, let self else { return }
+                // 醒来已经过了很久，说明之前被挂起，通知已经提醒过
+                let onTime = Date().timeIntervalSince(at) < 1.5
+                if left > 0 { if onTime { self.play(.click) } } else { self.ring(at: end, onTime: onTime) }
+            }
+        }
+        if !health.isRunning { notify(at: end) }
+    }
+
+    private func ring(at end: Date, onTime: Bool) {
+        if onTime { play(.notification) }
+        if rest != nil {
+            rest = nil
+            save(now: true)
+        } else if timing != nil {
+            finishTiming(at: end)
+        }
+    }
+
+    /// 没有训练会话时 App 放下手腕就会被挂起，改用本地通知提醒
+    private func notify(at end: Date) {
+        #if DEBUG
+        if WatchDemo.isEnabled { return }
+        #endif
+        let content = UNMutableNotificationContent()
+        content.title = rest == nil ? tr("时间到") : tr("休息结束")
+        content.body = entry.map { tr("\($0.displayName)，开始下一组吧") } ?? tr("开始下一组吧")
+        content.sound = .default
+        Task {
+            let center = UNUserNotificationCenter.current()
+            // 等一会儿再看：授权完成前会话还没启动
+            try? await Task.sleep(for: .seconds(2))
+            let wait = end.timeIntervalSinceNow
+            guard !health.isRunning, wait > 1, end == rest?.end ?? timing?.end,
+                  (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, end.timeIntervalSinceNow), repeats: false)
+            try? await center.add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: trigger))
+        }
+    }
+
+    private func play(_ haptic: WKHapticType) { WKInterfaceDevice.current().play(haptic) }
+
+    // MARK: - 结束
+
+    /// 离最后一组已经很久，多半是忘了结束
+    var forgottenEnd: Date? {
+        guard let workout, let last = workout.lastDoneAt, last > workout.startedAt, Date().timeIntervalSince(last) > 30 * 60 else { return nil }
+        return last
+    }
+
+    /// 先存进待同步目录，再写健康，最后发给手机
+    func finish(at end: Date = Date()) {
+        guard var done = workout else { return }
+        done.endedAt = max(end, done.startedAt)
+        done.calories = health.calories
+        done.heartRate = health.averageHeartRate
+        let endedAt = done.endedAt ?? end
+        if done.isFromPhone {
+            store.hidePhoneWorkout(done.id)
+            clear()
+            Task {
+                let saved = await health.finish(at: endedAt, id: done.id)
+                store.submit(.finish(.init(endedAt: endedAt, calories: done.calories, heartRate: done.heartRate, healthKitID: saved ? done.id.uuidString : "")), for: done.id, soon: true)
+            }
+        } else {
+            done = done.pruned
+            store.keep(done, hold: true)
+            clear()
+            Task {
+                let saved = await health.finish(at: endedAt, id: done.id)
+                store.release(done.id, healthKitID: saved ? done.id.uuidString : "")
+            }
+        }
+        play(.success)
+    }
+
+    /// 放弃手表上的训练；对手机的训练只是不再跟随
+    func discard() {
+        followUntil = .distantPast
+        health.discard()
+        clear()
+    }
+
+    private func clear() {
+        alarm?.cancel()
+        saveTask?.cancel()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        (workout, target, rest, timing) = (nil, nil, nil, nil)
+        isFinishing = false
+        LocalFiles.remove(Self.file)
+    }
+
+    // MARK: - 与手机的训练同步
+
+    private func submit(_ sets: [WatchSet], soon: Bool = false) {
+        guard let workout, workout.isFromPhone else { return }
+        for set in sets {
+            let key = workout.entryIndex(ofSet: set.id).map { workout.entries[$0].key } ?? ""
+            store.submit(.update(set, exercise: key), for: workout.id, soon: soon)
+        }
+    }
+
+    /// 手机的最新状态加上还没被处理的本地修改；跳过标记只在手表上有意义
+    private func rebased(_ phone: WatchWorkout) -> WatchWorkout {
+        var result = phone
+        for edit in store.edits { result.apply(edit) }
+        for i in result.entries.indices { result.entries[i].isSkipped = workout?.entry(result.entries[i].id)?.isSkipped ?? false }
+        result.endedAt = nil
+        return result
+    }
+
+    private func phoneChanged() {
+        guard let old = workout else {
+            if Date() < followUntil { followPhone() }
+            return
+        }
+        guard old.isFromPhone else { return }
+        guard let phone = store.live?.workout, phone.id == old.id else {
+            let isInvited = Date() < followUntil
+            endedOnPhone(old)
+            if isInvited { followPhone() }
+            return
+        }
+
+        let new = rebased(phone)
+        guard new != old else { return }
+        workout = new
+        // 正在计时的组在手机上打了勾或被删掉
+        if let timing, new.set(timing.set)?.isDone != false { stopTiming() }
+        // 手机上刚打的勾：跟着往下走，并开始休息
+        let known = Set(old.doneSets.map(\.id))
+        if let latest = new.doneSets.filter({ !known.contains($0.id) }).max(by: { ($0.doneAt ?? .distantPast) < ($1.doneAt ?? .distantPast) }),
+           let e = new.entryIndex(ofSet: latest.id) {
+            target = new.next(after: new.entries[e].id) ?? WatchTarget(entry: new.entries[e].id, set: nil)
+            startRest(after: latest.id, at: latest.doneAt ?? Date())
+        }
+        let isValid = target?.set.map { new.set($0)?.isDone == false } ?? false
+        if !isValid, timing == nil { target = new.next(after: target?.entry) ?? new.entries.last.map { WatchTarget(entry: $0.id, set: nil) } }
+        save(now: true)
+    }
+
+    private func endedOnPhone(_ old: WatchWorkout) {
+        // 手机那边没有心率和热量，补给它；健康由手机写，手表不重复写
+        store.submit(.finish(.init(endedAt: Date(), calories: health.calories, heartRate: health.averageHeartRate)), for: old.id, soon: true)
+        discard()
+        phoneEnded = true
+        play(.stop)
+    }
+
+    // MARK: - 存盘
+
+    private func save(now: Bool = false) {
+        saveTask?.cancel()
+        guard !now else { return write() }
+        // 转表冠时变化很密，稍等再写
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { write() }
+        }
+    }
+
+    private func write() {
+        guard let workout else { return }
+        LocalFiles.save(Saved(workout: workout, target: target, rest: rest, timing: timing), to: Self.file)
+    }
+
+    #if DEBUG
+    func loadDemo(_ workout: WatchWorkout, resting: Bool) {
+        self.workout = workout
+        target = workout.next(after: nil)
+        if resting { rest = Rest(start: Date().addingTimeInterval(-20), end: Date().addingTimeInterval(70)) }
+    }
+    #endif
+}

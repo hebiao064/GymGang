@@ -1,0 +1,812 @@
+import SwiftData
+import XCTest
+@testable import LiftLog
+
+/// 规则和 Server/src/sync.ts 相同的内存版云端。
+/// 设了环境变量 LIFTLOG_SERVER 时改用真实服务器跑同一套测试
+private actor FakeCloud: SyncCloud {
+    private var seq = 0
+    private var rows: [String: SyncRemote] = [:]
+    private var blobs: [String: Data] = [:]
+    private var grants: [String: String] = [:], instance = UUID().uuidString
+    /// 放得下多少条记录和图片
+    private var limit = Int.max
+
+    func pull(since: Int) throws -> SyncPage {
+        let all = rows.values.filter { $0.rev > since }.sorted { $0.rev < $1.rev }, page = all.prefix(40)
+        return SyncPage(records: Array(page), next: page.last?.rev ?? since, more: all.count > page.count, grants: grants, instance: instance, seq: seq)
+    }
+    func push(_ changes: [SyncChange]) throws -> [SyncOutcome] {
+        changes.map { c in
+            if SyncKind.optional.contains(where: { $0.rawValue == c.kind }), grants[c.kind] == nil { return SyncOutcome(kind: c.kind, id: c.id, status: "kind_disabled") }
+            let key = "\(c.kind)/\(c.id)", old = rows[key]
+            if let old, old.rev > c.base {
+                if old.body == c.body { return SyncOutcome(kind: c.kind, id: c.id, status: "ok", rev: old.rev) }
+                return SyncOutcome(kind: c.kind, id: c.id, status: "conflict", record: .init(rev: old.rev, at: old.at, body: old.body))
+            }
+            if old == nil, c.body == nil { return SyncOutcome(kind: c.kind, id: c.id, status: "ok", rev: seq) }
+            guard c.blobs.allSatisfy({ blobs[$0] != nil }) else { return SyncOutcome(kind: c.kind, id: c.id, status: "missing_blobs") }
+            if c.body != nil, old?.body == nil, used >= limit { return SyncOutcome(kind: c.kind, id: c.id, status: "quota_exceeded") }
+            seq += 1
+            rows[key] = SyncRemote(kind: c.kind, id: c.id, rev: seq, at: c.at, body: c.body)
+            return SyncOutcome(kind: c.kind, id: c.id, status: "ok", rev: seq)
+        }
+    }
+    func missing(_ shas: [String]) -> [String] { shas.filter { blobs[$0] == nil } }
+    func upload(_ data: Data, sha: String, kind: SyncKind) throws {
+        if SyncKind.optional.contains(kind), grants[kind.rawValue] == nil { throw AccountError(code: "kind_disabled") }
+        if used >= limit { throw AccountError(code: "quota_exceeded") }
+        blobs[sha] = data
+    }
+    func download(_ sha: String) -> Data? { blobs[sha] }
+    func setOptional(_ kinds: Set<SyncKind>) {
+        let names = Set(kinds.map(\.rawValue))
+        rows = rows.filter { row in grants[row.value.kind] == nil || names.contains(row.value.kind) }
+        grants = Dictionary(uniqueKeysWithValues: names.map { ($0, grants[$0] ?? UUID().uuidString) })
+    }
+
+    // 以下模拟服务器出的状况
+    private var used: Int { rows.values.count { $0.body != nil } + blobs.count }
+    private var saved: (seq: Int, rows: [String: SyncRemote], blobs: [String: Data], grants: [String: String])?
+    func reset() { (seq, rows, instance) = (0, [:], UUID().uuidString) }
+    func makeBackup() { saved = (seq, rows, blobs, grants) }
+    func restoreBackup(changesInstance: Bool = true) {
+        if let saved { (seq, rows, blobs, grants) = saved }
+        if changesInstance { instance = UUID().uuidString }
+    }
+    func setLimit(_ n: Int?) { limit = n.map { used + $0 } ?? .max }
+    func loseBlobs() { blobs = [:] }
+    var bodies: [String: String] { rows.compactMapValues(\.body) }
+    var blobCount: Int { blobs.count }
+}
+
+/// 第几次请求断网
+private actor CutCloud: SyncCloud {
+    let base: any SyncCloud
+    private var left: Int
+    init(_ base: any SyncCloud, after n: Int) { (self.base, left) = (base, n) }
+    private func use() throws { left -= 1; if left < 0 { throw AccountError.offline } }
+    func pull(since: Int) async throws -> SyncPage { try use(); return try await base.pull(since: since) }
+    func push(_ changes: [SyncChange]) async throws -> [SyncOutcome] { try use(); return try await base.push(changes) }
+    func missing(_ shas: [String]) async throws -> [String] { try use(); return try await base.missing(shas) }
+    func upload(_ data: Data, sha: String, kind: SyncKind) async throws { try use(); try await base.upload(data, sha: sha, kind: kind) }
+    func download(_ sha: String) async throws -> Data? { try use(); return try await base.download(sha) }
+}
+
+/// 随机断网：请求没到，或者到了但回应丢了
+private struct FlakyCloud: SyncCloud {
+    final class Dice: @unchecked Sendable {
+        private let lock = NSLock()
+        private var random: SeededRandom, chance: Double
+        init(seed: UInt64, chance: Double) { (random, self.chance) = (SeededRandom(seed), chance) }
+        func fails() -> Bool { lock.withLock { Double.random(in: 0..<1, using: &random) < chance } }
+    }
+    let base: any SyncCloud, dice: Dice
+    private func call<T: Sendable>(_ work: () async throws -> T) async throws -> T {
+        if dice.fails() { throw AccountError.offline }
+        let result = try await work()
+        if dice.fails() { throw AccountError.offline }
+        return result
+    }
+    func pull(since: Int) async throws -> SyncPage { try await call { try await base.pull(since: since) } }
+    func push(_ changes: [SyncChange]) async throws -> [SyncOutcome] { try await call { try await base.push(changes) } }
+    func missing(_ shas: [String]) async throws -> [String] { try await call { try await base.missing(shas) } }
+    func upload(_ data: Data, sha: String, kind: SyncKind) async throws { try await call { try await base.upload(data, sha: sha, kind: kind) } }
+    func download(_ sha: String) async throws -> Data? { try await call { try await base.download(sha) } }
+}
+
+private struct SeededRandom: RandomNumberGenerator {
+    private var state: UInt64
+    init(_ seed: UInt64) { state = seed &* 0x9E3779B97F4A7C15 | 1 }
+    mutating func next() -> UInt64 { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state }
+}
+
+/// 一台手机
+@MainActor
+private final class Device {
+    let container: ModelContainer
+    var state = SyncState(), preferences: [String: Data] = [:], backups = 0
+    /// 这台手机的时间，测试里手动拨
+    var clock = Date(timeIntervalSince1970: 1_750_000_000)
+    var context: ModelContext { container.mainContext }
+
+    init() throws {
+        container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(UUID().uuidString, schema: AppSchema.schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        for item in ExerciseCatalog.items.prefix(12) {
+            let e = Exercise(name: item.name, muscle: item.muscle, equipment: item.equipment, seedKey: item.key)
+            container.mainContext.insert(e)
+        }
+        for key in ["rice", "egg"] {
+            let f = FoodItem(name: key)
+            (f.seedKey, f.kcal) = (key, 100)
+            container.mainContext.insert(f)
+        }
+        try container.mainContext.save()
+    }
+
+    @discardableResult
+    func sync(_ cloud: any SyncCloud, receives: Bool = true) async throws -> SyncResult {
+        if context.hasChanges { try context.save() }
+        let box = Box(), clock = clock
+        let engine = SyncEngine(cloud: cloud, container: container, save: { box.state = $0 }, backup: { box.backups += 1 }, applyPreferences: { box.preferences.merge($0) { $1 } }, now: { clock }, appVersion: "1")
+        var state = state
+        // 中途断网时，进度停在最后一次保存的地方，已经写好的设置留着
+        defer { self.state = box.state ?? self.state; backups += box.backups; preferences.merge(box.preferences) { $1 } }
+        let result = try await engine.run(&state, preferences: preferences, receives: receives)
+        box.state = state
+        return result
+    }
+    private final class Box: @unchecked Sendable { var state: SyncState?, backups = 0, preferences: [String: Data] = [:] }
+
+    func all<T: PersistentModel>(_ type: T.Type) throws -> [T] { try ModelContext(container).fetch(FetchDescriptor<T>()) }
+    /// 全部内容，用来比较两台手机是否一致
+    func contents(_ optional: Set<SyncKind>? = nil) throws -> [String: String] {
+        var hashes: [String: String] = [:]
+        let snapshot = try SyncSnapshot(ModelContext(container), optional: optional ?? state.optional, preferences: preferences, photoHashes: &hashes)
+        return Dictionary(uniqueKeysWithValues: snapshot.records.map { ($0.key.text, $0.value.body) })
+    }
+    /// 像打开着的页面那样，一直拿着读过的对象
+    private var held: [any PersistentModel] = []
+    func holdEverything() throws {
+        func all<T: PersistentModel>(_ type: T.Type) throws { held += try context.fetch(FetchDescriptor<T>()) }
+        held = []
+        try all(Workout.self); try all(WorkoutEntry.self); try all(SetEntry.self); try all(Exercise.self); try all(Routine.self); try all(RoutineItem.self)
+        try all(Program.self); try all(ProgramDay.self); try all(FoodItem.self); try all(FoodLog.self); try all(ProgressPhoto.self); try all(Client.self)
+    }
+    /// 像用户在界面上那样改一条已有的数据
+    func edit<T: PersistentModel>(_ type: T.Type, _ change: (T) throws -> Void) throws {
+        try change(XCTUnwrap(context.fetch(FetchDescriptor<T>()).first))
+        try context.save()
+    }
+
+    @discardableResult
+    func addWorkout(_ name: String, day: Int = 0, entries: Int = 2, sets: Int = 3) throws -> UUID {
+        let exercises = try context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)]))
+        let w = Workout(name: name, startedAt: Date(timeIntervalSince1970: 1_700_000_000.123 + Double(day) * 86400))
+        w.endedAt = w.startedAt.addingTimeInterval(3600.5)
+        context.insert(w)
+        for i in 0..<entries {
+            let e = WorkoutEntry(order: i, exercise: exercises[i % exercises.count])
+            context.insert(e)
+            e.workout = w
+            for j in 0..<sets {
+                let s = SetEntry(order: j, weightKg: 60.1 + Double(j) * 2.5, reps: 8)
+                (s.isCompleted, s.completedAt) = (true, w.startedAt)
+                context.insert(s)
+                s.entry = e
+            }
+        }
+        try context.save()
+        return w.id
+    }
+
+    /// 每种内容都放一点
+    func fill() throws {
+        let bench = try XCTUnwrap(context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])).first)
+        (bench.note, bench.isFavorite) = ("肩胛收紧", true)
+        let custom = Exercise(name: "自创动作", muscle: .back, equipment: .cable)
+        custom.imageData = Data("picture".utf8)
+        context.insert(custom)
+        let routine = Routine(name: "推日")
+        context.insert(routine)
+        for (i, e) in [bench, custom].enumerated() { let item = RoutineItem(order: i, exercise: e); context.insert(item); item.routine = routine }
+        let program = Program(name: "计划", startDate: clock, weeks: 2)
+        context.insert(program)
+        for i in 0..<3 {
+            let day = ProgramDay(order: i, week: 1, title: "第 \(i) 天", date: clock.addingTimeInterval(Double(i) * 86400), items: [PlannedExercise(custom.refKey, 3, 10)])
+            context.insert(day)
+            day.program = program
+        }
+        for i in 0..<3 { try addWorkout("训练 \(i)", day: i) }
+        let rice = try XCTUnwrap(context.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.seedKey == "rice" })).first)
+        (rice.useCount, rice.lastUsedAt) = (3, clock)
+        let food = FoodItem(name: "自制沙拉")
+        (food.kcal, food.imageData) = (80, Data("salad".utf8))
+        context.insert(food)
+        for f in [rice, food] { let log = FoodLog(date: clock, meal: "lunch", name: f.name); (log.foodID, log.grams) = (f.id, 150); context.insert(log) }
+        context.insert(WaterLog(date: clock, ml: 250))
+        context.insert(FastingSession(startedAt: clock, targetHours: 16))
+        context.insert(BodyMetric(date: clock, kind: .weight, value: 71.35))
+        context.insert(ProgressPhoto(date: clock, pose: "front", imageData: Data("body".utf8)))
+        context.insert(CycleDay(date: clock, flow: 2))
+        let client = Client(name: "学员")
+        context.insert(client)
+        let package = ClientPackage(date: clock, lessons: 10, price: 3000), lesson = ClientLesson(date: clock, content: "深蹲")
+        context.insert(package)
+        context.insert(lesson)
+        (package.client, lesson.client) = (client, client)
+        preferences = ["unit": Data("lb".utf8)]
+        try context.save()
+    }
+}
+
+@MainActor
+final class SyncTests: XCTestCase {
+    private var cloud: (any SyncCloud)!
+
+    override func setUp() async throws {
+        if let server = ProcessInfo.processInfo.environment["LIFTLOG_SERVER"], let url = URL(string: server) {
+            var api = AccountAPI(server: url)
+            api.token = try await api.signIn(.init(provider: "dev", fields: ["name": String(UUID().uuidString.prefix(30))]), device: "test").token
+            cloud = api
+        } else { cloud = FakeCloud() }
+    }
+    private func setOptional(_ kinds: Set<SyncKind>) async throws {
+        if let fake = cloud as? FakeCloud { await fake.setOptional(kinds) } else { _ = try await (cloud as? AccountAPI)?.setOptional(kinds) }
+    }
+    /// 两台都同步到不再有变化
+    private func settle(_ devices: Device..., file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<3 { for d in devices { try await d.sync(cloud) } }
+        for d in devices {
+            let result = try await d.sync(cloud)
+            XCTAssertEqual([result.sent, result.received], [0, 0], "内容没变就不该再传来传去", file: file, line: line)
+            same(try d.contents(), try devices[0].contents(), file: file, line: line)
+        }
+    }
+    /// 不一致时只列出不同的几条
+    private func same(_ a: [String: String], _ b: [String: String], _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        let keys = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.sorted()
+        XCTAssertTrue(keys.isEmpty, "\(message) \(keys.count) 条不同：\n" + keys.prefix(3).map { "\($0)\n  \(a[$0] ?? "没有")\n  \(b[$0] ?? "没有")" }.joined(separator: "\n"), file: file, line: line)
+    }
+
+    func testEverythingReachesANewPhone() async throws {
+        let a = try Device(), b = try Device()
+        try await setOptional(Set(SyncKind.optional))
+        try a.fill()
+        try await a.sync(cloud)
+        let result = try await b.sync(cloud)
+        XCTAssertGreaterThan(result.received, 14)
+        same(try a.contents(), try b.contents())
+        try await settle(a, b)
+
+        XCTAssertEqual(try b.all(Exercise.self).first { $0.isCustom }?.imageData, Data("picture".utf8))
+        XCTAssertEqual(try b.all(ProgressPhoto.self).first?.imageData, Data("body".utf8))
+        XCTAssertEqual(try b.all(Routine.self).first?.sortedItems.map { $0.exercise?.name }.last, "自创动作")
+        let workout = try XCTUnwrap(b.all(Workout.self).first)
+        XCTAssertEqual(workout.sortedEntries.map(\.sortedSets.count), [3, 3])
+        XCTAssertNotNil(workout.sortedEntries.first?.exercise)
+        // 内置食物两台手机上 id 不同，记录要指向本机的那个
+        let rice = try XCTUnwrap(b.all(FoodItem.self).first { $0.seedKey == "rice" })
+        XCTAssertEqual(rice.useCount, 3)
+        XCTAssertEqual(try b.all(FoodLog.self).first { $0.name == "rice" }?.foodID, rice.id)
+        XCTAssertEqual(b.preferences["unit"], Data("lb".utf8))
+        XCTAssertEqual(b.backups, 0, "新手机上没有数据，不用备份")
+    }
+
+    func testEditsAndDeletesTravel() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        try b.edit(Workout.self) { w in
+            w.note = "状态不错"
+            let entries = w.sortedEntries
+            entries[0].sortedSets[1].weightKg = 100
+            w.modelContext?.delete(entries[1])
+        }
+        try b.edit(Routine.self) { $0.modelContext?.delete($0) }
+        try b.edit(Exercise.self) { e in
+            for e in try e.modelContext!.fetch(FetchDescriptor<Exercise>()) where !e.isCustom { (e.note, e.isFavorite) = ("", false) }
+        }
+        try await settle(b, a)
+        let edited = try XCTUnwrap(a.all(Workout.self).first { $0.note == "状态不错" })
+        XCTAssertEqual(edited.sortedEntries.map { $0.sortedSets.map(\.weightKg) }, [[60.1, 100, 65.1]])
+        XCTAssertTrue(try a.all(Routine.self).isEmpty)
+        XCTAssertEqual(try a.all(RoutineItem.self).count, 0)
+        XCTAssertFalse(try a.all(Exercise.self).contains { $0.isFavorite }, "取消收藏也要传过去")
+        // 清空后又改回来
+        try a.edit(Exercise.self) { e in e.modelContext!.insert(Exercise(name: "x", muscle: .back, equipment: .cable)); e.note = "又写了" }
+        try await settle(a, b)
+        XCTAssertTrue(try b.all(Exercise.self).contains { $0.note == "又写了" })
+    }
+
+    func testTwoPhonesWithTheirOwnDataMerge() async throws {
+        let a = try Device(), b = try Device()
+        try a.addWorkout("A 的训练")
+        try b.addWorkout("B 的训练", day: 1)
+        try a.edit(Exercise.self) { e in try self.first(e).note = "A 的备注" }
+        try b.edit(Exercise.self) { e in try self.first(e).isFavorite = true }
+        try await a.sync(cloud)
+        try await b.sync(cloud)
+        XCTAssertEqual(b.backups, 1, "合并前先备份")
+        try await settle(a, b)
+        XCTAssertEqual(try Set(a.all(Workout.self).map(\.name)), ["A 的训练", "B 的训练"])
+        let e = try first(XCTUnwrap(ModelContext(a.container).fetch(FetchDescriptor<Exercise>()).first))
+        XCTAssertEqual([e.note, "\(e.isFavorite)"], ["A 的备注", "true"], "两边各填的内容都保留")
+    }
+    private func first(_ e: Exercise) throws -> Exercise { try XCTUnwrap(XCTUnwrap(e.modelContext).fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])).first) }
+
+    func testConflicts() async throws {
+        let a = try Device(), b = try Device()
+        try a.addWorkout("原名")
+        try await settle(a, b)
+
+        // 都改了同一条：后改的留下，不看谁先同步
+        try a.edit(Workout.self) { $0.name = "A 后改" }
+        try b.edit(Workout.self) { $0.name = "B 先改" }
+        a.clock += 100
+        b.clock += 50
+        try await a.sync(cloud, receives: false)
+        try await settle(b, a)
+        XCTAssertEqual(try b.all(Workout.self).first?.name, "A 后改")
+
+        // 反过来：先改的已经传上去了，后改的那台再同步
+        a.clock += 100
+        b.clock = a.clock + 50
+        try a.edit(Workout.self) { $0.name = "A 先改" }
+        try b.edit(Workout.self) { $0.name = "B 后改" }
+        try await a.sync(cloud)
+        try await settle(b, a)
+        XCTAssertEqual(try a.all(Workout.self).first?.name, "B 后改")
+
+        // 断网时就改好的，按改的时间算，不按传上去的时间算
+        try a.edit(Workout.self) { $0.name = "A 断网时改" }
+        a.clock += 100
+        do { try await a.sync(FlakyCloud(base: cloud, dice: .init(seed: 1, chance: 1))); XCTFail("应该断网") } catch is AccountError {}
+        b.clock = a.clock + 100
+        try b.edit(Workout.self) { $0.name = "B 更晚改" }
+        try await b.sync(cloud)
+        a.clock += 1000
+        try await settle(a, b)
+        XCTAssertEqual(try a.all(Workout.self).first?.name, "B 更晚改")
+
+        // 一边删、一边改：改的留下
+        a.clock += 100
+        b.clock = a.clock + 100
+        try a.edit(Workout.self) { $0.note = "补充" }
+        try b.edit(Workout.self) { $0.modelContext?.delete($0) }
+        try await b.sync(cloud)
+        try await settle(a, b)
+        XCTAssertEqual(try b.all(Workout.self).first?.note, "补充")
+
+        // 反过来，删的先同步还是改的先同步，结果一样
+        try b.edit(Workout.self) { $0.note = "再改" }
+        try a.edit(Workout.self) { $0.modelContext?.delete($0) }
+        try await b.sync(cloud)
+        try await settle(a, b)
+        XCTAssertEqual(try a.all(Workout.self).first?.note, "再改")
+
+        // 两边都删
+        for d in [a, b] { try d.edit(Workout.self) { $0.modelContext?.delete($0) } }
+        try await settle(a, b)
+        XCTAssertTrue(try a.all(Workout.self).isEmpty)
+    }
+
+    /// A 练完了今天的，B 打开时还不知道，自动把计划往后顺延
+    func testAutoPostponeDoesNotUndoFinishedDays() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        try a.edit(Program.self) { p in (p.sortedDays[0].status, p.sortedDays[0].workoutID) = (.done, UUID()) }
+        try await a.sync(cloud)
+        b.clock += 86400
+        try b.edit(Program.self) { p in for d in p.sortedDays { d.date += 86400 } }
+        try await settle(b, a)
+        for d in [a, b] { XCTAssertEqual(try d.all(Program.self).first?.sortedDays.map(\.status), [.done, .pending, .pending]) }
+        // 两边各练完不同的一天，都要保留
+        try a.edit(Program.self) { $0.sortedDays[1].status = .done }
+        try b.edit(Program.self) { $0.sortedDays[2].status = .skipped }
+        try await settle(a, b)
+        XCTAssertEqual(try b.all(Program.self).first?.sortedDays.map(\.status), [.done, .done, .skipped])
+    }
+
+    func testOnlyOneActiveProgramFastAndCycleDay() async throws {
+        let a = try Device(), b = try Device()
+        try await setOptional(Set(SyncKind.optional))
+        b.clock += 60
+        try a.fill()
+        try b.fill()
+        try a.edit(Program.self) { $0.createdAt = Date(timeIntervalSince1970: 1) }
+        try b.edit(Program.self) { $0.name = "新计划" }
+        try await settle(a, b)
+        XCTAssertEqual(try a.all(Program.self).filter(\.isActive).map(\.name), ["新计划"])
+        XCTAssertEqual(try a.all(FastingSession.self).filter { $0.endedAt == nil }.map(\.startedAt), [b.clock])
+        XCTAssertEqual(try a.all(FastingSession.self).count, 2)
+        XCTAssertEqual(try a.all(CycleDay.self).count, 1)
+    }
+
+    func testHealthDataStaysOnThePhone() async throws {
+        let a = try Device(), b = try Device()
+        let id = try a.addWorkout("自己练的")
+        try a.edit(Workout.self) { $0.averageHeartRate = 133 }
+        let imported = Workout(name: "跑步"), weight = BodyMetric(date: a.clock, kind: .weight, value: 70)
+        (imported.endedAt, imported.source, weight.source) = (a.clock, "health", "health")
+        a.context.insert(imported)
+        a.context.insert(weight)
+        // 训练里记下的体重来自「健康」，热量来自手表
+        try a.edit(Workout.self) { _ in
+            let mine = try XCTUnwrap(a.context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first)
+            a.context.setBodyWeight(of: mine)
+            XCTAssertEqual(mine.bodyWeightKg, 70)
+            mine.calories = 236
+        }
+        try await settle(a, b)
+        if let fake = cloud as? FakeCloud {
+            let body = await fake.bodies["workout/\(id)"] ?? ""
+            XCTAssertTrue(body.contains(#""bodyWeightKg":0,"calories":0"#), body)
+        }
+        XCTAssertEqual(try b.all(Workout.self).map(\.id), [id])
+        XCTAssertEqual(try b.all(Workout.self).first?.averageHeartRate, 0)
+        XCTAssertTrue(try b.all(BodyMetric.self).isEmpty)
+        try b.edit(Workout.self) { $0.note = "x" }
+        try await settle(b, a)
+        let kept = try XCTUnwrap(a.all(Workout.self).first { $0.id == id })
+        XCTAssertEqual([kept.averageHeartRate, kept.calories, kept.bodyWeightKg], [133, 236, 70], "别处的修改不清掉本机的")
+        // 在另一台上手动填的体重可以同步
+        try b.edit(Workout.self) { $0.bodyWeightKg = 72 }
+        try await settle(b, a)
+        XCTAssertEqual(try a.all(Workout.self).first { $0.id == id }?.bodyWeightKg, 72)
+        XCTAssertEqual(try a.all(Workout.self).count, 2)
+    }
+
+    func testPrivateKindsNeedConsentAndTurningOffKeepsLocalData() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b, ignoringPrivate: true)
+        XCTAssertTrue(try b.all(ProgressPhoto.self).isEmpty)
+        XCTAssertTrue(try b.all(CycleDay.self).isEmpty)
+        try await setOptional([.photo, .cycle])
+        try await settle(a, b, ignoringPrivate: true)
+        XCTAssertEqual(try b.all(ProgressPhoto.self).count, 1)
+        XCTAssertTrue(try b.all(Client.self).isEmpty)
+        try await setOptional([.cycle])
+        try await settle(a, b, ignoringPrivate: true)
+        for d in [a, b] { XCTAssertEqual(try d.all(ProgressPhoto.self).count, 1, "只从云端删，手机上的都在") }
+        let c = try Device()
+        try await c.sync(cloud)
+        XCTAssertTrue(try c.all(ProgressPhoto.self).isEmpty)
+        XCTAssertEqual(try c.all(CycleDay.self).count, 1)
+    }
+    private func settle(_ a: Device, _ b: Device, ignoringPrivate: Bool) async throws {
+        for _ in 0..<2 { for d in [a, b] { try await d.sync(cloud) } }
+        same(try a.contents([]), try b.contents([]))
+    }
+
+    func testUnfinishedWorkoutIsLeftAlone() async throws {
+        let a = try Device(), b = try Device()
+        let id = try a.addWorkout("要继续练的")
+        try await settle(a, b)
+        try a.edit(Workout.self) { $0.endedAt = nil }
+        try await a.sync(cloud, receives: false)
+        try await b.sync(cloud)
+        XCTAssertEqual(try b.all(Workout.self).map(\.id), [id], "正在练不等于删掉了")
+        try b.edit(Workout.self) { $0.modelContext?.delete($0) }
+        try await b.sync(cloud)
+        try await a.sync(cloud)
+        XCTAssertEqual(try a.all(Workout.self).count, 1, "正在练的不能被别的手机删掉")
+        try a.edit(Workout.self) { $0.endedAt = $0.startedAt.addingTimeInterval(60) }
+        try await settle(a, b)
+        XCTAssertEqual(try b.all(Workout.self).count, 1)
+    }
+
+    func testLosingProgressOrDatabaseNeverDeletesTheCloud() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        let before = try a.contents()
+        // 数据库重建了，进度文件还在
+        let fresh = try Device()
+        fresh.state = a.state
+        fresh.state.storeID = "另一个数据库"
+        try await settle(fresh, b)
+        same(try b.contents(), before)
+        // 进度丢了，数据库还在
+        b.state = SyncState()
+        try await settle(b, fresh)
+        same(try b.contents(), before)
+    }
+
+    func testServerRestoredFromOldBackup() async throws {
+        guard let fake = cloud as? FakeCloud else { throw XCTSkip("要能重置云端") }
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        await fake.reset()
+        try await settle(a, b)
+        let c = try Device()
+        try await c.sync(cloud)
+        same(try c.contents(), try a.contents(), "手机会把数据补回云端")
+    }
+
+    /// 服务器用昨晚的备份恢复：备份之后的内容由手机补回去，不能用旧内容盖掉手机上的
+    func testRestoredBackupKeepsNewerContent() async throws {
+        guard cloud is FakeCloud else { throw XCTSkip("要能恢复云端") }
+        for changesInstance in [true, false] {
+            cloud = FakeCloud()
+            let fake = cloud as! FakeCloud
+            let a = try Device(), b = try Device()
+            try a.fill()
+            try await settle(a, b)
+            await fake.makeBackup()
+            for d in [a, b] { d.clock += 1000 }
+            try a.edit(Workout.self) { $0.name = "备份后改的" }
+            let new = try a.addWorkout("备份后练的", day: 9)
+            try a.edit(Program.self) { $0.sortedDays[0].status = .done }
+            a.preferences["unit"] = Data("kg".utf8)
+            // 只上传过，还没再拉取
+            try await a.sync(cloud, receives: false)
+            await fake.restoreBackup(changesInstance: changesInstance)
+            // 恢复后别的手机先传了东西，版本号又追上来了
+            if changesInstance { for i in 0..<30 { try b.addWorkout("B \(i)", day: 20 + i, entries: 1, sets: 1) } }
+            try await settle(b, a)
+            for d in [a, b] {
+                XCTAssertTrue(try d.all(Workout.self).contains { $0.id == new }, "备份后练的不能丢")
+                XCTAssertTrue(try d.all(Workout.self).contains { $0.name == "备份后改的" })
+                XCTAssertEqual(try d.all(Program.self).first?.sortedDays[0].status, .done)
+                XCTAssertEqual(d.preferences["unit"], Data("kg".utf8))
+            }
+        }
+    }
+
+    /// 新手机第一次同步时在任何一步断网，设置和数据都不能丢，备份也只留一份
+    func testInterruptedFirstSyncLosesNothing() async throws {
+        guard cloud is FakeCloud else { throw XCTSkip("只需要在内存里跑") }
+        for cut in 0..<12 {
+            cloud = FakeCloud()
+            let a = try Device(), b = try Device()
+            try a.fill()
+            a.preferences = ["unit": Data("lb".utf8), "kcalGoal": Data("2500".utf8)]
+            try await a.sync(cloud)
+            try b.addWorkout("B 自己的", day: 40)
+            b.preferences = ["unit": Data("kg".utf8)]
+            for _ in 0..<3 { do { try await b.sync(CutCloud(cloud, after: cut)) } catch is AccountError {} }
+            try await settle(b, a)
+            XCTAssertEqual(a.preferences, ["unit": Data("lb".utf8), "kcalGoal": Data("2500".utf8)], "第 \(cut) 步")
+            XCTAssertEqual(b.backups, 1)
+            XCTAssertEqual(try a.all(Workout.self).count, 4)
+        }
+    }
+
+    /// 页面开着时收到别处的修改，之后再改别的字段，不能把旧内容写回去
+    func testOpenScreensDoNotWriteBackOldValues() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        try a.holdEverything()
+        let day = try XCTUnwrap(a.context.fetch(FetchDescriptor<Program>()).first).sortedDays[0]
+        let workout = try XCTUnwrap(a.context.fetch(FetchDescriptor<Workout>()).first), id = workout.id
+        let set = workout.sortedEntries[0].sortedSets[0]
+        _ = (day.date, workout.note, set.weightKg)
+        b.clock += 100
+        try b.edit(Program.self) { $0.sortedDays[0].status = .done }
+        try b.edit(Workout.self) { _ in
+            let w = try XCTUnwrap(b.context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first)
+            (w.note, w.sortedEntries[0].sortedSets[0].weightKg) = ("B 写的心得", 99)
+        }
+        try await b.sync(cloud)
+        try await a.sync(cloud)
+        XCTAssertEqual([day.status == .done, workout.note == "B 写的心得", set.weightKg == 99], [true, true, true], "页面上马上能看到")
+        a.clock += 200
+        day.date += 86400
+        workout.feeling = 5
+        set.reps = 3
+        try a.context.save()
+        try await settle(a, b)
+        let w = try XCTUnwrap(b.all(Workout.self).first { $0.id == id })
+        XCTAssertEqual([w.note, "\(w.feeling)", "\(w.sortedEntries[0].sortedSets[0].weightKg)", "\(w.sortedEntries[0].sortedSets[0].reps)"], ["B 写的心得", "5", "99.0", "3"])
+        XCTAssertEqual(try b.all(Program.self).first?.sortedDays[0].status, .done)
+    }
+
+    /// 正在看的训练在别处删掉了：页面要能知道，不能崩溃
+    func testDeletingWhatIsOnScreen() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        try a.holdEverything()
+        let workout = try XCTUnwrap(a.context.fetch(FetchDescriptor<Workout>()).first), id = workout.id
+        XCTAssertTrue(workout.isAvailable)
+        let w = try XCTUnwrap(b.context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first)
+        b.context.delete(w)
+        try await settle(b, a)
+        XCTAssertFalse(workout.isAvailable)
+        _ = (workout.name, workout.sortedEntries.count)
+    }
+
+    /// 首台手机登录空账号后，也要能收到别处的删除
+    func testFirstPhoneReceivesDeletes() async throws {
+        let a = try Device(), b = try Device()
+        for i in 0..<3 { try a.addWorkout("\(i)", day: i) }
+        try await a.sync(cloud)
+        try await b.sync(cloud)
+        try b.edit(Workout.self) { b.context.delete($0) }
+        try await settle(b, a)
+        XCTAssertEqual(try a.all(Workout.self).count, 2)
+    }
+
+    func testTurningPhotosOffAndOnUploadsThemAgain() async throws {
+        let a = try Device(), b = try Device()
+        try await setOptional([.photo, .cycle])
+        try a.fill()
+        try await a.sync(cloud)
+        // 期间手机没有同步过，不知道关过
+        try await setOptional([])
+        try await setOptional([.photo, .cycle])
+        try await a.sync(cloud)
+        try await b.sync(cloud)
+        XCTAssertEqual(try b.all(ProgressPhoto.self).count, 1)
+        XCTAssertEqual(try b.all(CycleDay.self).count, 1)
+        // 训练中只传不收时，刚关掉的分类不影响其他内容
+        try await setOptional([.cycle])
+        a.context.insert(ProgressPhoto(date: a.clock, pose: "side", imageData: Data("new".utf8)))
+        let id = try a.addWorkout("训练", day: 5)
+        try await a.sync(cloud, receives: false)
+        try await b.sync(cloud)
+        XCTAssertTrue(try b.all(Workout.self).contains { $0.id == id })
+        XCTAssertEqual(try b.all(ProgressPhoto.self).count, 1)
+    }
+
+    /// 一台改动作安排，另一台只是自动顺延
+    func testProgramEditsSurvivePostponing() async throws {
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await settle(a, b)
+        let items = try JSONEncoder().encode([PlannedExercise("新动作", 5, 5)])
+        try a.edit(Program.self) { ($0.sortedDays[1].itemsData, $0.sortedDays[1].title) = (items, "改过的一天") }
+        a.clock += 50
+        do { try await a.sync(CutCloud(cloud, after: 0)) } catch is AccountError {}
+        b.clock += 100
+        try b.edit(Program.self) { p in for d in p.sortedDays { d.date += 86400 } }
+        try b.edit(Program.self) { $0.name = "B 改的名字" }
+        let dates = try b.all(Program.self).first?.sortedDays.map(\.date)
+        try await b.sync(cloud)
+        try await settle(a, b)
+        for d in [a, b] {
+            let p = try XCTUnwrap(d.all(Program.self).first)
+            XCTAssertEqual([p.name, p.sortedDays[1].title], ["B 改的名字", "改过的一天"])
+            XCTAssertEqual(p.sortedDays[1].itemsData, items)
+            XCTAssertEqual(p.sortedDays.map(\.date), dates)
+        }
+        // 练完又取消，也是一种修改
+        try a.edit(Program.self) { $0.sortedDays[0].status = .done }
+        try await settle(a, b)
+        try b.edit(Program.self) { $0.sortedDays[0].status = .pending }
+        try a.edit(Program.self) { $0.sortedDays[2].title = "x" }
+        try await a.sync(cloud)
+        try await settle(b, a)
+        XCTAssertEqual(try a.all(Program.self).first?.sortedDays.map(\.status), [.pending, .pending, .pending])
+        XCTAssertEqual(try b.all(Program.self).first?.sortedDays[2].title, "x")
+    }
+
+    func testDifferentSettingsChangedOnTwoPhones() async throws {
+        let a = try Device(), b = try Device()
+        a.preferences = ["unit": Data("kg".utf8), "goal": Data("2000".utf8)]
+        try await settle(a, b)
+        a.preferences["goal"] = Data("2500".utf8)
+        b.preferences["unit"] = Data("lb".utf8)
+        try await a.sync(cloud)
+        b.clock += 100
+        try await settle(b, a)
+        XCTAssertEqual(a.preferences, ["unit": Data("lb".utf8), "goal": Data("2500".utf8)])
+    }
+
+    func testFullCloudStillAcceptsDeletes() async throws {
+        guard let fake = cloud as? FakeCloud else { throw XCTSkip("要能限制空间") }
+        try await setOptional([.photo])
+        let a = try Device()
+        for i in 0..<5 { a.context.insert(ProgressPhoto(date: a.clock, pose: "front", imageData: Data("\(i)".utf8))) }
+        try await a.sync(cloud)
+        await fake.setLimit(0)
+        for p in try a.context.fetch(FetchDescriptor<ProgressPhoto>()).prefix(3) { a.context.delete(p) }
+        for i in 0..<5 { try a.addWorkout("\(i)", day: i) }
+        do { try await a.sync(cloud); XCTFail("要告诉用户空间满了") } catch let error as AccountError { XCTAssertEqual(error.code, "quota_exceeded") } catch { throw error }
+        let bodies = await fake.bodies
+        XCTAssertEqual(bodies.keys.filter { $0.hasPrefix("photo/") }.count, 2)
+        XCTAssertEqual(bodies.keys.filter { $0.hasPrefix("workout/") }.count, 3, "腾出来的地方马上能用")
+        await fake.setLimit(nil)
+        try await a.sync(cloud)
+        let all = await fake.bodies
+        XCTAssertEqual(all.keys.filter { $0.hasPrefix("workout/") }.count, 5)
+    }
+
+    /// 云端丢了图片：不影响其他内容，本机的图不清空，有原图的手机会补传
+    func testLostImagesHeal() async throws {
+        guard let fake = cloud as? FakeCloud else { throw XCTSkip("要能弄丢图片") }
+        try await setOptional([.photo])
+        let a = try Device(), b = try Device()
+        try a.fill()
+        try await a.sync(cloud)
+        await fake.loseBlobs()
+        try await b.sync(cloud)
+        XCTAssertEqual(try b.all(Workout.self).count, 3)
+        XCTAssertTrue(try b.all(ProgressPhoto.self).isEmpty)
+        for d in [a, b] { d.clock += 8 * 86400 }
+        try await a.sync(cloud)
+        let count = await fake.blobCount
+        XCTAssertEqual(count, 3)
+        try await b.sync(cloud)
+        XCTAssertEqual(try b.all(ProgressPhoto.self).first?.imageData, Data("body".utf8))
+        XCTAssertEqual(try b.all(Exercise.self).first { $0.isCustom }?.imageData, Data("picture".utf8))
+        try await settle(a, b)
+    }
+
+    func testRecordsFromNewerVersionsAreReadAfterUpdating() async throws {
+        guard cloud is FakeCloud else { throw XCTSkip("真实服务器不收未知分类") }
+        let a = try Device(), source = try Device()
+        try source.addWorkout("新格式")
+        let good = try XCTUnwrap(source.contents().first { $0.key.hasPrefix("workout/") })
+        let id = String(good.key.dropFirst(8))
+        _ = try await cloud.push([SyncChange(kind: "workout", id: id, base: 0, at: 1, body: "{\"row\":{\"shape\":2}}", blobs: []), SyncChange(kind: "mood", id: "m", base: 0, at: 1, body: "{}", blobs: [])])
+        try await a.sync(cloud)
+        XCTAssertEqual(a.state.skipped, ["workout/\(id)", "mood/m"])
+        XCTAssertTrue(try a.all(Workout.self).isEmpty)
+        let again = try await a.sync(cloud)
+        XCTAssertEqual(again.sent, 0, "看不懂也不能覆盖云端")
+        a.state.appVersion = "0"
+        try await a.sync(cloud)
+        XCTAssertEqual(a.state.skipped, ["workout/\(id)", "mood/m"], "升级后重新读过一遍")
+    }
+
+    /// 三台手机随机增删改、随机断网，最后必须完全一致，而且没人删过的都还在
+    func testRandomEditsWithBadNetworkConverge() async throws {
+        // 加大力度时用环境变量指定种子范围，如 LIFTLOG_SEEDS=1-50
+        let range = (ProcessInfo.processInfo.environment["LIFTLOG_SEEDS"] ?? "1-6").split(separator: "-").compactMap { UInt64($0) }
+        for seed in range[0]...range[1] {
+            try await setUp()
+            try await setOptional(Set(SyncKind.optional))
+            var random = SeededRandom(seed)
+            let devices = [try Device(), try Device(), try Device()]
+            let flaky = FlakyCloud(base: cloud, dice: .init(seed: seed, chance: 0.15))
+            var kept: Set<UUID> = []
+            try devices[0].fill()
+            for step in 0..<45 {
+                let d = devices.randomElement(using: &random)!
+                d.clock += Double.random(in: 1...500, using: &random)
+                let context = d.context
+                func pick<T: PersistentModel>(_ type: T.Type) throws -> T? { try context.fetch(FetchDescriptor<T>()).sorted { "\($0.persistentModelID)" < "\($1.persistentModelID)" }.randomElement(using: &random) }
+                switch Int.random(in: 0..<11, using: &random) {
+                case 0, 1: kept.insert(try d.addWorkout("第 \(step) 步", day: step, entries: Int.random(in: 1...3, using: &random)))
+                case 2: if let w = try pick(Workout.self) { w.note = "改于 \(step)" }
+                case 3: if let s = try pick(SetEntry.self) { s.reps = step }
+                case 4: if let e = try pick(WorkoutEntry.self), (e.workout?.entries?.count ?? 0) > 1 { context.delete(e) }
+                case 5: if let w = try pick(Workout.self), !kept.contains(w.id) { context.delete(w) }
+                case 6: if let e = try pick(Exercise.self) { e.note = Bool.random(using: &random) ? "" : "备注 \(step)" }
+                case 7: if let l = try pick(FoodLog.self) { l.grams += 1 } else { context.insert(WaterLog(date: d.clock, ml: 100)) }
+                case 8: if let day = try pick(ProgramDay.self) { day.status = .done }
+                case 9: if let r = try pick(Routine.self) { context.delete(r) } else { context.insert(Routine(name: "模板 \(step)")) }
+                default: context.insert(ProgressPhoto(date: d.clock, pose: "side", imageData: Data("照片 \(seed) \(step)".utf8)))
+                }
+                try context.save()
+                // 半数情况下页面还开着，手里是之前读到的对象
+                if seed % 2 == 0 { try d.holdEverything() }
+                for d in devices where Int.random(in: 0..<3, using: &random) == 0 {
+                    do { try await d.sync(flaky, receives: Int.random(in: 0..<4, using: &random) > 0) } catch is AccountError {}
+                }
+            }
+            try await settle(devices[0], devices[1], devices[2])
+            for d in devices { XCTAssertTrue(try kept.isSubset(of: Set(d.all(Workout.self).map(\.id))), "没人删过的训练不能丢，种子 \(seed)") }
+        }
+    }
+
+    func testLargeHistoryIsFastEnough() async throws {
+        let a = try Device(), b = try Device()
+        for i in 0..<600 { try a.addWorkout("训练 \(i)", day: i, entries: 5, sets: 4) }
+        func time(_ work: () async throws -> Void) async rethrows -> Double { let t = Date(); try await work(); return Date().timeIntervalSince(t) }
+        let first = try await time { try await a.sync(cloud) }, idle = try await time { try await a.sync(cloud, receives: false) }, restore = try await time { try await b.sync(cloud) }
+        var hashes: [String: String] = [:]
+        let read = try await time { _ = try SyncSnapshot(ModelContext(a.container), optional: [], preferences: [:], photoHashes: &hashes) }
+        print("600 次训练（1.2 万组）：首次上传 \(first) 秒，没有改动时 \(idle) 秒，新手机下载 \(restore) 秒，读一遍 \(read) 秒")
+        same(try a.contents(), try b.contents())
+        XCTAssertLessThan(idle, 6)
+    }
+
+    func testBuiltInExercisesUntouchedAreNotUploaded() async throws {
+        let a = try Device()
+        try await a.sync(cloud)
+        XCTAssertEqual(Array(a.state.marks.keys), ["prefs/main"])
+    }
+
+    func testPreferencesRoundTrip() throws {
+        let name = "sync-test-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name)), other = try XCTUnwrap(UserDefaults(suiteName: name + "b"))
+        defer { defaults.removePersistentDomain(forName: name); other.removePersistentDomain(forName: name + "b") }
+        defaults.set(2200.5, forKey: Pref.kcalGoal)
+        defaults.set(true, forKey: Pref.cycleEnabled)
+        defaults.set("secret", forKey: "somethingElse")
+        var values = SyncPreferences.export(optional: [], from: defaults)
+        XCTAssertNil(values[Pref.cycleEnabled], "没同意上传经期时，连开关也不传")
+        XCTAssertNil(values["somethingElse"])
+        XCTAssertNotNil(SyncPreferences.export(optional: [.cycle], from: defaults)[Pref.cycleEnabled])
+        values["somethingElse"] = values[Pref.kcalGoal]
+        SyncPreferences.apply(values, to: other)
+        XCTAssertEqual(other.double(forKey: Pref.kcalGoal), 2200.5)
+        XCTAssertNil(other.persistentDomain(forName: name + "b")?["somethingElse"], "云端不能写任意设置")
+    }
+}

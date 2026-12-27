@@ -1,0 +1,6 @@
+/* 系统权限弹窗的说明。中文原文在 Config/generate_project.py，两边一起改 */
+"NSHealthShareUsageDescription" = "Reads your weight, body fat, heart rate, calories, and workouts to add them to your records.";
+"NSHealthUpdateUsageDescription" = "Saves your workouts, weight, body fat, waist, food, and water to the Health app.";
+"NSCameraUsageDescription" = "Used to take progress photos, record training videos, and scan food barcodes.";
+"NSMicrophoneUsageDescription" = "Sound is recorded along with your training videos.";
+"NSPhotoLibraryAddUsageDescription" = "Used to save share posters and analyzed videos to your photo library.";
