@@ -198,9 +198,8 @@ enum WorkoutService {
                        durationSeconds: exercise.mode == entry.mode ? $0.durationSeconds : 0)
         }
         let fallback = PlannedSet(reps: exercise.mode.usesReps ? 10 : 0)
-        // 原来的休息只是原动作的默认值时，换成新动作的默认值；计划写明的、自己改过的和超级组的照旧
-        let isDefaultRest = entry.supersetID.isEmpty && entry.restSeconds == entry.exercise?.effectiveRest()
-        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned, rest: exercise.defaultRest > 0 || isDefaultRest ? exercise.effectiveRest() : entry.restSeconds,
+        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned,
+                         rest: exercise.rest(replacing: entry.exercise, entry.restSeconds, inSuperset: !entry.supersetID.isEmpty),
                          supersetID: entry.supersetID, to: workout, in: context)
         // 先保存新记录让标识固定下来，再删旧的；删除留给自动保存，免得正在移除的行读到失效的对象
         try? context.save()

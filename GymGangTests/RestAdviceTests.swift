@@ -169,6 +169,35 @@ final class RestAdviceTests: XCTestCase {
         XCTAssertEqual(WorkoutService.replace(pair[1], with: try exercise("pull_up"), in: workout, context: context).restSeconds, 60)
     }
 
+    /// 用语音改长期计划：加的动作用推荐值；换动作和训练中一样处理，休息变了要在确认时写出来
+    func testVoicePlanChangesUseTheRecommendation() throws {
+        let program = Program(name: "语音", startDate: Date(), weeks: 1)
+        context.insert(program)
+        let tomorrow = Calendar.training.day(Date(), offset: 1)
+        let day = ProgramDay(order: 0, week: 1, title: "腿日", date: tomorrow, items: [
+            PlannedExercise("squat", 5, 5, rest: 180), .init("db_bench", 3, 10, rest: 75), .init("deadlift", 3, 5, rest: 180, supersetID: "A"), .init("leg_curl", 3, 12, rest: 180, supersetID: "A"),
+        ])
+        context.insert(day)
+        day.program = program
+        try context.save()
+        let workout = WorkoutService.start(routine: nil, in: context)
+        var editor = PlanEditor(program, resolver: CloudResolver(interpreter: VoiceInterpreter(workout: workout, current: nil, context: context), unit: .kg))
+        func say(_ kind: CloudCommand.Kind, _ exercise: String, to: String = "") throws {
+            try editor.apply(CloudCommand(kind: kind, exercise: exercise, to: to, day: CloudPrompt.weekday(tomorrow), sets: [], number: -1))
+        }
+        try say(.planReplace, "杠铃深蹲", to: "腿屈伸")
+        try say(.planReplace, "哑铃卧推", to: "蝴蝶机夹胸")
+        try say(.planReplace, "传统硬拉", to: "山羊挺身")
+        try say(.planAdd, "哑铃侧平举")
+        let change = try XCTUnwrap(editor.change)
+        XCTAssertNotNil(change.apply(in: context))
+        XCTAssertEqual(day.items.map(\.exerciseKey), ["leg_extension", "pec_deck", "back_extension", "leg_curl", "lateral_raise"])
+        XCTAssertEqual(day.items.map(\.restSeconds), [90, 75, 180, 180, 60], "只是默认值的换掉；写明的和超级组的照旧；新加的用推荐值")
+        XCTAssertEqual(change.rows[0].before, "杠铃深蹲 5 组 × 5 次 · 休息 3 分钟")
+        XCTAssertEqual(change.rows[0].after, "腿屈伸 5 组 × 5 次 · 休息 1 分 30 秒")
+        XCTAssertEqual(change.rows[1].after, "蝴蝶机夹胸 3 组 × 10 次", "休息没变就不提")
+    }
+
     // MARK: - 自建动作
 
     func testCustomExercises() throws {

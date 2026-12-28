@@ -198,6 +198,11 @@ extension Exercise {
         let uniform = defaults.integer(forKey: Pref.defaultRest)
         return uniform > 0 ? uniform : restAdvice.defaultSeconds
     }
+
+    /// 用它换掉 old 时休息多久。原来的只是 old 的默认值时，换成自己的默认值；计划写明的、用户改过的和超级组的照旧。
+    func rest(replacing old: Exercise?, _ seconds: Int, inSuperset: Bool) -> Int {
+        defaultRest > 0 || (!inSuperset && seconds == old?.effectiveRest()) ? effectiveRest() : seconds
+    }
 }
 
 extension PlannedExercise {
