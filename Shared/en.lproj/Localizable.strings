@@ -2291,7 +2291,7 @@
 "先起个名字，朋友才认得出你" = "Choose a name so friends know it’s you";
 "详情" = "Post";
 "每组的重量和次数没有读到" = "Couldn’t load the sets";
-"点开能看到每个动作、每组的重量和次数。" = "The post shows the weight and reps of every set.";
+"点开能看到每组的重量和次数" = "It shows the weight and reps of every set";
 "从相册选" = "Choose from library";
 "加照片" = "Add photos";
 "去掉这张照片" = "Remove photo";

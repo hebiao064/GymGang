@@ -125,7 +125,7 @@ final class MomentDetailUITests: XCTestCase {
         var app = launch(login, "-screen", "compose")
         let text = app.descendants(matching: .any)["composeText"].firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: wait))
-        XCTAssertTrue(app.staticTexts["点开能看到每个动作、每组的重量和次数。"].exists)
+        XCTAssertTrue(app.staticTexts["点开能看到每组的重量和次数"].exists)
         text.tap()
         text.typeText(words)
         snap("compose")

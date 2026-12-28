@@ -141,7 +141,7 @@ struct MomentDetail: View {
 
 /// 发动态的地方说明会带上什么
 struct MomentDetailNote: View {
-    var body: some View { Text(tr("点开能看到每个动作、每组的重量和次数。")) }
+    var body: some View { Text(tr("点开能看到每组的重量和次数")) }
 }
 
 /// 从明细点进来的动作

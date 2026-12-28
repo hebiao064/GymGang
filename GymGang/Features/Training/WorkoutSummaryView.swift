@@ -111,7 +111,7 @@ struct WorkoutSummaryView: View {
                 }
                 .font(.caption)
                 .foregroundStyle(Color.ink2)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.7)
             }
             .padding(.leading, 6)
