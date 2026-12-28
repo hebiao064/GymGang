@@ -64,9 +64,12 @@ struct MomentCardView: View {
 
 /// 组、时长、总重量
 struct SummaryStats: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let sets: Int, seconds: Int, volumeKg: Double, unit: WeightUnit
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
+        // 字很大时三个并排放不下，一行一个
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 0))
+        layout {
             item("\(sets)", "", tr("组"))
             item("\(max(1, seconds / 60))", tr("分钟"), tr("时长"))
             if volumeKg > 0 { item(unit.fromKg(volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)), unit.label, tr("总重量")) }
