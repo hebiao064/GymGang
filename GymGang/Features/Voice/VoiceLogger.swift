@@ -80,7 +80,7 @@ final class VoiceLogger {
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private let source: SpeechSource
     @ObservationIgnored private let timer: RestTimer
-    @ObservationIgnored private var undoable: (() -> Bool)?
+    @ObservationIgnored private var undoable: (() -> VoiceUndo)?
     /// 过了撤销时间才做的事
     @ObservationIgnored private var pending: (() -> Void)?
     @ObservationIgnored private var undoTask: Task<Void, Never>?
@@ -370,7 +370,8 @@ final class VoiceLogger {
         guard !heard.steps.isEmpty else { return fail(.nothingAsked(heard.text)) }
         guard let workout, let context = container?.mainContext, let runner else { return fail(.noWorkout) }
         let shown = current(in: workout), wasBusy = shown?.sets?.contains { !$0.isCompleted } == true
-        var outcomes: [VoiceOutcome] = [], editor: PlanEditor?, added: WorkoutEntry?, lastUndo = undoable, didUndo = false
+        var outcomes: [VoiceOutcome] = [], editor: PlanEditor?, added: WorkoutEntry?, lastUndo = undoable, didUndo = false, isPartly = false
+        var resting = (rest: timer.current, at: Date())
         do {
             for step in heard.steps {
                 let action: VoiceAction
@@ -382,7 +383,7 @@ final class VoiceLogger {
                     if command.kind.changesPlan {
                         if editor == nil {
                             guard let program = ProgramService.active(in: context) else { throw VoiceError.noProgram }
-                            editor = PlanEditor(program, resolver: resolver)
+                            editor = PlanEditor(program, resolver: resolver, said: [earlier?.said, heard.text].compactMap { $0 }.joined(separator: " "))
                         }
                         try editor!.apply(command)
                         continue
@@ -392,10 +393,17 @@ final class VoiceLogger {
                 if case .undo = action {
                     guard let undo = lastUndo else { throw VoiceError.nothingToUndo }
                     (lastUndo, undoable, didUndo) = (nil, nil, true)
-                    guard undo() else { throw VoiceError.cannotUndo }
+                    switch undo() {
+                    case .done: break
+                    case .partly: isPartly = true
+                    case .refused(let error): throw error
+                    }
+                    // 撤销过的不能再撤回来，这句话剩下的从这里算起
+                    resting = (timer.current, Date())
                 }
                 if case .finishWorkout = action, workout.completedSets.isEmpty { throw VoiceError.nothingDone }
                 guard var outcome = runner.run(action) else { throw VoiceError.changed }
+                if case .undo = action, isPartly { outcome.note = Self.partlyUndone }
                 if let set = outcome.set, let entry = outcome.entry, case .log(let result, _) = action {
                     let place = (entry === shown ? "" : entry.title) + TrainingFlow.title(set, in: entry)
                     outcome.note.reply = result.sets.count > 1 ? tr("\(place)起，记了 \(outcome.note.detail)") : tr("\(place)，记了 \(outcome.note.detail)")
@@ -406,6 +414,7 @@ final class VoiceLogger {
         } catch {
             // 一句话里的几件事要么都做，要么都不做
             for outcome in outcomes.reversed() { _ = outcome.undo?() }
+            if timer.current != resting.rest { timer.resume(resting.rest) }
             if let question = error as? VoiceQuestion { return ask(question.text, heard.text, earlier) }
             return fail(error as? VoiceError ?? .changed)
         }
@@ -416,7 +425,17 @@ final class VoiceLogger {
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         let undos = outcomes.compactMap(\.undo)
         // 只是问成绩时，之前那次还能撤销
-        if !undos.isEmpty { undoable = { undos.reversed().map { $0() }.allSatisfy { $0 } } } else if didUndo { undoable = nil }
+        if !undos.isEmpty {
+            let rest = RestChange(before: resting.rest, start: resting.at, after: timer.current, workout: workout, timer: timer)
+            undoable = {
+                // 那一场已经练完存好了，在新的一场里说「撤销」不能改到它
+                guard workout.modelContext != nil, workout.endedAt == nil else { return .refused(.nothingToUndo) }
+                let undone = VoiceUndo(undos.reversed().map { $0() })
+                if case .refused = undone { return undone }
+                rest.undo()
+                return undone
+            }
+        } else if didUndo { undoable = nil }
         pending = outcomes.lazy.compactMap(\.commit).last
         var note = outcomes.count == 1 ? outcomes[0].note : Note(exercise: "", detail: outcomes.map(\.note.text).joined(separator: tr("；", "separator")), reply: outcomes.map(\.note.answer).joined(separator: "\n"))
         note.warning = heard.warning
@@ -460,7 +479,7 @@ final class VoiceLogger {
         self.change = nil
         guard let undo = change.apply(in: context) else { return fail(.message(tr("计划已经变了，再说一次"))) }
         let earlier = doneToday == nil ? nil : undoable
-        undoable = { [undo() , earlier?() ?? true].allSatisfy { $0 } }
+        undoable = { VoiceUndo([.init(undo())] + (earlier.map { [$0()] } ?? [])) }
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         logCount += 1
         finish(Note(exercise: change.program, detail: tr("改好了，以后 \(change.count) 次训练按新的来"), warning: doneToday?.warning), canUndo: true)
@@ -507,8 +526,15 @@ final class VoiceLogger {
     func undo() {
         guard let undoable else { return }
         self.undoable = nil
-        if undoable() { dismiss() } else { fail(.cannotUndo) }
+        switch undoable() {
+        case .done: dismiss()
+        case .partly:
+            closeUndoWindow()
+            finish(Self.partlyUndone, canUndo: false)
+        case .refused(let error): fail(error)
+        }
     }
+    private static var partlyUndone: Note { .init(exercise: "", detail: tr("已撤销，后来做完或改过的没有动")) }
 
     /// 停止听
     func cancel() {

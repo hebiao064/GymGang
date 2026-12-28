@@ -240,6 +240,7 @@
 "与之前等长的一段时间对比。容量和组数不含热身组。" = "Compared with the previous period of the same length. Volume and sets don’t include warm-ups.";
 "与去年同期对比。容量和组数不含热身组。" = "Compared with the same period last year. Volume and sets don’t include warm-ups.";
 "两年以上" = "Over 2 years";
+"两边不一样的以云端为准；云端已删、备份里还有的会回到所有设备。没上传过的记录只留在自动备份里。" = "Where they differ, the cloud version is kept. Records deleted from the cloud but still in this backup return to all your devices. Records never uploaded stay only in the automatic backup.";
 "个人信息" = "Personal info";
 "个人模板" = "My templates";
 "个人纪录" = "Personal records";
@@ -324,6 +325,7 @@
 "体重（%@）" = "Weight (%@)";
 "你已登录账号，替换后云端和其他设备上的记录也会跟着变成备份里的样子；只想改这台手机的话，请先退出登录。" = "You’re signed in, so records in the cloud and on your other devices will also change to match the backup. To change only this iPhone, sign out first.";
 "你换过的动作会丢失。" = "Exercises you swapped will be lost.";
+"你没有登录，现在只改这台手机，重新登录后会和云端合并。" = "You’re signed out, so only this iPhone changes for now. When you sign in again, it’s merged with the cloud. ";
 "你的 1RM（%@）" = "Your 1RM (%@)";
 "使用中" = "Active";
 "使用当前位置（另有 %@ 个候选）" = "Current position (%@ other {1|match|matches})";
@@ -1790,6 +1792,7 @@
 "豆制品" = "Soy";
 "负重" = "Added weight";
 "负重 %@" = "+%@";
+"部分组 %@" = "some sets: %@";
 "负重##header" = "Added";
 "贡献最多的动作" = "Top exercises";
 "账号与同步" = "Account & sync";
@@ -2134,6 +2137,8 @@
 "没有可以撤销的" = "Nothing to undo";
 "训练已经变了，再说一次" = "The workout has changed. Please say it again.";
 "后面又做了几组，不能撤销了" = "You've done more sets since, so this can't be undone";
+"这一组后来改过，没有撤销" = "You've changed this set since, so it wasn't undone";
+"已撤销，后来做完或改过的没有动" = "Undone, except for what you've finished or changed since";
 
 /* 朋友圈和新版界面 */
 "比空杆轻" = "Lighter than the empty bar";
@@ -2429,6 +2434,7 @@
 "那天已经有%@了" = "%@ is already on that day";
 "要改成多少组、多少次？" = "How many sets and reps should it be?";
 "这个动作每周的安排原来不一样，说到的部分会改成一样。" = "This exercise varies from week to week. The parts you mentioned will become the same every week.";
+"这个动作每周的安排不一样，每次都在原来的组数上加。" = "This exercise varies from week to week. The extra sets go on top of what each week already has.";
 "从星期几挪到星期几？" = "Move it from which day to which day?";
 "这周的已经来不及挪，从下周开始。" = "It’s too late to move this week’s, so it starts next week.";
 "%@原来也有训练，那天会有两次。" = "%@ already has a workout, so there will be two that day.";

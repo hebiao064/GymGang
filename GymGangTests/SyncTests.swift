@@ -220,6 +220,15 @@ private final class Device {
     }
 }
 
+/// 服务器一分钟只让登录 30 次，碰到了就等一会儿再试
+@MainActor
+private func waitingForLimit<T>(_ signIn: () async throws -> T) async throws -> T {
+    for _ in 0..<30 {
+        do { return try await signIn() } catch let error as AccountError where error.code == "rate_limited" { try await Task.sleep(for: .seconds(2)) }
+    }
+    return try await signIn()
+}
+
 @MainActor
 final class SyncTests: XCTestCase {
     private var cloud: (any SyncCloud)!
@@ -227,7 +236,7 @@ final class SyncTests: XCTestCase {
     override func setUp() async throws {
         if let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"], let url = URL(string: server) {
             var api = AccountAPI(server: url)
-            api.token = try await api.signIn(.init(provider: "dev", fields: ["name": String(UUID().uuidString.prefix(30))]), device: "test").token
+            api.token = try await waitingForLimit { [api] in try await api.signIn(.init(provider: "dev", fields: ["name": String(UUID().uuidString.prefix(30))]), device: "test").token }
             cloud = api
         } else { cloud = FakeCloud() }
     }
@@ -1069,5 +1078,339 @@ final class SyncTests: XCTestCase {
         SyncPreferences.apply(values, to: other)
         XCTAssertEqual(other.double(forKey: Pref.kcalGoal), 2200.5)
         XCTAssertNil(other.persistentDomain(forName: name + "b")?["somethingElse"], "云端不能写任意设置")
+    }
+}
+
+// MARK: - 退出登录后恢复备份
+
+/// 退出登录后在本机替换数据，再登录时不能删掉云端和其他手机上的训练。
+/// 走完整登录流程的几个要先开本机开发服务器，再设环境变量 GYMGANG_SERVER，地址要和 App 连的一样
+@MainActor
+final class SignedOutRestoreTests: XCTestCase {
+    private var savedFiles: [String: Data]?, oldBackups: Set<URL> = [], savedSettings: [String: Any] = [:]
+    /// 登录后会换一次休息时长，记在 App 自己的设置里
+    private let settings = [RestReset.accountKey, RestReset.phoneKey, Pref.defaultRest]
+
+    override func setUp() async throws {
+        guard AccountStore.shared.profile == nil else { throw XCTSkip("这个模拟器上登录着账号，不去动它") }
+        let names = [AccountFiles.profile, AccountFiles.sync]
+        savedFiles = Dictionary(uniqueKeysWithValues: names.compactMap { name in (try? Data(contentsOf: AccountFiles.folder.appending(path: name))).map { (name, $0) } })
+        names.forEach(AccountFiles.delete)
+        oldBackups = Set(BackupStore.list().map(\.url))
+        for key in settings {
+            savedSettings[key] = UserDefaults.standard.object(forKey: key)
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+    override func tearDown() async throws {
+        guard let savedFiles else { return }
+        AccountKeychain.delete()
+        [AccountFiles.profile, AccountFiles.sync].forEach(AccountFiles.delete)
+        for (name, data) in savedFiles { try data.write(to: AccountFiles.folder.appending(path: name)) }
+        for item in BackupStore.list() where !oldBackups.contains(item.url) { try BackupStore.delete(item) }
+        for key in settings { UserDefaults.standard.set(savedSettings[key], forKey: key) }
+    }
+
+    private func names(_ d: Device) throws -> [String] { try d.all(Workout.self).map(\.name).sorted() }
+    private func file(_ d: Device) throws -> BackupFile { try BackupService.makeFile(from: ModelContext(d.container), includesImages: true) }
+    private func rename(_ id: UUID, _ name: String, on d: Device) throws {
+        try XCTUnwrap(d.context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first).name = name
+        try d.context.save()
+    }
+    private func delete(_ id: UUID, on d: Device) throws {
+        d.context.delete(try XCTUnwrap(d.context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first))
+        try d.context.save()
+    }
+
+    /// 不用服务器：退出时留下进度 → 替换 → 重启 App → 过了三个月才登录，中途还断过网
+    func testReplacingNeverDeletesTheCloud() async throws {
+        for cut in 0..<6 {
+            let cloud = FakeCloud(), a = try Device(), b = try Device()
+            let first = try a.addWorkout("甲", day: 0)
+            for d in [a, b, a] { try await d.sync(cloud) }
+            let backup = try file(a)
+            // 备份之后，另一台改了甲，这台练了乙
+            for d in [a, b] { d.clock += 1000 }
+            try rename(first, "甲，改过", on: b)
+            try a.addWorkout("乙", day: 1)
+            for d in [a, b, a] { try await d.sync(cloud) }
+            XCTAssertEqual(try names(a), ["乙", "甲，改过"])
+
+            a.state.userID = "账号"
+            AccountFiles.write(a.state, AccountFiles.sync)
+            _ = try await BackupActions.restore(backup, mode: .replace, in: a.context, account: AccountStore())
+            XCTAssertEqual(try names(a), ["甲"], "本机变成备份里的样子")
+            a.state = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+            XCTAssertEqual(a.state.userID, "账号", "登录别的账号时还要能认出来")
+
+            try a.addWorkout("丙", day: 2)
+            for d in [a, b] { d.clock += 90 * 86400 }
+            do { try await a.sync(CutCloud(cloud, after: cut)) } catch is AccountError {}
+            for d in [a, b, a, b] { try await d.sync(cloud) }
+            for d in [a, b] { XCTAssertEqual(try names(d), ["丙", "乙", "甲，改过"], "第 \(cut) 步断网") }
+            let bodies = await cloud.bodies
+            XCTAssertEqual(bodies.keys.filter { $0.hasPrefix("workout/") }.count, 3)
+        }
+    }
+
+    /// 没替换成：数据没变，退出期间的修改和删除登录后照常上传
+    func testFailedReplaceKeepsProgress() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        let first = try a.addWorkout("甲", day: 0), backup = try file(a), second = try a.addWorkout("乙", day: 1)
+        for d in [a, b, a] { try await d.sync(cloud) }
+        a.state.userID = "账号"
+        AccountFiles.write(a.state, AccountFiles.sync)
+        let before = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        for d in [a, b] { d.clock += 1000 }
+        try rename(first, "甲，退出后改的", on: a)
+        try delete(second, on: a)
+
+        // 开始替换之后，又从手表或 Siri 开始了一次训练，写数据库时会拒绝
+        let store = AccountStore(), restoring = Task { try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store) }
+        while !UIApplication.shared.isIdleTimerDisabled { await Task.yield() }
+        let running = Workout(name: "进行中")
+        a.context.insert(running)
+        try a.context.save()
+        do {
+            _ = try await restoring.value
+            XCTFail("应该失败")
+        } catch { XCTAssertTrue(error is BackupService.RestoreError, "\(error)") }
+        a.context.delete(running)
+        try a.context.save()
+        XCTAssertEqual(try names(a), ["甲，退出后改的"])
+        a.state = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        XCTAssertEqual(a.state, before)
+
+        for d in [a, b, a] { try await d.sync(cloud) }
+        XCTAssertEqual([try names(a), try names(b)], [["甲，退出后改的"], ["甲，退出后改的"]])
+
+        // 写到一半 App 被杀，分不清写没写成：进度这时已经清了，下次登录只合并
+        AccountFiles.write(before, AccountFiles.sync)
+        let during = try await store.replaceLocally { AccountFiles.read(SyncState.self, AccountFiles.sync) }
+        XCTAssertEqual(during?.userID, "账号")
+        XCTAssertEqual(during?.marks.isEmpty, true)
+    }
+
+    /// 旧版本的进度读不出来，就认不出数据属于哪个账号
+    func testOldProgressStillReads() throws {
+        var state = SyncState(userID: "账号")
+        state.tracksReplace = true
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        XCTAssertNotNil(json.removeValue(forKey: "tracksReplace"))
+        let old = try JSONDecoder().decode(SyncState.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.userID, "账号")
+        XCTAssertNil(old.tracksReplace)
+    }
+
+    // MARK: 完整登录流程
+
+    /// 用假账号直接连服务器，当作另一台手机
+    private func api(_ name: String) async throws -> AccountAPI {
+        guard let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"].flatMap(URL.init), server == AccountConfig.server else { throw XCTSkip("没有开发服务器") }
+        var api = AccountAPI(server: server)
+        api.token = try await waitingForLimit { [api] in try await api.signIn(credential(name), device: "test").token }
+        return api
+    }
+    private func credential(_ name: String) -> AccountAPI.Credential { .init(provider: "dev", fields: ["name": name]) }
+    private func account(_ name: String) -> String { "\(name)-\(UUID().uuidString.prefix(8))" }
+    /// 每次都新建，等于重启了 App
+    private func launch(_ d: Device) async -> AccountStore {
+        let store = AccountStore()
+        store.start(d.container)
+        if store.profile != nil { _ = await store.sync().value }
+        return store
+    }
+    private func signIn(_ name: String, on d: Device) async throws -> AccountStore {
+        let store = await launch(d)
+        try await waitingForLimit { try await store.signIn(credential(name)) }
+        _ = await store.sync().value
+        return store
+    }
+    private func cloudNames(_ api: AccountAPI) async throws -> [String] {
+        let d = try Device()
+        try await d.sync(api)
+        return try names(d)
+    }
+    /// 登录、同步好甲和乙再退出。返回只有甲的备份
+    private func prepare(_ name: String, _ a: Device, _ b: Device, _ cloud: AccountAPI, signsOut: Bool = true) async throws -> (store: AccountStore, backup: BackupFile, first: UUID, second: UUID) {
+        let store = try await signIn(name, on: a), first = try a.addWorkout("甲", day: 0), backup = try file(a), second = try a.addWorkout("乙", day: 1)
+        _ = await store.sync().value
+        try await b.sync(cloud)
+        XCTAssertEqual(try names(b), ["乙", "甲"])
+        if signsOut { try await store.signOut(everywhere: false) }
+        return (store, backup, first, second)
+    }
+
+    func testSameAccount() async throws {
+        let name = account("same"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (store, backup, _, _) = try await prepare(name, a, b, cloud)
+        _ = try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store)
+        XCTAssertEqual(try names(a), ["甲"])
+
+        let again = try await signIn(name, on: a)
+        XCTAssertNil(again.awaitingMerge)
+        for _ in 0..<2 {
+            _ = await again.sync().value
+            try await b.sync(cloud)
+            let kept = try await cloudNames(cloud)
+            XCTAssertEqual([try names(a), try names(b), kept], Array(repeating: ["乙", "甲"], count: 3))
+        }
+    }
+
+    func testAnotherAccount() async throws {
+        let one = account("one"), two = account("two"), cloud = try await api(one), other = try await api(two), a = try Device(), b = try Device(), c = try Device()
+        try c.addWorkout("另一个账号的", day: 5)
+        try await c.sync(other)
+        let (store, backup, _, _) = try await prepare(one, a, b, cloud)
+        _ = try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store)
+
+        // 先问要不要合并。取消的话两边都不变
+        var next = await launch(a)
+        try await waitingForLimit { try await next.signIn(credential(two)) }
+        XCTAssertNotNil(next.awaitingMerge)
+        try await next.resolveMerge(false)
+        XCTAssertEqual(try names(a), ["甲"])
+        // 合并
+        next = await launch(a)
+        try await waitingForLimit { try await next.signIn(credential(two)) }
+        try await next.resolveMerge(true)
+        _ = await next.sync().value
+        var kept = [try await cloudNames(cloud), try await cloudNames(other)]
+        XCTAssertEqual(kept, [["乙", "甲"], ["另一个账号的", "甲"]])
+        // 再换回原来的账号
+        try await next.signOut(everywhere: false)
+        try await waitingForLimit { try await next.signIn(credential(one)) }
+        XCTAssertNotNil(next.awaitingMerge)
+        try await next.resolveMerge(true)
+        _ = await next.sync().value
+        kept = [try await cloudNames(cloud), try await cloudNames(other)]
+        XCTAssertEqual(kept, [["乙", "另一个账号的", "甲"], ["另一个账号的", "甲"]])
+    }
+
+    /// 自己删的，退出期间删的也算，照常同步
+    func testDeletingByHandStillSyncs() async throws {
+        let name = account("delete"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, second) = try await prepare(name, a, b, cloud)
+        try delete(first, on: a)
+        let store = try await signIn(name, on: a)
+        try await b.sync(cloud)
+        XCTAssertEqual(try names(b), ["乙"])
+        try delete(second, on: a)
+        _ = await store.sync().value
+        try await b.sync(cloud)
+        XCTAssertEqual(try names(b), [])
+    }
+
+    /// 退出后选「合并」：只补不删，退出期间自己删的照常同步
+    func testMergingWhileSignedOut() async throws {
+        let name = account("merge"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (store, backup, first, _) = try await prepare(name, a, b, cloud)
+        try delete(first, on: a)
+        _ = try await BackupActions.restore(backup, mode: .merge, in: a.context, account: store)
+        let third = try a.addWorkout("丙", day: 2)
+        let again = try await signIn(name, on: a)
+        try await b.sync(cloud)
+        XCTAssertEqual([try names(a), try names(b)], [["丙", "乙", "甲"], ["丙", "乙", "甲"]])
+        try await again.signOut(everywhere: false)
+        try delete(third, on: a)
+        _ = try await BackupActions.restore(backup, mode: .merge, in: a.context, account: again)
+        _ = try await signIn(name, on: a)
+        try await b.sync(cloud)
+        XCTAssertEqual([try names(a), try names(b)], [["乙", "甲"], ["乙", "甲"]])
+    }
+
+    /// 登录着替换，确认时已经说明会影响其他设备
+    func testReplacingWhileSignedInReachesOtherPhones() async throws {
+        let name = account("signed-in"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (store, backup, _, _) = try await prepare(name, a, b, cloud, signsOut: false)
+        _ = try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store)
+        _ = await store.sync().value
+        try await b.sync(cloud)
+        let kept = try await cloudNames(cloud)
+        XCTAssertEqual([try names(a), try names(b), kept], [["甲"], ["甲"], ["甲"]])
+    }
+
+    /// 在旧版本里退出、替换，升级后才登录
+    func testReplacedBeforeUpgrading() async throws {
+        let name = account("upgrade"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, backup, _, _) = try await prepare(name, a, b, cloud)
+        try BackupService.restore(backup, mode: .replace, in: ModelContext(a.container))
+        BackupActions.refetch(a.context)
+        try makeOldFormat()
+        _ = try await signIn(name, on: a)
+        try await b.sync(cloud)
+        let kept = try await cloudNames(cloud)
+        XCTAssertEqual([try names(a), try names(b), kept], Array(repeating: ["乙", "甲"], count: 3))
+    }
+
+    /// 升级时登录着：没传完的改动和删除都接着传
+    func testUpgradingWhileSignedIn() async throws {
+        let name = account("signed-in-upgrade"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, second) = try await prepare(name, a, b, cloud, signsOut: false)
+        try makeOldFormat()
+        try delete(first, on: a)
+        try rename(second, "乙，改过", on: a)
+        let store = await launch(a)
+        try await b.sync(cloud)
+        XCTAssertEqual(try names(b), ["乙，改过"])
+        // 升级后再退出、删除，也照常
+        try await store.signOut(everywhere: false)
+        try delete(second, on: a)
+        _ = try await signIn(name, on: a)
+        try await b.sync(cloud)
+        XCTAssertEqual(try names(b), [])
+    }
+
+    /// 网很慢：登录还没成功就去替换了
+    func testSigningInWhileReplacing() async throws {
+        for delay in [0, 60, 150] {
+            let name = account("race"), cloud = try await api(name), a = try Device(), b = try Device()
+            let (store, backup, _, _) = try await prepare(name, a, b, cloud)
+            let restoring = Task { try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store) }
+            try await Task.sleep(for: .milliseconds(delay))
+            try await waitingForLimit { try await store.signIn(credential(name)) }
+            _ = try await restoring.value
+            for _ in 0..<2 { _ = await store.sync().value }
+            try await b.sync(cloud)
+            XCTAssertEqual([try names(a), try names(b)], [["乙", "甲"], ["乙", "甲"]], "\(delay) 毫秒")
+            try await store.signOut(everywhere: false)
+            AccountFiles.delete(AccountFiles.sync)
+        }
+    }
+
+    /// 用换休息时长前自动留的备份替换：本机先回到旧值，登录后以云端为准，也不会再换一次
+    func testBackupFromBeforeRestReset() async throws {
+        let name = account("rest"), cloud = try await api(name), a = try Device(), b = try Device()
+        let routine = Routine(name: "旧模板"), item = RoutineItem(order: 0, exercise: try XCTUnwrap(a.context.exercisesByKey()["bench_press"]), restSeconds: 100)
+        a.context.insert(routine)
+        a.context.insert(item)
+        item.routine = routine
+        try a.addWorkout("甲", day: 0)
+        func rests(_ d: Device) throws -> [Int] { try d.all(RoutineItem.self).map(\.restSeconds) }
+
+        let store = try await signIn(name, on: a)
+        XCTAssertEqual(try rests(a), [180])
+        let saved = try XCTUnwrap(BackupStore.list().first { !oldBackups.contains($0.url) && $0.url.lastPathComponent.hasPrefix(tr("改休息时长前的备份-\("")")) })
+        try a.addWorkout("乙", day: 1)
+        _ = await store.sync().value
+        try await store.signOut(everywhere: false)
+        _ = try await BackupActions.restore(BackupFile.decode(Data(contentsOf: saved.url)), mode: .replace, in: a.context, account: store)
+        XCTAssertEqual(try names(a), ["甲"])
+        XCTAssertEqual(try rests(a), [100])
+
+        let again = try await signIn(name, on: a)
+        _ = await again.sync().value
+        try await b.sync(cloud)
+        XCTAssertEqual([try names(a), try names(b)], [["乙", "甲"], ["乙", "甲"]])
+        XCTAssertEqual([try rests(a), try rests(b)], [[180], [180]])
+    }
+
+    /// 换成更早的版本写的进度
+    private func makeOldFormat() throws {
+        let url = AccountFiles.folder.appending(path: AccountFiles.sync)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        XCTAssertNotNil(json.removeValue(forKey: "tracksReplace"))
+        try JSONSerialization.data(withJSONObject: json).write(to: url)
+        XCTAssertNotNil(AccountFiles.read(SyncState.self, AccountFiles.sync), "旧进度要能读出来")
     }
 }

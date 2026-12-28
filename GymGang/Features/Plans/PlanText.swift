@@ -27,10 +27,12 @@ extension PlannedExercise {
         }
         parts.append(head)
         if distanceMeters > 0 { parts.append(PlanText.distance(distanceMeters)) }
-        let weights = work.map(\.weightKg)
-        if let hi = weights.max(), let lo = weights.min(), hi > 0 {
+        // 没写重量的组沿用上次，不是 0 公斤
+        let weights = work.map(\.weightKg).filter { $0 > 0 }
+        if let hi = weights.max(), let lo = weights.min() {
             let text = lo == hi ? unit.text(hi) : "\(unit.number(lo))–\(unit.text(hi))"
-            parts.append(mode == .bodyweight ? tr("负重 \(text)") : mode == .assisted ? tr("辅助 \(text)") : text)
+            let load = mode == .bodyweight ? tr("负重 \(text)") : mode == .assisted ? tr("辅助 \(text)") : text
+            parts.append(weights.count < work.count ? tr("部分组 \(load)") : load)
         }
         if rest, restSeconds > 0 { parts.append(tr("休息 \(PlanText.seconds(restSeconds))")) }
         return parts.joined(separator: " · ")
