@@ -7,7 +7,6 @@ struct SetPage: View {
     @AppStorage(TrainingPref.recordRPE) private var recordRPE = false
     @AppStorage(TrainingPref.countdown) private var countdown = true
     @Environment(RestTimer.self) private var timer
-    @Environment(\.modelContext) private var context
     @Bindable var set: SetEntry
     @Bindable var entry: WorkoutEntry
     let isFixing: Bool
@@ -22,6 +21,7 @@ struct SetPage: View {
     let onDelete: () -> Void
     let onUncheck: () -> Void
     let onUnit: () -> Void
+    let onSets: (Bool) -> Void
 
     private var mode: TrackingMode { entry.mode }
     private var load: GearLoad { GearLoad(exercise: entry.exercise, kg: set.weightKg, unit: unit) }
@@ -46,7 +46,8 @@ struct SetPage: View {
             // 托盘盖住人偶的脚，看着在前面
             .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.tray).shadow(color: .black.opacity(0.45), radius: 16, y: -8).overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.1))) } }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // 屏幕矮时字再大，动作名就要折行，把加减组的按钮挤到下面去
+        .dynamicTypeSize(...(isShort ? DynamicTypeSize.xxxLarge : .accessibility1))
     }
 
     /// 第几组，后面是动作示范
@@ -96,7 +97,6 @@ struct SetPage: View {
         Menu {
             if entry.exercise.map({ MotionSubject($0) != nil }) == true { Button(tr("看动作示范"), systemImage: "play.circle", action: onDemo) }
             Button(tr("动作设置"), systemImage: "slider.horizontal.3", action: onSettings)
-            Button(tr("加一组"), systemImage: "plus") { WorkoutService.addSet(to: entry, in: context) }
             Picker(tr("组类型"), systemImage: "tag", selection: $set.kind) { ForEach(SetKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu)
             Picker(set.rpe > 0 ? "RPE \(SetValues.number(set.rpe))" : tr("记录 RPE"), systemImage: "gauge.with.needle", selection: $set.rpe) { RPEOptions() }.pickerStyle(.menu)
             if set.isCompleted { Button(tr("这组没做"), systemImage: "arrow.uturn.backward", action: onUncheck) }
@@ -222,10 +222,10 @@ struct SetPage: View {
         }
     }
 
-    // MARK: 上次和 RPE
+    // MARK: 上次、RPE 和加减组
 
     private var footer: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             if let previous, !set.isCompleted {
                 Button {
                     TrainingKeyboard.hide()
@@ -233,7 +233,7 @@ struct SetPage: View {
                     set.values = previous
                     (set.kind, set.rpe) = (kind, rpe)
                 } label: {
-                    Text(tr("上次 \(previous.text(mode, unit: unit))")).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).padding(.horizontal, 8).frame(minHeight: 44).contentShape(.rect)
+                    Text(tr("上次 \(previous.text(mode, unit: unit))")).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.leading).padding(.leading, 8).frame(minHeight: 44).contentShape(.rect)
                 }
                 .accessibilityHint(tr("填入上次的数值"))
             }
@@ -242,13 +242,16 @@ struct SetPage: View {
                 Menu {
                     Picker("RPE", selection: $set.rpe) { RPEOptions() }.pickerStyle(.inline)
                 } label: {
-                    Text(set.rpe > 0 ? "RPE \(SetValues.number(set.rpe))" : "RPE —").font(.subheadline.monospacedDigit()).foregroundStyle(set.rpe > 0 ? Color.ink : .ink2).frame(minWidth: 60, minHeight: 44).contentShape(.rect)
+                    Text(set.rpe > 0 ? "RPE \(SetValues.number(set.rpe))" : "RPE —").font(.subheadline.monospacedDigit()).foregroundStyle(set.rpe > 0 ? Color.ink : .ink2).lineLimit(1).fixedSize().frame(minWidth: 52, minHeight: 44).contentShape(.rect)
                 }
                 .accessibilityLabel("RPE")
                 .accessibilityValue(set.rpe > 0 ? SetValues.number(set.rpe) : tr("没填"))
             }
+            SetCountKey(entry: entry, onChange: onSets)
         }
         .buttonStyle(.plain)
+        .padding(.top, isShort ? 4 : 10)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -270,7 +273,8 @@ struct SetCells: View {
                     }
                     .scrollIndicators(.hidden)
                     .padding(.horizontal, -14)
-                    .onChange(of: current?.persistentModelID, initial: true) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
+                    // 加减了组也要滚回来，现在这组始终看得见
+                    .onChange(of: [current?.persistentModelID] + sets.map(\.persistentModelID), initial: true) { _, ids in if let id = ids[0] { withAnimation { proxy.scrollTo(id, anchor: .center) } } }
                 }
             }
         }
@@ -297,6 +301,18 @@ struct SetCells: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(TrainingFlow.title(set, in: entry))\(tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+
+/// 「− 5 组 +」：加一组、减一组。只减没做的，没有可减的就变灰
+struct SetCountKey: View {
+    let entry: WorkoutEntry
+    let onChange: (Bool) -> Void
+
+    var body: some View {
+        Stepper2(step: tr("\(TrainingFlow.workingSets(entry).count) 组"), downLabel: tr("减一组"), upLabel: tr("加一组"), canGoDown: TrainingFlow.removable(entry) != nil, repeats: false, action: onChange)
+            .frame(width: 152)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -465,6 +481,9 @@ struct WorkoutEntriesView: View {
 struct Stepper2: View {
     let step: String
     let downLabel: String, upLabel: String
+    var canGoDown = true
+    /// 加减组一下只变一组，按久了也不连着变
+    var repeats = true
     let action: (Bool) -> Void
     @State private var taps = 0
 
@@ -486,8 +505,12 @@ struct Stepper2: View {
             action(isUp)
         } label: { Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect) }
             .buttonStyle(.plain)
-            .buttonRepeatBehavior(.enabled)
+            .buttonRepeatBehavior(repeats ? .enabled : .disabled)
+            .opacity(isUp || canGoDown ? 1 : 0.3)
+            .disabled(!isUp && !canGoDown)
             .accessibilityLabel(label)
+            // 「加一组，5 组」
+            .accessibilityValue(repeats ? "" : step)
     }
 }
 

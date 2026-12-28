@@ -49,6 +49,15 @@ struct VoiceInterpreter {
         static let undo = #"^\s*(撤销|撤回|undo|undo that)[。.!！]?\s*$"#
         static let skip = #"^\s*(跳过休息|结束休息|skip rest|skip the rest)[。.!！]?\s*$"#
         static let finish = #"^\s*(我)?(要)?(结束|完成)(今天的|这次)?训练(了|吧)?[。.!！]?\s*$|\b(end|finish) (the |my |this )?workout\b"#
+        /// 只说做完了，没说重量、次数，也没说训练：做完的是这一组，不是整次训练
+        static let setDone = #"^\s*(好了?|ok|okay)?[，,\s]*((我|这|这一|最后一)?(组|组动作)?\s*(做完|完成|搞定|打卡)(了|啦)?|(done|finished|complete|completed)( with)?( (this|that|the last) set)?|(this |that |the last )?set (is )?(done|finished|complete|completed))\s*[。.!！]?\s*$"#
+        static let done = #"做完|完成|搞定|打卡|\b(done|finished|completed?)\b"#
+        static let again = #"再|一样|同样|相同|照旧|不变|\b(same|again|another|one more)\b"#
+        /// 换到后面的动作，没说是哪个
+        static let next = #"^\s*(好了?|ok|okay)?[，,\s]*(我?(要|想)?(换|去|到|做|练|开始|跳到|进入|来)?(下一个|下个|下一项)(动作|练习|项目)?|(go to |on to |move on to |skip to |start )?(the )?next (exercise|movement|one))(吧|了)?\s*[。.!！]?\s*$"#
+        /// 说的只是一组或一个动作
+        static let onlyPart = #"这个|动作|组|下一|\bsets?\b|\bexercise\b|\bnext\b"#
+        static let whole = #"训练|今天|结束|收工|回家|不练|全部|都|\b(workout|today|training|everything|all|home|call it|session)\b"#
         static let time = #"秒|分钟|小时|\bminutes?\b|\bseconds?\b|\bhours?\b"#
         static let amountOfTime = #"([\d.]+|[一二两三四五六七八九十百半]+|\b(a|an|another|one|two|three|four|five|half an?)\b)\s*(more\s*)?个?半?\s*(秒钟?|分钟?|小时|会儿?|阵|minutes?|mins?|seconds?|secs?|hours?|bit|while)半?"#
         static let between = #"之间|组间|\bbetween\b"#
@@ -71,9 +80,21 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
+        if let action = move(text) { return action }
         guard says(Say.plan, text) == nil, says(Say.change, text) == nil, says(Say.question, text) == nil, says(Say.correct, text) == nil, says(Say.add, text) == nil, says(Say.time, text) == nil,
               case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return nil }
         return .log(result, entry)
+    }
+
+    /// 整句话就是「完成」或「下一个动作」
+    private func move(_ text: String) -> VoiceAction? {
+        guard workout != nil, current != nil else { return nil }
+        return says(Say.next, text) != nil ? .next : says(Say.setDone, text) != nil ? log(text) : nil
+    }
+
+    /// 模型说要结束整次训练时再看一眼原话：只说了一组或一个动作做完，就不结束
+    func finishing(_ text: String) -> VoiceAction {
+        move(text) ?? (says(Say.onlyPart, text) != nil && says(Say.whole, text) == nil ? .next : .finishWorkout)
     }
 
     /// 回答「要不要这样改」；说的是别的就返回 nil
@@ -88,6 +109,7 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
+        if let action = move(text) { return action }
         // 「上次卧推多重」里没有要记的东西
         if says(Say.question, text) != nil {
             guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mention(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }
@@ -151,6 +173,8 @@ struct VoiceInterpreter {
         guard let entry = named?.entry ?? current, !saysOnlyTime(text, entry.mode) else { return nil }
         var context = SpokenSetWriter.context(for: entry)
         let rest = named?.rest ?? text
+        // 没有要做的组了还说「做完了」，不是又做了一组，也不是要结束训练
+        if TrainingFlow.pending(entry) == nil, says(Say.done, rest) != nil, says(Say.again, rest) == nil, !SpokenSetParser.hasNumber(rest) { return .next }
         // 「上一组其实只做了 6 个」是改刚才那组，不是又做了一组
         if says(Say.correct, text) != nil, let set = lastDone(named?.entry) {
             context = SpokenSetWriter.context(for: set.entry ?? entry)
@@ -246,7 +270,7 @@ struct VoiceInterpreter {
             if intent.kind == .skipRest, says(Say.time, text) == nil, says(Say.tired, text) == nil { return .skipRest }
             return .extendRest(min(1800, max(5, seconds(text) ?? (says(Say.aMinute, text) == nil ? 30 : 60))))
         case .undo: return .undo
-        case .finishWorkout: return .finishWorkout
+        case .finishWorkout: return finishing(text)
         case .askHistory:
             guard let exercise = name.flatMap({ entryNamed($0)?.exercise ?? exerciseNamed($0)?.exercise }) ?? (name == nil ? current?.exercise : nil) else { return nil }
             return .history(exercise, best: says(Say.best, text) != nil)
@@ -275,10 +299,11 @@ struct VoiceInterpreter {
 
     private func plan(_ text: String, for exercise: Exercise) -> [SetValues] {
         guard var result = SpokenSetParser.parse(text, in: Self.context(for: exercise)) else { return [] }
-        // 说了每组怎么做、没说几组，就排 3 组
-        if result.sets.count == 1, SpokenSetParser.setCount(text) == nil { result.sets = Array(repeating: result.sets[0], count: 3) }
+        // 说了每组怎么做、没说几组，就和手动加一样多
+        if result.sets.count == 1, SpokenSetParser.setCount(text) == nil { result.sets = Array(repeating: result.sets[0], count: defaultSets(exercise)) }
         return result.sets
     }
+    func defaultSets(_ exercise: Exercise) -> Int { workout.map { WorkoutService.defaultSets(for: exercise, in: $0) } ?? 3 }
 
     static func context(for exercise: Exercise) -> SpokenSetParser.Context {
         let last = WorkoutService.lastSets(exercise).first?.values

@@ -478,6 +478,7 @@
 "力量" = "Strength";
 "力量进步" = "Strength gains";
 "加一组" = "Add set";
+"加动作" = "Add exercise";
 "加到%@" = "Add to %@";
 "加到%@（%@ 项）" = "Add to %@ (%@)";
 "动作" = "Exercises";
@@ -2128,6 +2129,8 @@
 "改成 %@" = "Changed to %@";
 "加进训练" = "Added to workout";
 "加进训练，%@" = "Added to workout, %@";
+"接下来做这个" = "Up next";
+"后面没有动作了。可以说「加深蹲」，或者说「结束训练」" = "No more exercises. Say “add squat” or “end workout”";
 "再加 %@ 组" = "%@ more {1|set|sets}";
 "换成 %@" = "Swap for %@";
 "已从这次训练里删掉" = "Removed from this workout";
@@ -2336,6 +2339,7 @@
 "从动作库里挑，或者按话筒说「加深蹲，4 组 8 个」。" = "Choose one from the library, or tap the mic and say “add squats, 4 sets of 8”.";
 "做完了" = "Done";
 "都做完了" = "All done";
+"点开加动作或结束" = "Open to add or end";
 "%@ 个动作，%@ 组" = "%@ {1|exercise|exercises}, %@ {2|set|sets}";
 "改" = "Edit";
 "全部动作" = "All exercises";

@@ -97,6 +97,24 @@ final class CloudVoiceTests: XCTestCase {
         do { try await body(); return "没有报错" } catch let error as VoiceQuestion { return "问：" + error.text } catch { return (error as? VoiceError)?.message ?? "\(error)" }
     }
 
+    /// 「完成」「下一个动作」不用问云端；云端把「这个动作做完了」当成结束训练时也不照做
+    func testCloudCannotFinishByMistake() async throws {
+        logger.undoSeconds = 0.05
+        let workout = try workout("bench_press")
+        for _ in 0..<3 { _ = try await logger.handle("完成") }
+        XCTAssertTrue(TrainingFlow.isAllDone(workout))
+        _ = try await logger.handle("下一个动作")
+        _ = try await logger.handle("完成")
+        XCTAssertEqual(workout.completedSets.count, 3)
+        let finish = #"[{"do":"finish","exercise":"","to":"","day":"","sets":[],"number":-1,"note":""}]"#
+        _ = try await say("卧推这个动作我练完了", finish)
+        try await Task.sleep(for: .seconds(0.3))
+        XCTAssertNil(workout.endedAt)
+        _ = try await say("今天就到这里吧", finish)
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertNotNil(workout.endedAt)
+    }
+
     // MARK: - 设置
 
     func testDefaultsToOnDevice() {

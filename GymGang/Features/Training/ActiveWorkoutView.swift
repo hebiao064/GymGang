@@ -58,9 +58,10 @@ private struct TrainingView: View {
         case empty
         case set(SetEntry, WorkoutEntry)
         case rest(TrainingFlow.Step?)
-        /// 选中的动作已经做完了
+        /// 选中的动作已经做完了，别的还有
         case entryDone(WorkoutEntry)
-        case allDone
+        /// 都做完了，停在这里等用户加动作或结束。带着刚做的那个，想再来一组也行
+        case allDone(WorkoutEntry)
     }
 
     private var page: Page {
@@ -70,8 +71,8 @@ private struct TrainingView: View {
         let step = TrainingFlow.next(in: workout)
         if timer.endDate != nil { return .rest(step) }
         if let step { return .set(step.set, step.entry) }
-        if let chosen = VoiceLogger.shared.chosen(in: workout) { return .entryDone(chosen) }
-        return .allDone
+        let done = VoiceLogger.shared.current(in: workout) ?? entries[0]
+        return TrainingFlow.isAllDone(workout) ? .allDone(done) : .entryDone(done)
     }
 
     var body: some View {
@@ -192,7 +193,7 @@ private struct TrainingView: View {
             } onUncheck: {
                 fixing = nil
                 WorkoutService.setCompleted(set, false, timer: timer)
-            } onUnit: { switchUnit() }
+            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) }
         case .rest(let step):
             RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title) { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
         case .entryDone(let entry):
@@ -202,13 +203,20 @@ private struct TrainingView: View {
                 ExerciseFigure(entry.exercise, width: 220, height: isShort ? 130 : 190).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, 16)
                 SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 12)
             }
-        case .allDone:
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tr("都做完了")).font(.largeTitle.weight(.semibold))
-                Text(tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组")).foregroundStyle(Color.ink2)
+        case .allDone(let entry):
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tr("都做完了")).font(.largeTitle.weight(.semibold)).padding(.top, isShort ? 4 : 14).accessibilityAddTraits(.isHeader)
+                Text(tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组")).foregroundStyle(Color.ink2).padding(.top, 2)
                 SetDots(groups: SetDots.groups(workout), size: 12, spacing: 5).padding(.top, 14)
+                ExerciseFigure(entry.exercise, width: 220, height: isShort ? 110 : 180).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, isShort ? 10 : 18)
+                HStack(spacing: 12) {
+                    Text(entry.title).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    SetCountKey(entry: entry) { changeSets($0, of: entry) }
+                }
+                SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 10).padding(.bottom, 8)
             }
-            .padding(.top, 38)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
     }
 
@@ -224,7 +232,7 @@ private struct TrainingView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
             } else {
-                if let logged, fixing == nil {
+                if let logged, showsLogged(logged, page) {
                     Button { withAnimation { (fixing, self.logged) = (logged.set, nil) } } label: {
                         Text("\(logged.text)   \(Text(tr("改")).fontWeight(.semibold))")
                             .font(.subheadline.monospacedDigit())
@@ -241,6 +249,8 @@ private struct TrainingView: View {
                         if let now = VoiceLogger.shared.current(in: workout) { pair(now, entry, next: now) }
                     } onSettings: { sheet = .settings($0) } onAll: { sheet = .all }
                 }
+                // 「结束训练」不放在「完成」「跳过休息」的位置：做完最后一组顺手再点一下，不能把训练结束了
+                if case .allDone = page { Button(tr("结束训练")) { unlessJustDone(end) }.buttonStyle(MainButtonStyle(workout.isFree ? .quiet : .main)).padding(.horizontal, 14) }
                 HStack(spacing: 10) {
                     mainButton(page)
                     MicKey()
@@ -255,6 +265,15 @@ private struct TrainingView: View {
         .animation(.snappy, value: logged)
     }
 
+    /// 接着做同一个动作、或者都做完了，就不提示：上面那排已经打了勾，点它就能改。多出这一条会把加减组的按钮顶走，容易点错
+    private func showsLogged(_ logged: Logged, _ page: Page) -> Bool {
+        if fixing != nil { return false }
+        return switch page {
+        case .set(_, let entry), .allDone(let entry): logged.set.entry !== entry
+        default: true
+        }
+    }
+
     private func isSetPage(_ page: Page) -> Bool { if case .set = page { true } else { false } }
 
     // MARK: - 换动作
@@ -266,10 +285,26 @@ private struct TrainingView: View {
         withAnimation(.snappy) { VoiceLogger.shared.choose(entry) }
         retitleRest()
     }
-    /// 锁屏和通知上写的「接下来」也跟着换
+    /// 锁屏和通知上写的「接下来」也跟着换；没有要做的了就不用再休息
     private func retitleRest() {
-        guard let step = TrainingFlow.next(in: workout) else { return }
-        timer.retitle(step.entry.title, next: TrainingFlow.position(step))
+        if TrainingFlow.isAllDone(workout) { return timer.stop() }
+        if timer.current != nil, let step = TrainingFlow.next(in: workout) { timer.retitle(step.entry.title, next: TrainingFlow.position(step)) } else { LiveActivityController.refresh(timer.current) }
+    }
+
+    /// 加一组照抄最后一组，减一组只减没做的
+    private func changeSets(_ up: Bool, of entry: WorkoutEntry) {
+        if up { withAnimation(.snappy) { WorkoutService.addSet(to: entry, in: context) } } else {
+            // 减掉的可能就是正显示着的这组，不能带动画：动画期间旧的那页还会读它
+            WorkoutService.removeLastSet(from: entry, in: context)
+            // 这个动作没有要做的了，接着做后面的
+            if TrainingFlow.pending(entry) == nil { VoiceLogger.shared.choose(nil) }
+        }
+        retitleRest()
+    }
+
+    /// 刚做完最后一组，两个按钮才出现。连点两下「完成」的第二下不算
+    private func unlessJustDone(_ action: () -> Void) {
+        if Date().timeIntervalSince(lastDone?.completedAt ?? .distantPast) > 0.6 { action() }
     }
 
     /// 刚从一个没做完的动作换过来做了一组，多半是想两个轮着做
@@ -292,9 +327,12 @@ private struct TrainingView: View {
     @ViewBuilder private func mainButton(_ page: Page) -> some View {
         switch page {
         case .empty: Button(tr("添加动作")) { sheet = .pick }.buttonStyle(.main)
-        case .rest: Button(tr("跳过休息")) { timer.stop() }.buttonStyle(.quiet)
+        case .rest: Button(tr("跳过休息")) {
+            logged = nil
+            timer.stop()
+        }.buttonStyle(.quiet)
         case .entryDone(let entry): Button(tr("再加一组")) { WorkoutService.addSet(to: entry, in: context) }.buttonStyle(.main)
-        case .allDone: Button(tr("结束训练"), action: end).buttonStyle(.main)
+        case .allDone: Button { unlessJustDone { sheet = .pick } } label: { Label(tr("加动作"), systemImage: "plus") }.buttonStyle(MainButtonStyle(workout.isFree ? .main : .quiet))
         case .set(let set, _) where set === fixing:
             Button(tr("改好了")) {
                 fixing = nil
@@ -384,6 +422,7 @@ private struct TrainingView: View {
         let wasBusy = TrainingFlow.next(in: workout) != nil
         let entry = WorkoutService.add(exercise, to: workout, in: context)
         if !wasBusy { VoiceLogger.shared.choose(entry) }
+        retitleRest()
     }
 
     private func perform(_ action: EntrySettingsView.Action, on entry: WorkoutEntry) {

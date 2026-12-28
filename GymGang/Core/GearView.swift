@@ -119,7 +119,7 @@ struct GearStage: View {
                             .foregroundStyle(Color.ink2)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
-                            .minimumScaleFactor(0.7)
+                            .minimumScaleFactor(0.6)
                             .frame(width: geo.size.width * 0.38 - 12, height: max(20, height / 2 - 6), alignment: .bottom)
                             .position(x: geo.size.width / 2, y: height / 4 - 3)
                     }

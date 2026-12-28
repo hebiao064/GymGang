@@ -14,6 +14,8 @@ The second screen shows 165 lb. With a 45 lb bar, that’s a 45 and a 15 on each
 
 You don’t have to go in order. Today’s exercises sit in a row near the bottom. Tap one to switch, and unfinished sets wait for you. After a set each of bench and triceps, the rest screen offers to alternate them. Accept once and it switches back and forth for you.
 
+Add or drop a set right under the weight. In a free workout, each strength exercise starts with five sets, and sets you don’t do aren’t counted. When everything is done, GymGang waits for you to add another exercise or end the workout.
+
 Start with a built-in plan or make one for the equipment you have. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
 
 You can also log sets from Siri, the Action button or Apple Watch. Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.

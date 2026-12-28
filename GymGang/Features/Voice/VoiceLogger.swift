@@ -107,7 +107,7 @@ final class VoiceLogger {
 
     func activate(_ container: ModelContainer) {
         self.container = container
-        LiveActivityController.step = { [weak self] in self?.workout.flatMap(TrainingFlow.next).map { ($0.entry.title, TrainingFlow.position($0)) } }
+        LiveActivityController.step = { [weak self] in self?.workout.flatMap(TrainingFlow.status) }
         VoiceCommand.handler = { [weak self] in try await self?.run($0) }
     }
 
@@ -200,6 +200,8 @@ final class VoiceLogger {
         if page != nil { return wait(pauses.phrase, round) }
         if interpreter.workout == nil { return wait(VoiceHome.understand(text, interpreter) == nil ? pauses.phrase : pauses.complete, round) }
         let action = interpreter.rules(text)
+        // 「下一个动作」后面可能还要说是哪个
+        if case .next? = action { return wait(pauses.phrase, round) }
         wait(action.map { $0.isUnsure ? pauses.partial : pauses.complete } ?? (SpokenSetParser.hasNumber(text) ? pauses.partial : pauses.phrase), round)
     }
 
@@ -357,7 +359,7 @@ final class VoiceLogger {
 
     private var runner: VoiceActionRunner? {
         guard let workout, let context = container?.mainContext else { return nil }
-        return VoiceActionRunner(workout: workout, context: context, timer: timer)
+        return VoiceActionRunner(workout: workout, context: context, timer: timer, current: current(in: workout))
     }
 
     // MARK: - 做
@@ -388,7 +390,7 @@ final class VoiceLogger {
                         try editor!.apply(command)
                         continue
                     }
-                    action = try resolver.action(command)
+                    action = command.kind == .finish ? resolver.interpreter.finishing(heard.text) : try resolver.action(command)
                 }
                 if case .undo = action {
                     guard let undo = lastUndo else { throw VoiceError.nothingToUndo }
@@ -410,6 +412,7 @@ final class VoiceLogger {
                 }
                 outcomes.append(outcome)
                 if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { added = entry }
+                if case .next = action, let entry = outcome.entry { added = entry }
             }
         } catch {
             // 一句话里的几件事要么都做，要么都不做
@@ -419,7 +422,11 @@ final class VoiceLogger {
             return fail(error as? VoiceError ?? .changed)
         }
         misses = 0
-        if let added { focus = (added, Date()) }
+        if let added {
+            focus = (added, Date())
+            // 正在休息的话，锁屏和通知上写的「接下来」跟着换
+            if let set = TrainingFlow.pending(added) { timer.retitle(added.title, next: TrainingFlow.position(.init(entry: added, set: set))) }
+        }
         lastEntry = outcomes.last { $0.entry != nil }?.entry
         logCount += 1
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }

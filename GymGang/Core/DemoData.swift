@@ -2,7 +2,7 @@
 import Foundation
 import SwiftData
 
-/// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-screen 名称]`，数据只在内存里。
+/// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-free YES] [-left 还剩几组没做] [-screen 名称]`，数据只在内存里。
 @MainActor
 enum DemoData {
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -44,9 +44,13 @@ enum DemoData {
         try fillPlans(context)
         try fillDiet(context)
         try fillCoach(context)
+        // `-free YES`：正在自由训练，还没有动作
+        if UserDefaults.standard.bool(forKey: "free") { return _ = WorkoutService.start(routine: nil, in: context) }
         let current = WorkoutService.start(name: "推日", planned: keys[0].1, in: context)
         current.startedAt = Date().addingTimeInterval(-754)
-        current.sortedEntries.first?.sortedSets.prefix(2).forEach { $0.isCompleted = true; $0.completedAt = Date() }
+        // `-left 2`：只剩最后两组没做
+        let sets = current.sortedEntries.flatMap(\.sortedSets), left = UserDefaults.standard.string(forKey: "left").flatMap(Int.init)
+        sets.prefix(left.map { max(0, sets.count - $0) } ?? 2).forEach { $0.isCompleted = true; $0.completedAt = Date() }
         try context.save()
     }
 }

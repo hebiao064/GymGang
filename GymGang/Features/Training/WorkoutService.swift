@@ -5,7 +5,7 @@ import SwiftData
 @MainActor
 enum WorkoutService {
     static func start(routine: Routine?, in context: ModelContext) -> Workout {
-        let workout = begin(routine?.name ?? trKey("自由训练"), in: context)
+        let workout = begin(routine?.name ?? trKey("自由训练"), isFree: routine == nil, in: context)
         for item in routine?.sortedItems ?? [] {
             guard let exercise = item.exercise else { continue }
             let warmups = Array(repeating: PlannedSet(reps: item.reps, kind: .warmup), count: max(0, item.warmupSets))
@@ -17,9 +17,17 @@ enum WorkoutService {
         return workout
     }
 
+    /// 点名练一个动作：也是自由训练，练完再加别的
+    static func start(with exercise: Exercise, in context: ModelContext) -> Workout {
+        let workout = begin(trKey("自由训练"), isFree: true, in: context)
+        add(exercise, to: workout, in: context)
+        AppEvents.workoutStarted(workout, in: context)
+        return workout
+    }
+
     /// 从计划开始。exerciseKey 找不到的动作会跳过。
     static func start(name: String, planned: [PlannedExercise], programDay: ProgramDay? = nil, in context: ModelContext) -> Workout {
-        let workout = begin(name, in: context)
+        let workout = begin(name, isFree: false, in: context)
         workout.programDayID = programDay?.id
         let byKey = context.exercisesByKey()
         for p in planned {
@@ -31,18 +39,22 @@ enum WorkoutService {
         return workout
     }
 
-    private static func begin(_ name: String, in context: ModelContext) -> Workout {
+    private static func begin(_ name: String, isFree: Bool, in context: ModelContext) -> Workout {
         let workout = Workout(name: name)
+        FreeTraining.remember(workout, isFree)
         context.setBodyWeight(of: workout)
         context.insert(workout)
         return workout
     }
 
-    /// 训练中手动加动作
+    /// 训练中加动作默认几组：自由训练里的力量动作 5 组，计时、有氧和跟着模板、计划练的 3 组
+    static func defaultSets(for exercise: Exercise, in workout: Workout) -> Int { workout.isFree && exercise.mode.usesReps ? 5 : 3 }
+
+    /// 训练中手动加动作。每组照上次同一组的，上次没那么多组就照最后一组
     @discardableResult
-    static func add(_ exercise: Exercise, to workout: Workout, sets: Int = 3, in context: ModelContext) -> WorkoutEntry {
+    static func add(_ exercise: Exercise, to workout: Workout, sets: Int? = nil, in context: ModelContext) -> WorkoutEntry {
         let last = lastSets(exercise)
-        let planned = (0..<max(1, sets)).map { i in
+        let planned = (0..<max(1, sets ?? defaultSets(for: exercise, in: workout))).map { i in
             let p = i < last.count ? last[i] : last.last
             return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
         }
@@ -87,6 +99,7 @@ enum WorkoutService {
         return entry
     }
 
+    /// 照抄最后一组
     static func addSet(to entry: WorkoutEntry, in context: ModelContext) {
         let last = entry.sortedSets.last
         let set = SetEntry(order: (last?.order ?? -1) + 1, weightKg: last?.weightKg ?? 0, reps: last?.reps ?? (entry.mode.usesReps ? 10 : 0))
@@ -95,6 +108,13 @@ enum WorkoutService {
         set.incline = last?.incline ?? 0
         context.insert(set)
         set.entry = entry
+        try? context.save()
+    }
+
+    /// 减掉最后一组没做的。做完的不动，没有可减的就什么都不做
+    static func removeLastSet(from entry: WorkoutEntry, in context: ModelContext) {
+        guard let set = TrainingFlow.removable(entry) else { return }
+        remove(set, from: entry, in: context)
         try? context.save()
     }
 
@@ -300,4 +320,19 @@ enum WorkoutService {
         try context.save()
         return routine
     }
+}
+
+/// 这次是不是自由训练。训练记录里没有这一项，开始时记在手机上，改了名字也认得；
+/// 没记过的（升级前开始的、换了手机、手表上开始的）看名字
+enum FreeTraining {
+    private static let key = "training.isFree"
+    static func remember(_ workout: Workout, _ isFree: Bool) { UserDefaults.standard.set([workout.id.uuidString: isFree], forKey: key) }
+    static func isFree(_ workout: Workout) -> Bool {
+        guard workout.programDayID == nil else { return false }
+        return UserDefaults.standard.dictionary(forKey: key)?[workout.id.uuidString] as? Bool ?? (workout.name == trKey("自由训练"))
+    }
+}
+extension Workout {
+    /// 不是从模板或计划开始的
+    var isFree: Bool { FreeTraining.isFree(self) }
 }

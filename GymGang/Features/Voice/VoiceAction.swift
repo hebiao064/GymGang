@@ -8,7 +8,7 @@ enum VoiceAction {
     case logNew(SpokenSetParser.Result, Exercise)
     /// 改刚做完的那一组
     case correct(SetValues, SetEntry)
-    /// plan 为空时按上次的成绩排 3 组
+    /// plan 为空时按上次的成绩排，组数和手动加一样
     case add(Exercise, plan: [SetValues], startsNow: Bool, isGuess: Bool)
     case addSets(Int, WorkoutEntry)
     case replace(WorkoutEntry, Exercise)
@@ -16,6 +16,8 @@ enum VoiceAction {
     case setRest(Int, WorkoutEntry)
     case extendRest(Int)
     case skipRest
+    /// 换到后面没做完的动作；没有了就说一声，不会结束训练
+    case next
     case undo
     case finishWorkout
     case history(Exercise, best: Bool)
@@ -91,10 +93,12 @@ struct VoiceActionRunner {
     let workout: Workout
     let context: ModelContext
     let timer: RestTimer
+    /// 正在做的动作
+    let current: WorkoutEntry?
     /// 一句话用一个 runner，撤销时几件事共用
     private let rebuilt = Rebuilt()
 
-    init(workout: Workout, context: ModelContext, timer: RestTimer) { (self.workout, self.context, self.timer) = (workout, context, timer) }
+    init(workout: Workout, context: ModelContext, timer: RestTimer, current: WorkoutEntry? = nil) { (self.workout, self.context, self.timer, self.current) = (workout, context, timer, current) }
 
     private var unit: WeightUnit { UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg }
 
@@ -112,11 +116,15 @@ struct VoiceActionRunner {
         case .setRest(let seconds, let entry): .init(exercise: entry.title, detail: tr("组间休息") + spokenDuration(seconds))
         case .extendRest(let seconds): .init(exercise: tr("休息"), detail: tr("多休息") + spokenDuration(seconds))
         case .skipRest: .init(exercise: tr("休息"), detail: tr("结束休息"))
+        case .next: following.map { .init(exercise: $0.title, detail: tr("接下来做这个")) } ?? .init(exercise: "", detail: tr("后面没有动作了。可以说「加深蹲」，或者说「结束训练」"))
         case .undo: .init(exercise: "", detail: tr("已撤销"))
         case .finishWorkout: .init(exercise: workout.displayName, detail: tr("结束训练，保存已完成的 \(workout.completedSets.count) 组"))
         case .history(let exercise, let best): Self.history(exercise, best: best)
         }
     }
+
+    /// 从现在这个往后，下一个没做完的动作
+    private var following: WorkoutEntry? { current.flatMap { TrainingFlow.following($0, in: workout) } }
 
     private func summary(_ sets: [SetValues], _ mode: TrackingMode) -> String { SpokenSetWriter.summary(sets, mode: mode, unit: unit) }
 
@@ -174,7 +182,7 @@ struct VoiceActionRunner {
             }
 
         case .add(let exercise, let plan, _, _):
-            let entry = WorkoutService.add(exercise, to: workout, sets: plan.isEmpty ? 3 : plan.count, in: context)
+            let entry = WorkoutService.add(exercise, to: workout, sets: plan.isEmpty ? nil : plan.count, in: context)
             for (set, values) in zip(entry.sortedSets, plan) { set.values = values }
             try? context.save()
             return .init(note: note, entry: entry) { .init(removeUnlessUsed(rebuilt[entry])) }
@@ -239,6 +247,9 @@ struct VoiceActionRunner {
                 FinishFlow.shared.finishedElsewhere(workout)
             }
             return outcome
+
+        case .next:
+            return .init(note: note, entry: following)
 
         case .undo, .history:
             return .init(note: note)
