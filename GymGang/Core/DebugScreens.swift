@@ -94,7 +94,7 @@ private struct DebugMoments: View {
             case "compose":
                 if let workout { MomentComposeView(compose: compose(workout)) }
             case "wechat":
-                if let workout { WeChatShareView(place: .timeline, card: MomentCard(workout, until: Date()), date: workout.startedAt, publicPostID: nil) }
+                if let workout { WeChatShareView(place: .timeline, source: .init(card: MomentCard(workout, until: Date()), date: workout.startedAt)) }
             default:
                 if let friend {
                     if name == "person" { MomentPersonView(person: friend) { _ in } } else { MomentPermissionsView(person: friend) }

@@ -343,25 +343,135 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
+    /// 动作库打开就是全部动作，点一下就进详情
     @MainActor
     func testExerciseDetail() {
         let app = launch("-tab", "1")
-        // 胸里练得最多的在最上面
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '杠铃卧推'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: wait))
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["全部"].isSelected)
+        XCTAssertTrue(app.buttons["全部器械"].isSelected)
         snap("library")
-        let all = app.buttons["allExercises"]
-        for _ in 0..<5 where !(all.exists && all.isHittable) { app.swipeUp() }
-        all.tap()
-        let listed = app.staticTexts["杠铃卧推"]
-        XCTAssertTrue(app.navigationBars["动作"].waitForExistence(timeout: wait))
-        XCTAssertTrue(listed.waitForExistence(timeout: wait))
-        listed.tap()
-        XCTAssertTrue(app.buttons["图表"].waitForExistence(timeout: wait))
+        tap(card(app, "杠铃卧推"), until: app.buttons["图表"])
         app.buttons["图表"].tap()
         XCTAssertTrue(app.staticTexts["个人纪录"].waitForExistence(timeout: wait))
         XCTAssertTrue(app.staticTexts["估算 1RM 趋势（kg）"].exists)
         snap("detail")
+    }
+
+    /// 动作库里的一张动作卡片
+    @MainActor
+    private func card(_ app: XCUIApplication, _ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+
+    /// 滚到最后一个动作，不被话筒和标签栏挡住；右边的索引能跳
+    @MainActor
+    func testLibraryScrollsToTheEnd() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        app.buttons["跳到其他"].tap()
+        let last = app.buttons.matching(NSPredicate(format: "label CONTAINS '战绳'")).firstMatch
+        for _ in 0..<6 where !last.exists { app.swipeUp() }
+        app.swipeUp()
+        app.swipeUp()
+        sleep(1)
+        snap("library-end")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier == 'exerciseCard'")).allElementsBoundByIndex.map(\.frame)
+        let bottom = cards.map(\.maxY).max() ?? 0
+        XCTAssertGreaterThan(cards.count, 0)
+        XCTAssertLessThanOrEqual(bottom, app.buttons["mic"].firstMatch.frame.minY, "最后一行在话筒上面")
+    }
+
+    /// 换部位、选器械、进详情再回来、搜索再清掉：选的和位置都不变
+    @MainActor
+    func testLibraryKeepsPlaceAndFilter() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        tap(app.buttons["背"], until: app.buttons["背阔肌"])
+        XCTAssertTrue(app.buttons["背"].isSelected)
+        XCTAssertFalse(card(app, "杠铃卧推").exists)
+        snap("library-back")
+        app.buttons["哑铃"].tap()
+        XCTAssertTrue(card(app, "哑铃划船").waitForExistence(timeout: wait))
+        XCTAssertFalse(card(app, "杠铃划船").exists)
+        snap("library-back-dumbbell")
+        app.buttons["全部器械"].tap()
+        XCTAssertTrue(card(app, "杠铃划船").waitForExistence(timeout: wait))
+
+        app.swipeUp()
+        sleep(1)
+        let shown = app.buttons.matching(identifier: "exerciseCard").allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 250 }
+        guard let shown else { return XCTFail("没有动作") }
+        let name = shown.label, frame = shown.frame, same = app.buttons.matching(NSPredicate(format: "identifier == 'exerciseCard' AND label == %@", name)).firstMatch
+        tap(same, until: app.buttons["图表"])
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(same.waitForExistence(timeout: wait))
+        sleep(1)
+        XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 1, "从详情回来还在原处")
+        XCTAssertTrue(app.buttons["背"].isSelected)
+
+        let search = app.textFields["librarySearch"]
+        search.tap()
+        search.typeText("wotui")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait), "搜索时不管选的部位")
+        snap("library-search")
+        app.buttons["清除搜索"].tap()
+        XCTAssertTrue(same.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["背"].isSelected)
+        sleep(1)
+        XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 1, "清掉搜索还在原处")
+    }
+
+    /// 长按收藏、常用、搜不到时新建
+    @MainActor
+    func testLibraryFavoriteRecentAndCreate() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "暂停卧推").waitForExistence(timeout: wait))
+        card(app, "暂停卧推").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["收藏"].firstMatch.waitForExistence(timeout: wait))
+        app.collectionViews.buttons["收藏"].firstMatch.tap()
+        XCTAssertTrue(app.collectionViews.buttons["收藏"].firstMatch.waitForNonExistence(timeout: wait))
+        app.buttons["收藏"].firstMatch.tap()
+        XCTAssertTrue(card(app, "杠铃卧推").waitForNonExistence(timeout: wait))
+        XCTAssertTrue(card(app, "暂停卧推").exists)
+        app.buttons["常用"].tap()
+        XCTAssertTrue(card(app, "练得最多").waitForExistence(timeout: wait))
+        snap("library-recent")
+
+        let search = app.textFields["librarySearch"]
+        search.tap()
+        search.typeText("qqq")
+        let create = app.buttons["新建「qqq」"]
+        XCTAssertTrue(create.waitForExistence(timeout: wait))
+        snap("library-not-found")
+        tap(create, until: app.navigationBars["新建动作"])
+        app.navigationBars["新建动作"].buttons["保存"].tap()
+        XCTAssertTrue(card(app, "qqq").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["胸"].isSelected, "新建完就在它的部位里")
+        XCTAssertTrue(card(app, "qqq").isHittable)
+        snap("library-created")
+        app.buttons["全部"].tap()
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        sleep(1)
+        XCTAssertTrue(card(app, "杠铃卧推").isHittable, "只滚过去一次，之后换部位都从头看")
+    }
+
+    /// 英文、大字号：不截断、不重叠，靠看截图
+    @MainActor
+    func testLibraryLooks() {
+        for (name, args) in [("en", ["-appLanguage", "en"]), ("large", ["-appLanguage", "zh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]), ("en-large", ["-appLanguage", "en", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])] {
+            let app = XCUIApplication(), english = name.hasPrefix("en")
+            app.launchArguments = ["-demo", "YES", "-tab", "1"] + args
+            app.launch()
+            XCTAssertTrue(app.buttons["exerciseCard"].firstMatch.waitForExistence(timeout: wait))
+            sleep(2)
+            snap("library-\(name)")
+            app.buttons[english ? "Legs" : "腿"].tap()
+            XCTAssertTrue(app.buttons[english ? "Quads" : "股四头"].waitForExistence(timeout: wait))
+            sleep(2)
+            snap("library-\(name)-legs")
+            app.buttons[english ? "Frequent" : "常用"].tap()
+            sleep(2)
+            snap("library-\(name)-recent")
+        }
     }
 
     /// 内置计划 → 启用 → 替换正在进行的计划 → 进入新计划
@@ -819,9 +929,10 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", name, "-moments.tab", "plaza", "-nickname", "测试员")
         let title = app.staticTexts["setTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: wait))
-        let finish = app.buttons["finishWorkout"]
+        let finish = app.buttons["finishAndShare"]
         tap(app.buttons["完成训练"], until: finish)
-        XCTAssertEqual(finish.label, "完成，发到广场", "默认发到广场")
+        XCTAssertEqual(finish.label, "结束并分享")
+        XCTAssertTrue(app.buttons["广场"].isSelected, "默认发到广场")
         let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
         caption.tap()
         caption.typeText(words)
@@ -850,5 +961,114 @@ final class GymGangUITests: XCTestCase {
         snap("delete")
         app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.staticTexts[words].waitForNonExistence(timeout: wait))
+    }
+
+    // MARK: 练完的两个按钮和分享图标
+
+    /// 登录好、起过名字，停在总结页
+    @MainActor
+    private func summary(as login: String, _ args: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-appLanguage", "zh", "-openWorkout", "YES", "-server", Self.server, "-devLogin", login] + args
+        app.launch()
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        tap(app.buttons["完成训练"], until: app.buttons["finishAndShare"])
+        return app
+    }
+
+    /// 「结束」不发，「结束并分享」照选的范围只发一条，连点也一样
+    @MainActor
+    func testFinishButtons() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let login = "ui-\(UUID().uuidString.prefix(8))", me = try await Person(login, name: "测试员")
+        func posts() async throws -> [[String: Any]] { try await me.call("GET", "/v1/moments/people/\(me.id)/posts")["posts"] as? [[String: Any]] ?? [] }
+
+        var app = summary(as: login)
+        let save = app.buttons["finishWorkout"], share = app.buttons["finishAndShare"]
+        XCTAssertEqual([save.label, share.label], ["结束", "结束并分享"])
+        XCTAssertEqual(save.frame.size.width, share.frame.size.width, accuracy: 1, "一样大")
+        XCTAssertEqual(save.frame.size.height, share.frame.size.height, accuracy: 1)
+        XCTAssertEqual(save.frame.minY, share.frame.minY, accuracy: 1, "并排")
+        XCTAssertFalse(app.buttons["不发"].exists)
+        snap("summary-two-buttons")
+        save.doubleTap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        sleep(4)
+        var seen = try await posts()
+        XCTAssertEqual(seen.count, 0, "「结束」不发")
+
+        app = summary(as: login)
+        tap(app.buttons["朋友"].firstMatch, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '只有加了的朋友能看到'")).firstMatch)
+        snap("summary-friends")
+        app.buttons["finishAndShare"].doubleTap()
+        // 本机还没读到名字时会先问一次
+        let named = app.alerts["用什么名字发？"]
+        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        for _ in 0..<10 where seen.isEmpty { sleep(1); seen = try await posts() }
+        sleep(3)
+        seen = try await posts()
+        XCTAssertEqual(seen.map { $0["scope"] as? String }, ["friends"], "只发一条，只给朋友")
+    }
+
+    /// 没登录：「结束并分享」请人登录，不登录也能回来点「结束」
+    @MainActor
+    func testShareAsksToSignIn() {
+        let app = launch("-openWorkout", "YES")
+        let share = app.buttons["finishAndShare"]
+        tap(app.buttons["完成训练"], until: share)
+        snap("summary-signed-out")
+        let account = app.navigationBars["账号"].firstMatch
+        share.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '登录后'")).firstMatch.waitForExistence(timeout: wait) || account.exists)
+        snap("summary-sign-in")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(share.waitForExistence(timeout: wait))
+        tap(app.buttons["finishWorkout"], until: app.staticTexts["todayTitle"])
+    }
+
+    /// 一排分享图标：装了微信去系统分享面板，没装的说清楚，还能存图
+    @MainActor
+    func testShareIcons() {
+        for (hasWeChat, language, titles) in [("YES", "zh", ["微信", "微信朋友圈", "存图", "更多"]), ("NO", "en", ["WeChat", "WeChat Moments", "Save image", "More"])] {
+            let app = launch("-openWorkout", "YES", "-hasWeChat", hasWeChat, "-appLanguage", language)
+            let chinese = language == "zh"
+            tap(app.buttons[chinese ? "完成训练" : "Finish workout"].firstMatch, until: app.buttons["finishWorkout"])
+            let icons = titles.map { app.buttons[$0].firstMatch }
+            XCTAssertTrue(icons.allSatisfy(\.isHittable), "不用滚动就看得到")
+            snap("share-icons-\(language)")
+            XCTAssertEqual(Set(icons.map { Int($0.frame.minY) }).count, 1, "排成一行")
+            let poster = app.images["poster"]
+            tap(icons[1], until: poster)
+            sleep(1)
+            snap("share-moments-\(language)")
+            if chinese {
+                XCTAssertTrue(app.staticTexts["在弹出的面板里点「微信」，再选朋友圈。"].exists)
+                app.buttons["去微信发送"].tap()
+                sleep(3)
+                snap("share-sheet")
+                app.terminate()
+            } else {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'isn’t installed'")).firstMatch.exists)
+                XCTAssertTrue(app.buttons["Save to Photos"].isEnabled)
+                XCTAssertFalse(app.buttons["Send in WeChat"].exists)
+            }
+        }
+    }
+
+    /// 小屏、大字、浅色时不截断、不重叠
+    @MainActor
+    func testSummaryLayouts() {
+        for (name, args) in [("zh-light", ["-appLanguage", "zh", "-appearance", "light"]), ("zh-large", ["-appLanguage", "zh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]), ("en-large", ["-appLanguage", "en", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]), ("en-signed-in", ["-appLanguage", "en", "-server", Self.server, "-devLogin", "ui-layout"]), ("zh-large-signed-in", ["-appLanguage", "zh", "-server", Self.server, "-devLogin", "ui-layout", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "YES", "-openWorkout", "YES"] + args
+            app.launch()
+            let save = app.buttons["finishWorkout"], share = app.buttons["finishAndShare"]
+            tap(app.buttons[name.hasPrefix("zh") ? "完成训练" : "Finish workout"].firstMatch, until: save)
+            snap("layout-\(name)-top")
+            XCTAssertFalse(save.frame.intersects(share.frame))
+            for _ in 0..<3 { app.swipeUp() }
+            snap("layout-\(name)-bottom")
+        }
     }
 }

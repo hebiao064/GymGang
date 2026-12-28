@@ -6,9 +6,19 @@ enum ExerciseSearch {
     static func matches(_ exercise: Exercise, _ query: String) -> Bool {
         let words = words(query)
         guard !words.isEmpty else { return true }
-        // 中英文名称都能搜，和界面语言无关
-        let fields = [exercise.name, exercise.displayName, exercise.muscle.title, exercise.subMuscle?.title ?? "", exercise.equipment.title] + (exercise.isCustom ? [] : [AppLanguage.english[exercise.name] ?? ""])
+        let fields = fields(exercise)
         return words.allSatisfy { word in fields.contains { matches($0, word: word) } }
+    }
+
+    /// 中英文名称都能搜，和界面语言无关
+    private static func fields(_ exercise: Exercise) -> [String] {
+        [exercise.name, exercise.displayName, exercise.muscle.title, exercise.subMuscle?.title ?? "", exercise.equipment.title] + (exercise.isCustom ? [] : [AppLanguage.english[exercise.name] ?? ""])
+    }
+
+    /// 先在后台把拼音算好，搜第一个字时不会卡
+    @MainActor static func prepare(_ exercises: [Exercise]) async {
+        let texts = Set(exercises.flatMap(fields))
+        await Task.detached(priority: .utility) { for text in texts { _ = index(text) } }.value
     }
 
     static func matches(_ text: String, word: String) -> Bool {

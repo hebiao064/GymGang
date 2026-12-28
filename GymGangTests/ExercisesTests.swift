@@ -35,6 +35,61 @@ final class ExercisesTests: XCTestCase {
         XCTAssertTrue(ExerciseSearch.matches(e, "   "))
     }
 
+    // MARK: 动作库
+
+    /// 打开就是全部动作，按器械分段，每段按清单顺序，一个不多一个不少
+    func testLibraryOpensToEveryExercise() throws {
+        try Seed.run(context)
+        let all = try context.fetch(FetchDescriptor<Exercise>()), filter = LibraryFilter(), sections = filter.browse(all, uses: [:])
+        XCTAssertEqual(filter.place, .all)
+        XCTAssertNil(filter.equipment)
+        XCTAssertEqual(all.count, ExerciseCatalog.items.count)
+        XCTAssertEqual(sections.flatMap(\.items).map(\.seedKey).sorted(), ExerciseCatalog.items.map(\.key).sorted())
+        XCTAssertEqual(sections.map(\.id), Equipment.allCases.map(\.rawValue))
+        XCTAssertEqual(sections.first?.items.first?.seedKey, "bench_press")
+    }
+
+    /// 部位、细分和器械一起选；搜索不管部位，但保留器械
+    func testLibraryFilter() throws {
+        try Seed.run(context)
+        let all = try context.fetch(FetchDescriptor<Exercise>())
+        func keys(_ sections: [LibraryFilter.Section]) -> Set<String> { Set(sections.flatMap(\.items).map(\.seedKey)) }
+        func expected(_ isIn: (ExerciseCatalog.Item) -> Bool) -> Set<String> { Set(ExerciseCatalog.items.filter(isIn).map(\.key)) }
+
+        var filter = LibraryFilter(place: .muscle(.back, nil))
+        XCTAssertEqual(keys(filter.browse(all, uses: [:])), expected { $0.muscle == .back })
+        filter.place = .muscle(.back, .lats)
+        XCTAssertEqual(keys(filter.browse(all, uses: [:])), expected { $0.sub == .lats })
+        filter.equipment = .dumbbell
+        XCTAssertEqual(keys(filter.browse(all, uses: [:])), expected { $0.sub == .lats && $0.equipment == .dumbbell })
+        filter.place = .muscle(.chest, nil)
+        XCTAssertEqual(filter.equipment, .dumbbell, "换部位时器械还在")
+        XCTAssertEqual(filter.browse(all, uses: [:]).map(\.id), ["dumbbell"])
+
+        XCTAssertFalse(filter.isSearching)
+        filter.search = "  "
+        XCTAssertFalse(filter.isSearching, "只有空格不算搜索")
+        filter.search = "划船"
+        XCTAssertTrue(filter.isSearching)
+        XCTAssertEqual(keys(filter.found(all)), expected { $0.name.contains("划船") && $0.equipment == .dumbbell })
+        filter.equipment = nil
+        XCTAssertEqual(keys(filter.found(all)), expected { $0.name.contains("划船") })
+    }
+
+    /// 收藏只有收藏的；常用按最近 90 天练的次数排，没练的不出现
+    func testLibraryFavoritesAndRecent() throws {
+        try Seed.run(context)
+        let all = try context.fetch(FetchDescriptor<Exercise>())
+        try XCTUnwrap(all.first { $0.seedKey == "squat" }).isFavorite = true
+        XCTAssertEqual(LibraryFilter(place: .favorites).browse(all, uses: [:]).flatMap(\.items).map(\.seedKey), ["squat"])
+
+        func use(_ count: Int) -> ExerciseUse { var use = ExerciseUse(); use.count = count; return use }
+        let uses = ["squat": use(3), "bench_press": use(3), "deadlift": use(9), "plank": use(0)]
+        let recent = LibraryFilter(place: .recent)
+        XCTAssertEqual(recent.browse(all, uses: uses).flatMap(\.items).map(\.seedKey), ["deadlift", "bench_press", "squat"], "次数一样的按清单顺序")
+        XCTAssertTrue(recent.browse(all, uses: [:]).isEmpty)
+    }
+
     // MARK: 讲解
 
     func testEveryBuiltInExerciseHasGuide() {
