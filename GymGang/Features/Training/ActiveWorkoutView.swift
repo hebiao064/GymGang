@@ -231,7 +231,7 @@ private struct TrainingView: View {
 
     private func bottomBar(_ page: Page) -> some View {
         VStack(spacing: 10) {
-            if typesWeight || picksStep, case .set(_, let entry) = page, let exercise = entry.exercise {
+            if let exercise = stepExercise(page) {
                 StepPanel(exercise: exercise, unit: unit, isTyping: editing, isCustom: Binding { typesStep } set: {
                     typesStep = $0
                     if $0 { picksStep = true }
@@ -275,6 +275,7 @@ private struct TrainingView: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
+        .background { if stepExercise(page) != nil { StepPanel.Backdrop() } }
         .background(isSetPage(page) ? Color.tray : .page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(.snappy, value: logged)
@@ -288,6 +289,12 @@ private struct TrainingView: View {
         case .set(_, let entry), .allDone(let entry): logged.set.entry !== entry
         default: true
         }
+    }
+
+    /// 正在给哪个动作选刻度
+    private func stepExercise(_ page: Page) -> Exercise? {
+        guard typesWeight || picksStep, case .set(_, let entry) = page else { return nil }
+        return entry.exercise
     }
 
     private func isSetPage(_ page: Page) -> Bool { if case .set = page { true } else { false } }

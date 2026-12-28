@@ -41,6 +41,17 @@ struct StepPanel: View {
         .onDisappear { if isCustom { finish() } }
     }
 
+    /// 浮在训练页上面的一层，后面的内容看着是被它盖住的
+    struct Backdrop: View {
+        var body: some View {
+            let shape = UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
+            shape.fill(Color.fill2)
+                .overlay { shape.strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))) }
+                .shadow(color: .black.opacity(0.45), radius: 14, y: -6)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
     private func key(_ value: Double, _ step: Double, _ preset: Double) -> some View {
         Button { choose(value) } label: { cap(PlateRack.text(value), value == preset ? tr("默认") : "", isOn: value == step) }
             .buttonStyle(.plain)
