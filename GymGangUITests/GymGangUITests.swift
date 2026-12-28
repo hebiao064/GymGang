@@ -306,6 +306,75 @@ final class GymGangUITests: XCTestCase {
         snap("alternated")
     }
 
+    /// 点完成以后不弹提示、不问要不要改。要改就点打了勾的那一组：休息时、接着做时、换了动作以后都点得到
+    @MainActor
+    func testFixSetWithoutPrompt() {
+        let app = launch("-openWorkout", "YES")
+        let done = app.buttons["完成这一组"], skip = app.buttons["跳过休息"], save = app.buttons["改好了"], less = app.buttons["减一组"], last = app.buttons["lastDone"]
+        let chips = app.buttons.matching(identifier: "entryChip"), first = chips.element(boundBy: 0), second = chips.element(boundBy: 1)
+        func title(_ prefix: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "identifier == 'setTitle' AND label BEGINSWITH %@", prefix)).firstMatch }
+        /// 上面那排打了勾的第几组
+        func cell(_ n: Int) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH '第 \(n) 组' AND label ENDSWITH '已完成'")).firstMatch }
+        XCTAssertTrue(title("第 3 组").waitForExistence(timeout: wait))
+
+        // 休息页
+        tap(done, until: skip)
+        expectNoPrompt(app)
+        snap("rest")
+        tap(last, until: title("第 3 组"))
+        app.buttons["增加 5 kg"].tap()
+        snap("fix-from-rest")
+        tap(save, until: skip)
+        XCTAssertTrue(last.label.contains("80"), last.label)
+
+        // 接着做同一个动作
+        tap(skip, until: title("第 4 组"))
+        expectNoPrompt(app)
+        tap(cell(3), until: title("第 3 组"))
+        app.buttons["减少 5 kg"].tap()
+        tap(save, until: title("第 4 组"))
+        XCTAssertTrue(cell(3).label.contains("75"), cell(3).label)
+
+        // 做完这个动作，休息完换下一个。休息时点回来就是刚做完的那组
+        for _ in 0..<8 where less.value as? String != "4 组" { less.tap() }
+        XCTAssertTrue(title("第 4 组，共 4 组").exists || title("第 4 组 共 4 组").exists)
+        tap(done, until: skip)
+        expectNoPrompt(app)
+        snap("rest-next-exercise")
+        tap(first, until: title("第 4 组"))
+        tap(save, until: skip)
+        XCTAssertTrue(second.isSelected, "接下来做什么没有变")
+        tap(skip, until: title("第 1 组"))
+        expectNoPrompt(app)
+        snap("next-exercise")
+        // 已经在做下一个了，点回上一个动作也能改
+        tap(first, until: cell(4))
+        snap("back-to-done")
+        tap(cell(4), until: title("第 4 组"))
+        tap(save, until: cell(4))
+        tap(second, until: title("第 1 组"))
+    }
+
+    /// 整场最后一组做完，也不弹提示，点打了勾的那一组就能改
+    @MainActor
+    func testFixLastSetWithoutPrompt() {
+        let app = launch("-openWorkout", "YES", "-left", "1")
+        let end = app.buttons["结束训练"], title = app.staticTexts["setTitle"], save = app.buttons["改好了"]
+        tap(app.buttons["完成这一组"], until: end)
+        expectNoPrompt(app)
+        snap("all-done")
+        tap(app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'")).firstMatch, until: title)
+        XCTAssertTrue(save.exists)
+        tap(save, until: end)
+    }
+
+    /// 提示条以前是马上弹出来、停 4 秒
+    @MainActor
+    private func expectNoPrompt(_ app: XCUIApplication, line: UInt = #line) {
+        let prompt = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '记上了'")).firstMatch
+        XCTAssertFalse(prompt.waitForExistence(timeout: 1.5), "不该再弹提示", line: line)
+    }
+
     /// 没在训练时按话筒问一句、再说开始
     @MainActor
     func testVoiceOnToday() {

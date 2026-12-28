@@ -1899,7 +1899,7 @@
 "都做完了" = "All done";
 "点开加动作或结束" = "Open to add or end";
 "%@ 个动作，%@ 组" = "%@ {1|exercise|exercises}, %@ {2|set|sets}";
-"改" = "Edit";
+"改这一组" = "Edit this set";
 "全部动作" = "All exercises";
 "改好了" = "Save changes";
 "停" = "Stop";

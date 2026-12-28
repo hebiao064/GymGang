@@ -27,8 +27,6 @@ private struct TrainingView: View {
     @State private var previous = PreviousSets()
     /// 正在改的、已经做完的一组
     @State private var fixing: SetEntry?
-    /// 刚记上的一组，提示几秒
-    @State private var logged: Logged?
     @State private var sheet: Sheet?
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
@@ -40,12 +38,6 @@ private struct TrainingView: View {
     @State private var nothingDone = false
     @State private var asksEnd = false
 
-    private struct Logged: Equatable {
-        let id = UUID()
-        let set: SetEntry
-        let text: String
-        static func == (a: Logged, b: Logged) -> Bool { a.id == b.id }
-    }
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
         var id: String {
@@ -106,11 +98,6 @@ private struct TrainingView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in editing = false }
         .sensoryFeedback(.success, trigger: workout.completedSets.count) { $0 < $1 }
-        .task(id: logged) {
-            guard logged != nil else { return }
-            try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled { withAnimation { logged = nil } }
-        }
         .alert(tr("还没有完成的组"), isPresented: $nothingDone) {
             Button(tr("继续训练"), role: .cancel) {}
             Button(tr("放弃训练"), role: .destructive, action: discard)
@@ -202,7 +189,9 @@ private struct TrainingView: View {
                 WorkoutService.setCompleted(set, false, timer: timer)
             } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) }
         case .rest(let step):
-            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title) { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
+            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title) { set in
+                if let entry = set.entry { select(set, in: entry) }
+            } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
         case .entryDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry.title).font(.body).foregroundStyle(Color.ink2).padding(.top, 10)
@@ -247,18 +236,6 @@ private struct TrainingView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)
             } else {
-                if let logged, showsLogged(logged, page) {
-                    Button { withAnimation { (fixing, self.logged) = (logged.set, nil) } } label: {
-                        Text("\(logged.text)   \(Text(tr("改")).fontWeight(.semibold))")
-                            .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(Color.doneInk)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 44)
-                            .background(Color.donePale, in: .rect(cornerRadius: 14))
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity)
-                }
                 if !(workout.entries ?? []).isEmpty {
                     ExerciseStrip(workout: workout, current: fixing?.entry ?? VoiceLogger.shared.current(in: workout)) { go(to: $0) } onPair: { entry in
                         if let now = VoiceLogger.shared.current(in: workout) { pair(now, entry, next: now) }
@@ -278,17 +255,7 @@ private struct TrainingView: View {
         .background { if stepExercise(page) != nil { StepPanel.Backdrop() } }
         .background(isSetPage(page) ? Color.tray : .page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .animation(.snappy, value: logged)
         .animation(.snappy(duration: 0.2), value: picksStep)
-    }
-
-    /// 接着做同一个动作、或者都做完了，就不提示：上面那排已经打了勾，点它就能改。多出这一条会把加减组的按钮顶走，容易点错
-    private func showsLogged(_ logged: Logged, _ page: Page) -> Bool {
-        if fixing != nil { return false }
-        return switch page {
-        case .set(_, let entry), .allDone(let entry): logged.set.entry !== entry
-        default: true
-        }
     }
 
     /// 正在给哪个动作选刻度
@@ -301,10 +268,13 @@ private struct TrainingView: View {
 
     // MARK: - 换动作
 
-    /// 直接做这个动作，不管排在第几。在休息的话继续休息，只换接下来做什么
+    /// 直接做这个动作，不管排在第几。在休息的话继续休息，只换接下来做什么；
+    /// 接下来做什么换不了（它已经做完，或者本来就排在下面），就打开它刚做完的那组，看一眼或者改
     private func go(to entry: WorkoutEntry) {
         TrainingKeyboard.hide()
-        (fixing, logged) = (nil, nil)
+        let isSame = TrainingFlow.pending(entry) == nil || VoiceLogger.shared.current(in: workout) === entry
+        fixing = timer.endDate != nil && isSame ? TrainingFlow.lastDone(entry.sets ?? []) : nil
+        if fixing != nil { return }
         withAnimation(.snappy) { VoiceLogger.shared.choose(entry) }
         retitleRest()
     }
@@ -350,10 +320,7 @@ private struct TrainingView: View {
     @ViewBuilder private func mainButton(_ page: Page) -> some View {
         switch page {
         case .empty: Button(tr("添加动作")) { sheet = .pick }.buttonStyle(.main)
-        case .rest: Button(tr("跳过休息")) {
-            logged = nil
-            timer.stop()
-        }.buttonStyle(.quiet)
+        case .rest: Button(tr("跳过休息")) { timer.stop() }.buttonStyle(.quiet)
         case .entryDone(let entry): Button(tr("再加一组")) { WorkoutService.addSet(to: entry, in: context) }.buttonStyle(.main)
         case .allDone: Button { unlessJustDone { sheet = .pick } } label: { Label(tr("加动作"), systemImage: "plus") }.buttonStyle(MainButtonStyle(workout.isFree ? .main : .quiet))
         case .set(let set, _) where set === fixing:
@@ -366,7 +333,7 @@ private struct TrainingView: View {
             let running = SetStopwatch.shared.set === set
             Button(running ? tr("停") : tr("开始计时")) { toggleStopwatch(set) }.buttonStyle(.main)
         case .set(let set, let entry):
-            Button { complete(set, entry) } label: { Label(tr("完成"), systemImage: "checkmark") }
+            Button { complete(set) } label: { Label(tr("完成"), systemImage: "checkmark") }
                 .buttonStyle(.go)
                 .disabled(!set.values.isFilled(entry.mode))
                 .accessibilityLabel(tr("完成这一组"))
@@ -375,28 +342,27 @@ private struct TrainingView: View {
 
     // MARK: - 做完一组
 
-    private var lastDone: SetEntry? { workout.completedSets.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) } }
+    private var lastDone: SetEntry? { TrainingFlow.lastDone(workout.completedSets) }
 
-    private func complete(_ set: SetEntry, _ entry: WorkoutEntry) {
-        let text = tr("\(TrainingFlow.title(set, in: entry))记上了，\(SpokenSetWriter.summary([set.values], mode: entry.mode, unit: unit))")
-        withAnimation(.snappy) {
-            WorkoutService.setCompleted(set, true, timer: timer)
-            logged = Logged(set: set, text: text)
-        }
+    /// 不弹提示也不问：手机震一下，那一组打上勾。要改就点打了勾的那一组
+    private func complete(_ set: SetEntry) {
+        withAnimation(.snappy) { WorkoutService.setCompleted(set, true, timer: timer) }
+        TrainingFlow.announce(set, unit: unit)
     }
 
     private func toggleStopwatch(_ set: SetEntry) {
         if SetStopwatch.shared.set === set { return SetStopwatch.shared.stop() }
-        let timer = timer
+        let timer = timer, unit = unit
         timer.stop()
         SetStopwatch.shared.start(set, target: countdown ? set.durationSeconds : 0) { set, end in
             WorkoutService.setCompleted(set, true, at: end, timer: timer)
+            TrainingFlow.announce(set, unit: unit)
         }
     }
 
     private func select(_ set: SetEntry, in entry: WorkoutEntry) {
         TrainingKeyboard.hide()
-        (logged, picksStep) = (nil, false)
+        picksStep = false
         // 没做的组按顺序来，点了也只是回到该做的那组
         fixing = set.isCompleted ? set : nil
         if !set.isCompleted, VoiceLogger.shared.current(in: workout) !== entry { VoiceLogger.shared.choose(entry) }
@@ -405,7 +371,7 @@ private struct TrainingView: View {
     private func delete(_ set: SetEntry, from entry: WorkoutEntry) {
         TrainingKeyboard.hide()
         if set === fixing { fixing = nil }
-        (logged, picksStep) = (nil, false)
+        picksStep = false
         if SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
         WorkoutService.remove(set, from: entry, in: context)
         try? context.save()
@@ -450,7 +416,7 @@ private struct TrainingView: View {
 
     private func perform(_ action: EntrySettingsView.Action, on entry: WorkoutEntry) {
         if SetStopwatch.shared.set?.entry === entry { SetStopwatch.shared.cancel() }
-        (fixing, logged) = (nil, nil)
+        fixing = nil
         let isCurrent = VoiceLogger.shared.current(in: workout) === entry
         switch action {
         case .replace(let exercise):

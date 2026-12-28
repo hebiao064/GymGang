@@ -204,7 +204,10 @@ struct SetPage: View {
                     Text(unit.label).foregroundStyle(Color.ink2)
                     Spacer(minLength: 0)
                     if !set.isCompleted, set.durationSeconds > 0 {
-                        Button(tr("直接记上")) { WorkoutService.setCompleted(set, true, timer: timer) }.buttonStyle(.pill)
+                        Button(tr("直接记上")) {
+                            WorkoutService.setCompleted(set, true, timer: timer)
+                            TrainingFlow.announce(set, unit: unit)
+                        }.buttonStyle(.pill)
                     }
                 }
             }
@@ -331,9 +334,9 @@ struct RestPage: View {
     let isNewEntry: Bool
     /// 刚才换过来之前做的动作；有的话问要不要两个轮着做
     let partner: String?
+    let onFix: (SetEntry) -> Void
     let onPair: () -> Void
-    /// 多出「轮着做」一行时让出地方，记上了的提示条才不会挡住它
-    private var dial: CGFloat { partner == nil ? (isShort ? 200 : 284) : (isShort ? 138 : 236) }
+    private var dial: CGFloat { isShort ? 200 : 284 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -342,16 +345,16 @@ struct RestPage: View {
                 let shown = timer.displaySeconds(at: context.date), part = min(1, max(0, shown / max(timer.total, 1)))
                 RestDial(part: part).frame(width: dial, height: dial)
                     .overlay {
-                        VStack(spacing: 2) {
-                            Text(timer.isCountUp ? tr("已休息") : tr("休息")).font(.subheadline).foregroundStyle(Color.ink2)
-                            Text(durationText(shown)).font(.din(fixed: dial * 0.295)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
-                            if let last, let entry = last.entry {
-                                Label("\(TrainingFlow.title(last, in: entry)) \(last.values.text(entry.mode, unit: unit))", systemImage: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Color.doneInk).lineLimit(1).minimumScaleFactor(0.7)
+                        VStack(spacing: 0) {
+                            VStack(spacing: 2) {
+                                Text(timer.isCountUp ? tr("已休息") : tr("休息")).font(.subheadline).foregroundStyle(Color.ink2)
+                                Text(durationText(shown)).font(.din(fixed: dial * 0.295)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
                             }
+                            .accessibilityElement(children: .combine)
+                            if let last, let entry = last.entry { done(last, entry) }
                         }
                         .padding(.horizontal, dial * 0.15)
                     }
-                    .accessibilityElement(children: .combine)
             }
             HStack(spacing: 10) {
                 Button("−15") { timer.adjust(-15) }.accessibilityLabel(tr("减少 15 秒"))
@@ -366,6 +369,27 @@ struct RestPage: View {
         }
         .padding(.bottom, 8)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// 刚做完的那一组，和训练页上面打了勾的格子一个样子，点它就能改
+    private func done(_ set: SetEntry, _ entry: WorkoutEntry) -> some View {
+        let title = TrainingFlow.title(set, in: entry), value = set.values.text(entry.mode, unit: unit)
+        return Button { onFix(set) } label: {
+            Label("\(title) \(value)", systemImage: "checkmark")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(Color.doneInk)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(Color.donePale, in: .rect(cornerRadius: 11))
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(entry.title)\(tr("，"))\(title)\(tr("，"))\(value)\(tr("，已完成"))")
+        .accessibilityHint(tr("改这一组"))
+        .accessibilityIdentifier("lastDone")
     }
 
     private func next(_ step: TrainingFlow.Step) -> some View {

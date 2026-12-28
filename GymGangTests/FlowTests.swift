@@ -115,6 +115,18 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(sets.map(\.weightKg), [55, 62.5, 62.5, 70], "改做完的组不影响别的")
     }
 
+    /// 休息页和点回做完的动作，打开的是最后做完的那一组，不是排在最后的；读屏念的也是它
+    func testLastDoneSetAndWhatIsReadAloud() throws {
+        let sets = try workout("bench_press", sets: 3).sortedEntries[0].sortedSets, now = Date()
+        XCTAssertNil(TrainingFlow.lastDone(sets))
+        (sets[0].isCompleted, sets[0].completedAt) = (true, now)
+        (sets[1].isCompleted, sets[1].completedAt) = (true, now.addingTimeInterval(-60))
+        XCTAssertTrue(TrainingFlow.lastDone(sets) === sets[0])
+        let text = TrainingFlow.logged(sets[0], unit: .kg)
+        XCTAssertTrue(text.hasPrefix("第 1 组记上了，60"), text)
+        XCTAssertTrue(TrainingFlow.logged(sets[1], unit: .lb).contains("132"), "按正在用的单位念")
+    }
+
     func testPendingSetsFollowTheUnit() throws {
         let workout = try workout("bench_press"), sets = workout.sortedEntries[0].sortedSets
         sets[0].isCompleted = true

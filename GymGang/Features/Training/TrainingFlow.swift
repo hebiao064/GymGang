@@ -1,3 +1,4 @@
+import Accessibility
 import Foundation
 import SwiftData
 
@@ -15,6 +16,8 @@ enum TrainingFlow {
         return Step(entry: entry, set: set)
     }
     static func pending(_ entry: WorkoutEntry) -> SetEntry? { entry.sortedSets.first { !$0.isCompleted } }
+    /// 刚做完的那一组
+    static func lastDone(_ sets: [SetEntry]) -> SetEntry? { sets.filter(\.isCompleted).max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) } }
 
     /// 每个动作都做完了。不会自动结束，由用户决定加动作还是结束
     static func isAllDone(_ workout: Workout) -> Bool {
@@ -62,6 +65,19 @@ enum TrainingFlow {
         let entries = workout.sortedEntries
         guard let i = entries.firstIndex(where: { $0 === entry }) else { return nil }
         return (entries[(i + 1)...] + entries[..<i]).first { ($0.supersetID.isEmpty || $0.supersetID != entry.supersetID) && pending($0) != nil }
+    }
+
+    /// 「第 3 组记上了，60 kg × 8」。画面上不弹这句，只念给开着读屏的人听
+    static func logged(_ set: SetEntry, unit: WeightUnit) -> String {
+        guard let entry = set.entry else { return "" }
+        return tr("\(title(set, in: entry))记上了，\(SpokenSetWriter.summary([set.values], mode: entry.mode, unit: unit))")
+    }
+    static func announce(_ set: SetEntry, unit: WeightUnit) {
+        guard set.isCompleted else { return }
+        var text = AttributedString(logged(set, unit: unit))
+        // 换到下一页时读屏会念新页面，这句要先念完
+        text.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(text).post()
     }
 
     /// 改这一组的重量，后面计划同样重量的组跟着改。改已经做完的组时不影响别的
