@@ -170,9 +170,9 @@ struct MomentMovesCard: View {
 
     // MARK: 字很大时
 
-    /// 格子里写不下，一行一个，最多 4 行
+    /// 格子里写不下，一行一个，最多 3 行，免得一条就占满一屏
     private var list: some View {
-        let grid = MomentGrid(moves, count: count, limit: 4) { [$0] }
+        let grid = MomentGrid(moves, count: count, limit: 3) { [$0] }
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(grid.rows.joined().enumerated()), id: \.offset) { _, move in
                 HStack(spacing: 12) {

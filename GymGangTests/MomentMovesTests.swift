@@ -53,8 +53,8 @@ final class MomentMovesTests: XCTestCase {
             XCTAssertEqual(shown, moves(shown.count), "按训练顺序")
             XCTAssertEqual(shown.count + grid.more, count)
         }
-        let large = MomentGrid(moves(6), count: 6, limit: 4) { [$0] }
-        XCTAssertEqual([large.rows.flatMap { $0 }.count, large.more], [3, 3])
+        let large = MomentGrid(moves(6), count: 6, limit: 3) { [$0] }
+        XCTAssertEqual([large.rows.flatMap { $0 }.count, large.more], [2, 4])
     }
 
     func testNamesBreakInTheMiddle() {
