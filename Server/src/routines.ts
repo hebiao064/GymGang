@@ -1,7 +1,7 @@
 import { type DB, transaction } from "./db.ts";
 import type { WordFilter } from "./filter.ts";
 import { HttpError } from "./http.ts";
-import { blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, parseLine, parseNumber, type Person, person, toPerson } from "./moments.ts";
+import { blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, parseLine, parseNumber, type Person, person, toPerson, word } from "./moments.ts";
 
 // 给朋友看的训练模板。默认都给看，App 登录后自己传上来；本人可以关掉一个或全部，关掉的在服务器上删掉并记住，
 // 别的设备晚到的内容不会又打开。收藏的跟着对方变；对方存成自己的那一份和这里无关。
@@ -125,12 +125,6 @@ export class Routines {
 // MARK: 校验请求
 
 const bad = (why: string) => new HttpError(400, "bad_request", why);
-
-/** 肌群、器材这些由 App 定义，以后会增加，这里只管格式 */
-function word(value: unknown, pattern = /^[A-Za-z]{1,30}$/): string {
-  if (typeof value !== "string" || !pattern.test(value)) throw bad("格式不对");
-  return value;
-}
 
 function parseEach(value: unknown): Each {
   if (typeof value !== "object" || value === null) throw bad("each 不对");

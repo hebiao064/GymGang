@@ -6,6 +6,8 @@ import { HttpError, optionalString } from "./http.ts";
 
 const DAY = 86_400_000;
 const MAX_FRIENDS = 2000, MAX_PHOTOS = 9, SHOWN_LIKES = 20, SHOWN_COMMENTS = 50;
+/** 一条动态的训练明细最多多少个动作、一个动作多少组、一共多少组、存下来多大 */
+const MAX_EXERCISES = 50, MAX_SETS = 100, MAX_ALL_SETS = 500, MAX_DETAIL_BYTES = 64 * 1024;
 /** 这么多个不同的人举报后，公开动态先隐藏，等人处理 */
 const HIDE_AFTER = 3;
 export const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -14,7 +16,11 @@ const CODE_LETTERS = "23456789abcdefghjkmnpqrstuvwxyz";
 
 type Scope = "public" | "friends" | "only" | "except" | "self";
 type Relation = "self" | "friend" | "sent" | "received" | "none";
-export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean };
+/** 做完的一组。动作用不到的数是 0；自重动作的重量只是另外加的，辅助动作的是辅助重量 */
+type CardSet = { weightKg: number; reps: number; durationSeconds: number; distanceMeters: number; isWarmup: boolean };
+type CardExercise = { key: string; name: string; equipment: string; mode: string; sets: CardSet[] };
+/** exercises 是明细，按训练顺序，旧版 App 发的没有。列表里不带它，只用 hasExercises 说有 */
+export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean; exercises?: CardExercise[]; hasExercises?: true };
 export type Photo = { sha: string; thumb: string; w: number; h: number };
 type Name = { id: string; name: string };
 export type Person = Name & { avatar: string | null; relation: Relation };
@@ -54,6 +60,15 @@ const NOTICES = `notices n JOIN profiles w ON w.user_id = n.actor_id LEFT JOIN p
 
 export const toPerson = ({ id, name, avatar, relation }: Person): Person => ({ id, name, avatar, relation });
 export const notFound = () => new HttpError(404, "not_found");
+
+const toCard = (json: string | null): Card | null => json === null ? null : JSON.parse(json) as Card;
+/** 明细只在打开那一条时给，列表和网页用这个 */
+function toSummary(json: string | null): Card | null {
+  const card = toCard(json);
+  if (!card?.exercises) return card;
+  const { exercises: _, ...summary } = card;
+  return { ...summary, hasExercises: true };
+}
 
 export class Moments {
   private db: DB;
@@ -128,7 +143,7 @@ export class Moments {
   }
 
   post(me: string, id: string): Post {
-    const post = this.posts(me, "p.id = :id", { id })[0];
+    const post = this.posts(me, "p.id = :id", { id }, toCard)[0];
     if (!post) throw notFound();
     return post;
   }
@@ -141,7 +156,7 @@ export class Moments {
   }
 
   /** 照片、赞、评论各查一次，不按动态一条条查 */
-  private posts(me: string, where: string, params: Params): Post[] {
+  private posts(me: string, where: string, params: Params, card = toSummary): Post[] {
     const now = Date.now();
     const rows = this.all<PostRow>(`SELECT p.id AS post_id, p.at, p.visible_at, p.text, p.card, p.scope, p.people, p.mentions, ${person("a")} FROM ${POSTS}
       WHERE ${VISIBLE} AND ${where} ORDER BY p.at DESC LIMIT :limit`, me, { limit: 1, ...params, now });
@@ -156,7 +171,7 @@ export class Moments {
       const mine = r.relation === "self", said = comments.get(r.post_id) ?? [];
       const mentions = (JSON.parse(r.mentions) as string[]).filter((id) => mine || id === me).flatMap((id) => names.get(id) ?? []).map(({ id, name }) => ({ id, name }));
       return {
-        id: r.post_id, author: toPerson(r), at: r.at, text: r.text, card: r.card === null ? null : JSON.parse(r.card) as Card,
+        id: r.post_id, author: toPerson(r), at: r.at, text: r.text, card: card(r.card),
         photos: (photos.get(r.post_id) ?? []).map(({ sha, thumb, w, h }) => ({ sha, thumb, w, h })),
         // 别人只需要知道是不是公开的，不能知道自己被怎么分的组
         scope: mine || r.scope === "public" ? r.scope : "friends", people: mine ? JSON.parse(r.people) as string[] : [], mentions,
@@ -190,10 +205,10 @@ export class Moments {
   // MARK: 发动态
 
   save(me: string, id: string, draft: Draft): Post {
-    const { text, card, scope, photos } = draft, now = Date.now(), shas = photos.flatMap((p) => [p.sha, p.thumb]);
+    const { text, scope, photos } = draft, card = this.withExercises(me, id, draft.card), now = Date.now(), shas = photos.flatMap((p) => [p.sha, p.thumb]);
     if (!text && !card && !photos.length) throw new HttpError(400, "bad_request", "没有内容");
     if (this.one("SELECT 1 FROM profiles WHERE user_id = :me AND banned = 1", me)) throw new HttpError(403, "banned");
-    if (scope === "public" && this.filter.blocks(text, card?.name ?? "", card?.lift ?? "")) throw new HttpError(422, "blocked_words");
+    if (scope === "public" && this.filter.blocks(text, card?.name ?? "", card?.lift ?? "", ...(card?.exercises ?? []).map((e) => e.name))) throw new HttpError(422, "blocked_words");
     transaction(this.db, () => {
       const old = this.one<{ user_id: string; visible_at: number; scope: Scope }>("SELECT user_id, visible_at, scope FROM posts WHERE id = :id", me, { id });
       if (old && old.user_id !== me) throw new HttpError(409, "conflict");
@@ -219,6 +234,13 @@ export class Moments {
       for (const to of mentions) if (!this.one("SELECT 1 FROM notices WHERE post_id = :id AND kind = 'mention' AND user_id = :to", me, { id, to })) this.notify(to, "mention", me, Math.max(visibleAt, now), id);
     });
     return this.post(me, id);
+  }
+
+  /** 列表里的卡片和旧版 App 都不带明细，用它们改动态时，原来有的留着。原来没有的不补 */
+  private withExercises(me: string, id: string, card: Card | null): Card | null {
+    if (!card || card.exercises) return card;
+    const exercises = toCard(this.one<{ card: string | null }>("SELECT card FROM posts WHERE id = :id AND user_id = :me", me, { id })?.card ?? null)?.exercises;
+    return exercises ? { ...card, exercises } : card;
   }
 
   /** 有别人的赞、评论，或自己的回复里带着别人的名字 */
@@ -300,7 +322,7 @@ export class Moments {
     if (more) rows.pop();
     const notices = rows.map((r) => ({
       id: String(r.notice_id), kind: r.kind, person: toPerson(r), text: r.said ?? "", at: r.at, isRead: Boolean(r.read),
-      post: r.post_id && { id: r.post_id, text: r.text, thumb: r.thumb, card: r.card === null ? null : JSON.parse(r.card) as Card },
+      post: r.post_id && { id: r.post_id, text: r.text, thumb: r.thumb, card: toSummary(r.card) },
     }));
     return { notices, next: more ? notices.at(-1)!.at : null };
   }
@@ -410,7 +432,7 @@ export class Moments {
 
   publicPost(id: string): { author: string; text: string; card: Card | null } | undefined {
     const row = this.one<{ name: string; text: string; card: string | null }>(`SELECT a.name, p.text, p.card FROM ${POSTS} WHERE p.id = :id AND p.scope = 'public' AND p.state = 'ok' AND p.visible_at <= :now`, "", { id });
-    return row && { author: row.name, text: row.text, card: row.card === null ? null : JSON.parse(row.card) as Card };
+    return row && { author: row.name, text: row.text, card: toSummary(row.card) };
   }
   inviter(code: string): string | undefined { return this.one<{ name: string }>("SELECT name FROM profiles WHERE code = :code", "", { code })?.name; }
 }
@@ -466,16 +488,49 @@ export function parseNumber(value: unknown, min: number, max: number, isWhole = 
   return value;
 }
 
-/** 只留这些，别的都不收，体重、心率、位置不可能混进来 */
+/** 肌群、器材这些由 App 定义，以后会增加，这里只管格式 */
+export function word(value: unknown, pattern = /^[A-Za-z]{1,30}$/): string {
+  if (typeof value !== "string" || !pattern.test(value)) throw bad("格式不对");
+  return value;
+}
+
+/** 没有的数算 0 */
+const numbers = (from: Record<string, unknown>) => (key: string, max: number, isWhole = true) => from[key] === undefined ? 0 : parseNumber(from[key], 0, max, isWhole);
+
+function parseExercise(value: unknown): CardExercise {
+  const { key, name, equipment, mode, sets } = record(value);
+  if (!Array.isArray(sets) || !sets.length || sets.length > MAX_SETS) throw bad("sets 不对");
+  return {
+    key: word(key, /^[a-z0-9_]{0,40}$/), name: parseLine(name, 80), equipment: word(equipment), mode: word(mode),
+    sets: sets.map((value) => {
+      const set = record(value), number = numbers(set);
+      return { weightKg: number("weightKg", 5000, false), reps: number("reps", 100_000), durationSeconds: number("durationSeconds", 86_400), distanceMeters: number("distanceMeters", 1_000_000, false), isWarmup: set.isWarmup === true };
+    }),
+  };
+}
+
+function parseExercises(value: unknown): CardExercise[] {
+  if (!Array.isArray(value) || value.length > MAX_EXERCISES) throw bad("exercises 不对");
+  const exercises = value.map(parseExercise);
+  if (exercises.reduce((n, e) => n + e.sets.length, 0) > MAX_ALL_SETS || Buffer.byteLength(JSON.stringify(exercises)) > MAX_DETAIL_BYTES) throw bad("exercises 太大");
+  return exercises;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null) throw bad("格式不对");
+  return value as Record<string, unknown>;
+}
+
+/** 只留这些，别的都不收，体重、心率、位置、备注不可能混进来 */
 function parseCard(value: unknown): Card | null {
   if (value === undefined || value === null) return null;
-  if (typeof value !== "object") throw bad("card 不对");
-  const c = value as Record<string, unknown>;
+  const c = record(value), exercises = c.exercises === undefined || c.exercises === null ? [] : parseExercises(c.exercises);
   const text = (key: string) => [...clean(typeof c[key] === "string" ? c[key] : "").replace(/\n/g, " ")].slice(0, 80).join("");
-  const number = (key: string, max: number, isWhole = true) => c[key] === undefined ? 0 : parseNumber(c[key], 0, max, isWhole);
+  const number = numbers(c);
   return {
     name: text("name"), sets: number("sets", 1000), seconds: number("seconds", 7 * 86_400), volumeKg: number("volumeKg", 10_000_000, false), lift: text("lift"), liftKey: text("liftKey"),
     equipment: text("equipment"), mode: text("mode"), weightKg: number("weightKg", 5000, false), reps: number("reps", 100_000), isPounds: c.isPounds === true,
+    ...(exercises.length ? { exercises } : {}),
   };
 }
 

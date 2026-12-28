@@ -107,6 +107,84 @@ test("发动态：公开内容过滤屏蔽词，照片要先传", async () => {
   assert.equal((await put({ card: { name: "推".repeat(100) }, scope: "public" })).body.card.name.length, 80);
 });
 
+const set = (weightKg: number, reps: number, more: object = {}) => ({ weightKg, reps, durationSeconds: 0, distanceMeters: 0, isWarmup: false, ...more });
+const SUMMARY = { name: "推日", sets: 6, seconds: 3120, volumeKg: 2100, lift: "杠铃卧推", liftKey: "bench_press", equipment: "barbell", mode: "weightReps", weightKg: 80, reps: 5, isPounds: false };
+const EXERCISES = [
+  { key: "bench_press", name: "杠铃卧推", equipment: "barbell", mode: "weightReps", sets: [set(20, 12, { isWarmup: true }), set(60, 10), set(70, 8), set(80, 5)] },
+  { key: "", name: "我的秘密划船", equipment: "other", mode: "bodyweight", sets: [set(5, 8)] },
+  { key: "treadmill", name: "跑步机", equipment: "machine", mode: "cardio", sets: [set(0, 0, { durationSeconds: 1200, distanceMeters: 3000.5 })] },
+];
+const DETAILED = { ...SUMMARY, exercises: EXERCISES };
+
+test("训练明细：按原样存取，只在打开那一条时给，别的一律不收", async () => {
+  const [me, reader] = [await person("我"), await person("读")], id = randomUUID();
+  const noisy = { ...SUMMARY, bodyWeightKg: 72, exercises: EXERCISES.map((e) => ({ ...e, note: "左肩有点疼", heartRate: 150, sets: e.sets.map((s) => ({ ...s, rpe: 9, note: "好累", bodyWeightKg: 72, isCompleted: true, completedAt: 1 })) })) };
+  assert.deepEqual((await me.ok("PUT", `posts/${id}`, { card: noisy, scope: "public" })).card, DETAILED, "备注、体重、心率、感受不会留下");
+  assert.deepEqual((await reader.ok("GET", `posts/${id}`)).card, DETAILED);
+  assert.deepEqual(db((d) => JSON.parse((d.prepare("SELECT card FROM posts WHERE id = ?").get(id) as { card: string }).card)), DETAILED, "存下来的也只有这些");
+  // 列表里只说有明细
+  await reader.ok("PUT", `posts/${id}/like`);
+  const lists = [await reader.ok("GET", "feed?tab=plaza&limit=1"), await me.ok("GET", "feed?tab=friends&limit=1"), await reader.ok("GET", `people/${me.id}/posts`)].map((page) => page.posts[0]);
+  lists.push((await me.ok("GET", "notices")).notices[0].post);
+  for (const post of lists) assert.deepEqual([post.id, post.card], [id, { ...SUMMARY, hasExercises: true }]);
+  // 没写的数算 0
+  const short = await me.ok("PUT", `posts/${randomUUID()}`, { card: { name: "a", exercises: [{ key: "", name: "a", equipment: "other", mode: "weightReps", sets: [{}] }] }, scope: "self" });
+  assert.deepEqual(short.card.exercises[0].sets, [set(0, 0)]);
+});
+
+test("训练明细：谁能看和动态本身一样，拉黑、删朋友、改范围后跟着变", async () => {
+  const [me, friend, stranger] = [await person("我"), await person("友"), await person("路人")], id = randomUUID();
+  await befriend(me, friend);
+  const save = (scope: string, people: string[] = []) => me.ok("PUT", `posts/${id}`, { card: DETAILED, scope, people });
+  const seen = async () => Promise.all([friend, stranger].map(async (u) => { const r = await u.call("GET", `posts/${id}`); return r.status === 200 ? r.body.card.exercises.length : r.status; }));
+  await save("friends");
+  assert.deepEqual(await seen(), [3, 404]);
+  await save("except", [friend.id]);
+  assert.deepEqual(await seen(), [404, 404]);
+  await save("public");
+  assert.deepEqual(await seen(), [3, 3]);
+  await me.ok("PUT", `people/${stranger.id}/settings`, { blocked: true });
+  assert.deepEqual(await seen(), [3, 404]);
+  await save("friends");
+  await me.ok("DELETE", `friends/${friend.id}`);
+  assert.deepEqual(await seen(), [404, 404]);
+  assert.equal((await me.ok("GET", `posts/${id}`)).card.exercises.length, 3, "自己一直看得到");
+});
+
+test("训练明细：不合规的被拒绝，一般的训练都放得下", async () => {
+  const [a, b, c] = [await person("甲"), await person("乙"), await person("丙")], [e] = EXERCISES as [typeof EXERCISES[0]], many = <T>(n: number, x: T) => Array<T>(n).fill(x);
+  const put = (u: User, exercises: unknown, scope = "public") => u.call("PUT", `posts/${randomUUID()}`, { card: { ...SUMMARY, exercises }, scope });
+  const wrong: unknown[] = [
+    "x", {}, [null], ["x"], [{ ...e, sets: [] }], [{ ...e, sets: undefined }], [{ ...e, sets: [null] }], [{ ...e, name: "" }], [{ ...e, name: "字".repeat(81) }], [{ ...e, name: 3 }], [{ ...e, key: "../x" }], [{ ...e, equipment: "" }], [{ ...e, mode: "<b>" }],
+    [{ ...e, sets: [set(-1, 8)] }], [{ ...e, sets: [set(5001, 8)] }], [{ ...e, sets: [set(60, 1.5)] }], [{ ...e, sets: [set(60, 100_001)] }], [{ ...e, sets: [set(0, 0, { durationSeconds: 86_401 })] }], [{ ...e, sets: [set(0, 0, { distanceMeters: "3" })] }],
+    many(51, e), [{ ...e, sets: many(101, set(60, 8)) }], many(6, { ...e, sets: many(100, set(60, 8)) }), many(50, { ...e, name: "字".repeat(80), sets: many(10, set(63.50293180000001, 8, { distanceMeters: 1234.567890123 })) }),
+  ];
+  // 每分钟最多发 10 条，换着人发
+  const people = [a, b, c, await person("丁")];
+  for (const [i, exercises] of wrong.entries()) assert.equal((await put(people[i % 3]!, exercises)).status, 400, JSON.stringify(exercises)?.slice(0, 200));
+  assert.equal((await put(people[3]!, many(50, { ...e, sets: many(8, set(62.5, 8)) }))).status, 200);
+});
+
+test("训练明细：公开的动作名要过屏蔽词，只改范围也要查", async () => {
+  const me = await person("我"), id = randomUUID(), card = { ...SUMMARY, exercises: [EXERCISES[0], { ...EXERCISES[1], name: "色情 网站" }] };
+  assert.equal((await me.call("PUT", `posts/${id}`, { card, scope: "public" })).body.error.code, "blocked_words");
+  await me.ok("PUT", `posts/${id}`, { card, scope: "friends" });
+  assert.equal((await me.call("PUT", `posts/${id}`, { card: SUMMARY, scope: "public" })).body.error.code, "blocked_words", "没带明细，也会按留着的明细查");
+  assert.equal((await me.ok("GET", `posts/${id}`)).scope, "friends");
+});
+
+test("训练明细：旧动态和旧版 App 照常，编辑时不丢也不补", async () => {
+  const [me, reader] = [await person("我"), await person("读")], old = randomUUID(), id = randomUUID();
+  assert.deepEqual((await me.ok("PUT", `posts/${old}`, { card: SUMMARY, scope: "public" })).card, SUMMARY);
+  assert.deepEqual([(await reader.ok("GET", `posts/${old}`)).card, (await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card], [SUMMARY, SUMMARY], "没有明细的，一个多余的字段都没有");
+  // 用信息流里的卡片改文字：旧版 App 只认得摘要，新版会把 hasExercises 带回来
+  await me.ok("PUT", `posts/${id}`, { card: DETAILED, scope: "public" });
+  for (const card of [SUMMARY, { ...SUMMARY, hasExercises: true }, { ...SUMMARY, exercises: null }]) assert.deepEqual((await me.ok("PUT", `posts/${id}`, { text: "改了", card, scope: "public" })).card, DETAILED);
+  assert.deepEqual((await me.ok("PUT", `posts/${old}`, { text: "改了", card: { ...SUMMARY, hasExercises: true }, scope: "public" })).card, SUMMARY);
+  assert.equal((await me.ok("PUT", `posts/${id}`, { text: "不要卡片了", scope: "public" })).card, null);
+  assert.deepEqual((await me.ok("PUT", `posts/${id}`, { card: SUMMARY, scope: "public" })).card, SUMMARY, "去掉卡片，明细也一起没了");
+});
+
 test("谁能看：公开、朋友、部分可见、不给谁看、只有自己", async () => {
   const [me, friend, other, stranger] = [await person("我"), await person("友"), await person("另一个"), await person("路人")];
   await befriend(me, friend); await befriend(other, me);
@@ -462,6 +540,13 @@ test("网页：只显示公开的，内容都转义，其他情况看不出区�
   assert.match(page.html, /&#60;script&#62;alert\(1\)&#60;\/script&#62;\n第二行/);
   assert.match(page.html, /20 组 · 1 小时 2 分钟 · 2,205 lb<br>卧推 140 lb × 8/);
   assert.match((await get(`/w/${id}`, "en")).html, /20 sets · 1 h 2 min · 2,205 lb/);
+  // 明细只给登录的人看
+  await me.post({ text: "", card: SUMMARY }, id);
+  const before = await get(`/w/${id}`);
+  await me.post({ text: "", card: DETAILED }, id);
+  assert.deepEqual(await get(`/w/${id}`), before);
+  assert.doesNotMatch(before.html, /秘密划船|跑步机/);
+  await me.post({ text: "<script>alert(1)</script>" }, id);
   assert.match(page.html, new RegExp(`href="gymgang://post/${id}"`));
   assert.match(page.policy!, /default-src 'none'/);
   for (const hidden of [await me.post({ scope: "friends" }), await me.post({ delay: 60 }), randomUUID()]) assert.deepEqual(await get(`/w/${hidden}`), intro);
