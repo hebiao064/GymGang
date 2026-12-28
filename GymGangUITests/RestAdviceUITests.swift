@@ -6,8 +6,8 @@ final class RestAdviceUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
-    @MainActor func testChinese() { run(.zh) }
-    @MainActor func testEnglishDark() { run(.en, "-appearance", "dark") }
+    @MainActor func testChinese() throws { try run(.zh) }
+    @MainActor func testEnglishDark() throws { try run(.en, "-appearance", "dark") }
 
     private struct Words {
         let language: String, squat: String, raise: String, squatRest: String, raiseRest: String, mark: String, byExercise: String
@@ -19,7 +19,7 @@ final class RestAdviceUITests: XCTestCase {
     }
 
     @MainActor
-    private func run(_ w: Words, _ extra: String...) {
+    private func run(_ w: Words, _ extra: String...) throws {
         let app = XCUIApplication()
         func launch(_ args: String...) {
             app.launchArguments = ["-demo", "YES", "-appLanguage", w.language] + extra + args
@@ -78,10 +78,10 @@ final class RestAdviceUITests: XCTestCase {
             let discard = app.buttons[w.discard]
             reach(discard)
             discard.tap()
-            // 英文里两个按钮同名，弹出来的那个排在后面
+            // 英文里两个按钮同名，点没被盖住的那个
             usleep(1_000_000)
             let confirm = app.buttons.matching(NSPredicate(format: "label == %@", w.confirmDiscard))
-            confirm.element(boundBy: confirm.count - 1).tap()
+            try XCTUnwrap(confirm.allElementsBoundByIndex.last { $0.isHittable }).tap()
             XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
             app.buttons[w.more].firstMatch.tap()
             let start = app.buttons[w.start].firstMatch
