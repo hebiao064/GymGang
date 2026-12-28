@@ -5,13 +5,15 @@ import { blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, 
 
 // 给朋友看的训练模板。默认都给看，App 登录后自己传上来；本人可以关掉一个或全部，关掉的在服务器上删掉并记住，
 // 别的设备晚到的内容不会又打开。收藏的跟着对方变；对方存成自己的那一份和这里无关。
-// 备注、文件夹和图片都不收：下面的 parseRoutine 只留写明的字段。
+// 备注和图片都不收：下面的 parseRoutine 只留写明的字段。
 
 const MAX_ROUTINES = 100, MAX_FAVORITES = 200, MAX_HIDDEN = 5000, MAX_ITEMS = 50, MAX_NAME = 60, MAX_KG = 2000;
 /** hidden_routines 里表示全部关掉的那一行 */
 const ALL = "*";
 
-type Item = { key: string; name: string; muscle: string; subMuscle: string; secondary: string[]; equipment: string; mode: string; sets: number; warmupSets: number; reps: number; weightsKg: number[]; durationSeconds: number; distanceMeters: number; restSeconds: number; superset: number };
+/** 一组。热身组的重量是 0 表示按正式组算 */
+type Each = { reps: number; weightKg: number; durationSeconds: number; distanceMeters: number };
+type Item = { key: string; name: string; muscle: string; subMuscle: string; secondary: string[]; equipment: string; mode: string; sets: number; warmupSets: number; reps: number; weightsKg: number[]; durationSeconds: number; distanceMeters: number; restSeconds: number; superset: number; each?: Each[] };
 type Content = { name: string; items: Item[] };
 type Shared = Content & { id: string; owner: Person; at: number };
 type Row = Person & { routine_id: string; at: number; body: string };
@@ -130,17 +132,26 @@ function word(value: unknown, pattern = /^[A-Za-z]{1,30}$/): string {
   return value;
 }
 
+function parseEach(value: unknown): Each {
+  if (typeof value !== "object" || value === null) throw bad("each 不对");
+  const s = value as Record<string, unknown>;
+  return { reps: parseNumber(s.reps, 0, 999), weightKg: parseNumber(s.weightKg, 0, MAX_KG, false), durationSeconds: parseNumber(s.durationSeconds, 0, 86_400), distanceMeters: parseNumber(s.distanceMeters, 0, 1_000_000, false) };
+}
+
 function parseItem(value: unknown): Item {
   if (typeof value !== "object" || value === null) throw bad("动作不对");
   const i = value as Record<string, unknown>;
   if (!Array.isArray(i.secondary) || i.secondary.length > 13) throw bad("secondary 不对");
-  const sets = parseNumber(i.sets, 1, 20);
+  const sets = parseNumber(i.sets, 1, 20), warmupSets = parseNumber(i.warmupSets, 0, 10);
   // 正式组每组的重量，没填的组是 0；都没填就是空的
   if (!Array.isArray(i.weightsKg) || i.weightsKg.length !== 0 && i.weightsKg.length !== sets) throw bad("weightsKg 不对");
+  // 各组不一样时才有，热身组在前，每一组都要有；没有的就是每组都按上面那几个数。旧版 App 不认识，只看上面的
+  if (i.each !== undefined && (!Array.isArray(i.each) || i.each.length !== warmupSets + sets)) throw bad("each 不对");
   return {
     key: word(i.key, /^[a-z0-9_]{0,40}$/), name: parseLine(i.name, MAX_NAME), muscle: word(i.muscle), subMuscle: word(i.subMuscle, /^[A-Za-z]{0,30}$/), secondary: i.secondary.map((m) => word(m)), equipment: word(i.equipment), mode: word(i.mode),
-    sets, warmupSets: parseNumber(i.warmupSets, 0, 10), reps: parseNumber(i.reps, 0, 999), weightsKg: i.weightsKg.map((kg) => parseNumber(kg, 0, MAX_KG, false)), durationSeconds: parseNumber(i.durationSeconds, 0, 86_400),
+    sets, warmupSets, reps: parseNumber(i.reps, 0, 999), weightsKg: i.weightsKg.map((kg) => parseNumber(kg, 0, MAX_KG, false)), durationSeconds: parseNumber(i.durationSeconds, 0, 86_400),
     distanceMeters: parseNumber(i.distanceMeters, 0, 1_000_000, false), restSeconds: parseNumber(i.restSeconds, 0, 3600), superset: parseNumber(i.superset, 0, MAX_ITEMS),
+    ...(i.each === undefined ? {} : { each: i.each.map(parseEach) }),
   };
 }
 

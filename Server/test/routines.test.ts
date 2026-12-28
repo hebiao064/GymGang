@@ -41,6 +41,18 @@ async function befriend(a: User, b: User) {
 const code = (r: { status: number; body: any }) => [r.status, r.body.error?.code];
 const EVERYWHERE = [true, true, 200], NOWHERE = [false, false, 404];
 
+test("每组不一样时，朋友看到的、收藏的都是每组的数；没有的还是原来的样子", async () => {
+  const [me, friend] = [await person("阿棠"), await person("友")];
+  await befriend(me, friend);
+  const each = [[10, 0], [10, 60], [8, 70], [5, 80], [5, 82.5]].map(([reps, weightKg]) => ({ reps, weightKg, durationSeconds: 0, distanceMeters: 0 }));
+  const pyramid = { ...bench, reps: 10, weightsKg: [60, 70, 80, 82.5], each }, id = await me.share({ items: [{ ...pyramid, each: each.map((e) => ({ ...e, note: "不收" })) }, own] });
+  await friend.ok("PUT", `people/${me.id}/routines/${id}/favorite`);
+  for (const [who, path] of [[me, "routines/mine"], [friend, "routines"], [friend, `people/${me.id}/routines`], [friend, "routines/favorites"]] as const) assert.deepEqual(((await who.ok("GET", path)).routines as Shared[])[0]!.items, [pyramid, own], path);
+  assert.deepEqual((await friend.ok("GET", `people/${me.id}/routines/${id}`) as Shared).items, [pyramid, own]);
+  await me.share({ items: [bench] }, id);
+  assert.deepEqual((await friend.ok("GET", `people/${me.id}/routines/${id}`) as Shared).items, [bench], "又改成一样，就没有这一项了");
+});
+
 test("分享、更新、关掉：自己和朋友看到的一样，再关一次也算成功", async () => {
   const [me, friend] = [await person("阿棠"), await person("友")];
   await befriend(me, friend);
@@ -246,9 +258,11 @@ test("不合规的被拒绝，边界值能过", async () => {
     item({ sets: 0, weightsKg: [] }), item({ sets: 21, weightsKg: [] }), item({ sets: 1.5, weightsKg: [] }), item({ sets: "4", weightsKg: [] }), item({ warmupSets: 11 }), item({ reps: -1 }), item({ reps: 1000 }), item({ durationSeconds: 86_401 }), item({ distanceMeters: 1e7 }), item({ restSeconds: 3601 }), item({ superset: 51 }), item({ weightsKg: undefined }), item({ weightsKg: 60 }), item({ weightsKg: [60] }), item({ weightsKg: [60, 60, 60, 60, 60] }), item({ weightsKg: [60, 60, 60, -1] }), item({ weightsKg: [60, 60, 60, 2001] }), item({ weightsKg: [60, 60, 60, "60"] }), item({ weightsKg: [60, 60, 60, null] }), item({ superset: "x" }),
   ]) assert.deepEqual(code(await put(body)), [400, "bad_request"], JSON.stringify(body).slice(0, 200));
   assert.deepEqual(code(await put({ name: "推日", items: Array(51).fill(bench) })), [400, "too_many_exercises"]);
-  assert.equal((await put({ name: "推日", items: Array(50).fill({ ...bench, name: "字".repeat(60), sets: 20, weightsKg: Array(20).fill(2000), warmupSets: 10, reps: 999, distanceMeters: 1234.5, superset: 50 }) })).status, 200);
+  const set = { reps: 10, weightKg: 60, durationSeconds: 0, distanceMeters: 0 }, five = Array(5).fill(set);
+  for (const each of [null, 5, [], [set], Array(6).fill(set), [...five.slice(1), null], [...five.slice(1), {}], ...[{ reps: -1 }, { reps: 1.5 }, { reps: 1000 }, { weightKg: 2001 }, { weightKg: "60" }, { durationSeconds: 86_401 }, { distanceMeters: -1 }].map((wrong) => [...five.slice(1), { ...set, ...wrong }])]) assert.deepEqual(code(await put(item({ each }))), [400, "bad_request"], JSON.stringify(each));
+  assert.equal((await put({ name: "推日", items: Array(50).fill({ ...bench, name: "字".repeat(60), sets: 20, weightsKg: Array(20).fill(2000), warmupSets: 10, reps: 999, distanceMeters: 1234.5, superset: 50, each: Array(30).fill({ reps: 999, weightKg: 1999.123456789, durationSeconds: 86_400, distanceMeters: 999_999.123456 }) }) })).status, 200, "最大的模板也传得上去");
   assert.equal((await put({ name: " 推\u202e日\n\u0007 ", items: [] })).body.name, "推日", "去掉会弄乱显示的字符");
-  assert.deepEqual(code(await put({ name: "推日", items: [], padding: "a".repeat(200_000) })), [413, "too_large"]);
+  assert.deepEqual(code(await put({ name: "推日", items: [], padding: "a".repeat(300_000) })), [413, "too_large"]);
   assert.equal((await users[0]!.call("PUT", "routines/not-a-uuid", { name: "推日", items: [] })).status, 404);
 });
 

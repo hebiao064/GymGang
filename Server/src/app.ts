@@ -135,7 +135,7 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   moment("PUT", "routines/mine", async (c, s) => routines.setAll(s.userID, parseSharing(await readJSON(c.req))), routineLimit);
   moment("GET", "routines/favorites", (_, s) => routines.favorites(s.userID));
   moment("PUT", `routines/${id}`, async (c, s) => {
-    const body = await readJSON(c.req);
+    const body = await readJSON(c.req, 256 * 1024);
     if (!("on" in body)) return routines.save(s.userID, c.params[0]!, parseRoutine(body));
     routines.setOne(s.userID, c.params[0]!, parseSharing(body));
     return {};
