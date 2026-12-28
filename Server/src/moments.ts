@@ -8,6 +8,8 @@ const DAY = 86_400_000;
 const MAX_FRIENDS = 2000, MAX_PHOTOS = 9, SHOWN_LIKES = 20, SHOWN_COMMENTS = 50;
 /** 一条动态的训练明细最多多少个动作、一个动作多少组、一共多少组、存下来多大 */
 const MAX_EXERCISES = 50, MAX_SETS = 100, MAX_ALL_SETS = 500, MAX_DETAIL_BYTES = 64 * 1024;
+/** 列表里每条动态最多带几个动作，再多的只给总数 */
+const LISTED_MOVES = 12;
 /** 这么多个不同的人举报后，公开动态先隐藏，等人处理 */
 const HIDE_AFTER = 3;
 export const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -19,8 +21,10 @@ type Relation = "self" | "friend" | "sent" | "received" | "none";
 /** 做完的一组。动作用不到的数是 0；自重动作的重量只是另外加的，辅助动作的是辅助重量 */
 type CardSet = { weightKg: number; reps: number; durationSeconds: number; distanceMeters: number; isWarmup: boolean };
 type CardExercise = { key: string; name: string; equipment: string; mode: string; sets: CardSet[] };
-/** exercises 是明细，按训练顺序，旧版 App 发的没有。列表里不带它，只用 hasExercises 说有 */
-export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean; exercises?: CardExercise[]; hasExercises?: true };
+/** 列表里的一个动作：做了什么、正式几组、热身几组。每组多重、几次不在这里 */
+type CardMove = { key: string; name: string; equipment: string; mode: string; sets: number; warmupSets: number };
+/** exercises 是明细，按训练顺序，旧版 App 发的没有。通知和网页不带它，只用 hasExercises 说有；信息流和个人页再带上 moves，moveCount 是一共几个动作。后三个都是读的时候从明细算的，不存 */
+export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean; exercises?: CardExercise[]; hasExercises?: true; moves?: CardMove[]; moveCount?: number };
 export type Photo = { sha: string; thumb: string; w: number; h: number };
 type Name = { id: string; name: string };
 export type Person = Name & { avatar: string | null; relation: Relation };
@@ -62,12 +66,23 @@ export const toPerson = ({ id, name, avatar, relation }: Person): Person => ({ i
 export const notFound = () => new HttpError(404, "not_found");
 
 const toCard = (json: string | null): Card | null => json === null ? null : JSON.parse(json) as Card;
-/** 明细只在打开那一条时给，列表和网页用这个 */
+/** 明细只在打开那一条时给，通知和网页用这个 */
 function toSummary(json: string | null): Card | null {
   const card = toCard(json);
   if (!card?.exercises) return card;
   const { exercises: _, ...summary } = card;
   return { ...summary, hasExercises: true };
+}
+/** 信息流和个人页用这个：摘要，加上练了哪些动作、各做了几组 */
+function toListed(json: string | null): Card | null {
+  const card = toCard(json);
+  if (!card?.exercises) return card;
+  const { exercises, ...summary } = card;
+  const moves = exercises.slice(0, LISTED_MOVES).map(({ key, name, equipment, mode, sets }): CardMove => {
+    const warmupSets = sets.filter((s) => s.isWarmup).length;
+    return { key, name, equipment, mode, sets: sets.length - warmupSets, warmupSets };
+  });
+  return { ...summary, hasExercises: true, moves, moveCount: exercises.length };
 }
 
 export class Moments {
@@ -156,7 +171,7 @@ export class Moments {
   }
 
   /** 照片、赞、评论各查一次，不按动态一条条查 */
-  private posts(me: string, where: string, params: Params, card = toSummary): Post[] {
+  private posts(me: string, where: string, params: Params, card = toListed): Post[] {
     const now = Date.now();
     const rows = this.all<PostRow>(`SELECT p.id AS post_id, p.at, p.visible_at, p.text, p.card, p.scope, p.people, p.mentions, ${person("a")} FROM ${POSTS}
       WHERE ${VISIBLE} AND ${where} ORDER BY p.at DESC LIMIT :limit`, me, { limit: 1, ...params, now });
