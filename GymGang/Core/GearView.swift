@@ -60,7 +60,8 @@ struct GearLoad: Equatable {
     /// 「每边 45 + 2.5」；不挂片的器械没有
     var caption: String {
         guard usesPlates, let value else { return "" }
-        if value + 0.01 < bar { return tr("比空杆轻") }
+        // 0 是还没填重量，不是比空杆轻
+        if value + 0.01 < bar { return value > 0 ? tr("比空杆轻") : "" }
         let short = shortage > 0.01 ? tr("，还差 \(PlateRack.text(shortage))") : ""
         if plates.isEmpty { return (bar > 0 ? tr("空杆 \(PlateRack.text(bar))") : tr("没挂片")) + short }
         return tr("每边 \(PlateRack.summary(plates))") + short

@@ -81,6 +81,12 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(LoadStep.moved(2.5, up: false, step: 5), 0)
     }
 
+    func testBarCaptionStaysQuietUntilAWeightIsSet() {
+        XCTAssertEqual(GearLoad(kind: .barbell, kg: 0, unit: .kg, isStandard: true).caption, "", "0 是还没填重量")
+        XCTAssertEqual(GearLoad(kind: .barbell, kg: 10, unit: .kg, isStandard: true).caption, tr("比空杆轻"))
+        XCTAssertEqual(GearLoad(kind: .barbell, kg: 20, unit: .kg, isStandard: true).caption, tr("空杆 \("20")"))
+    }
+
     // MARK: 第几组
 
     func testSaysWhichSet() throws {
