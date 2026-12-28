@@ -341,15 +341,16 @@ struct RestPage: View {
                 let shown = timer.displaySeconds(at: context.date), part = min(1, max(0, shown / max(timer.total, 1)))
                 RestDial(part: part).frame(width: dial, height: dial)
                     .overlay {
-                        VStack(spacing: 0) {
-                            VStack(spacing: 2) {
+                        // 小屏上圈小，往里收一点，绿色那块的角才不碰到刻度
+                        VStack(spacing: isShort ? -5 : 0) {
+                            VStack(spacing: isShort ? 0 : 2) {
                                 Text(timer.isCountUp ? tr("已休息") : tr("休息")).font(.subheadline).foregroundStyle(Color.ink2)
-                                Text(durationText(shown)).font(.din(fixed: dial * 0.295)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
+                                Text(durationText(shown)).font(.din(fixed: dial * (isShort ? 0.27 : 0.295))).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
                             }
                             .accessibilityElement(children: .combine)
                             if let last, let entry = last.entry { done(last, entry) }
                         }
-                        .padding(.horizontal, dial * 0.15)
+                        .padding(.horizontal, dial * (isShort ? 0.18 : 0.15))
                     }
             }
             HStack(spacing: 10) {
@@ -376,8 +377,8 @@ struct RestPage: View {
                 .foregroundStyle(Color.doneInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
+                .padding(.horizontal, isShort ? 8 : 12)
+                .frame(minHeight: isShort ? 28 : 32)
                 .background(Color.donePale, in: .rect(cornerRadius: 11))
                 .frame(minHeight: 44)
                 .contentShape(.rect)
