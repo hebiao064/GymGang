@@ -151,8 +151,8 @@ final class MomentDetailUITests: XCTestCase {
         snap("cards-open")
         app.navigationBars["详情"].buttons.firstMatch.tap()
         // 个人页窄一些
-        XCTAssertTrue(two.waitForExistence(timeout: wait))
-        let author = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == '看阿哲的朋友圈'")).allElementsBoundByIndex.first { $0.isHittable })
+        XCTAssertTrue(app.navigationBars["详情"].waitForNonExistence(timeout: wait))
+        let author = try XCTUnwrap(app.descendants(matching: .any).matching(NSPredicate(format: "label == '看阿哲的朋友圈'")).allElementsBoundByIndex.first { $0.isHittable })
         tap(author, until: app.staticTexts["13 个动作 \(id)"])
         snap("cards-person")
         app.swipeUp()
