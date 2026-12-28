@@ -27,6 +27,13 @@ enum SpeechLanguage: String, CaseIterable, Identifiable {
 enum VoiceError: Error, Equatable {
     case noWorkout, noExercise, denied, needsApp, unavailable, microphone, silence, nothingToUndo, cannotUndo, nothingDone, changed
     case notUnderstood(String)
+    /// 听懂了，但这句话没有要改的
+    case nothingAsked(String)
+    /// 没用云端模型时改不了长期计划
+    case needsCloud
+    case noProgram
+    /// 其他要直接告诉用户的原因
+    case message(String)
 
     var message: String {
         switch self {
@@ -42,6 +49,10 @@ enum VoiceError: Error, Equatable {
         case .nothingDone: tr("还没有完成的组")
         case .changed: tr("训练已经变了，再说一次")
         case .notUnderstood(let text): tr("没听懂「\(text)」")
+        case .nothingAsked(let text): tr("没有改动：「\(text)」")
+        case .needsCloud: tr("用语音改长期计划，要先到「我的 → 语音」选 Claude 或 GPT")
+        case .noProgram: tr("没有启用中的计划")
+        case .message(let text): text
         }
     }
 }

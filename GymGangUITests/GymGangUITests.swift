@@ -24,6 +24,14 @@ final class GymGangUITests: XCTestCase {
         add(shot)
     }
 
+    /// 锁屏卡片还在滑进来时点不到，等它停稳。
+    /// 刚装完 App 时，系统会先画一遍所有小组件的预览图，十几秒内卡片不刷新；单独跑锁屏测试时，前面要先跑一个别的测试
+    @MainActor
+    private func tapCard(_ button: XCUIElement) {
+        usleep(1_500_000)
+        button.tap()
+    }
+
     /// 改重量 → 完成 → 休息 → 结束 → 总结 → 再次开始时带出新重量
     @MainActor
     func testLogSetFinishAndPrefill() {
@@ -99,7 +107,7 @@ final class GymGangUITests: XCTestCase {
         let lockButton = springboard.buttons["说一组"]
         XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
         snap("voice-lock-idle")
-        lockButton.tap()
+        tapCard(lockButton)
         XCTAssertTrue(springboard.buttons["说完了"].waitForExistence(timeout: 10))
         snap("voice-lock-listening")
         let lockUndo = springboard.buttons["撤销"]
@@ -150,13 +158,80 @@ final class GymGangUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         let lockButton = springboard.buttons["说一组"]
         XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
-        lockButton.tap()
+        tapCard(lockButton)
         XCTAssertTrue(springboard.buttons["撤销"].waitForExistence(timeout: 15))
         snap("voice-lock-finish")
         XCTAssertTrue(springboard.buttons["撤销"].waitForNonExistence(timeout: 15))
         XCTAssertTrue(lockButton.waitForNonExistence(timeout: 10), "训练结束后卡片要收起")
         app.activate()
         XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
+    }
+
+    /// 一句话里又记组又改以后的计划：今天的直接记，计划先看改前改后
+    @MainActor
+    func testVoiceChangesPlanAfterConfirming() {
+        let reply = #"{"actions":[{"do":"log","exercise":"","to":"","day":"","sets":[{"weight":-1,"unit":"none","perSide":false,"reps":8,"seconds":-1,"meters":-1}],"number":-1,"note":""},"#
+            + #"{"do":"plan.set","exercise":"杠铃卧推","to":"","day":"全部","sets":[],"number":6,"note":""}]}"#
+        let app = launch("-openWorkout", "YES", "-say", "做了8个，以后卧推都做6组", "-undoSeconds", "12", "-cloudReply", Data(reply.utf8).base64EncodedString())
+        let microphone = app.buttons["说一组"].firstMatch
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'"))
+        let before = done.count
+        microphone.tap()
+        let keep = app.buttons["不改"], change = app.buttons["改计划"], undo = app.buttons["撤销"]
+        XCTAssertTrue(change.waitForExistence(timeout: 15))
+        usleep(800_000)
+        snap("voice-plan-confirm")
+        XCTAssertTrue(app.buttons["跳过休息"].exists, "今天的已经记上")
+        keep.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: wait), "计划不改，今天的还能撤销")
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["跳过休息"].waitForNonExistence(timeout: wait))
+        XCTAssertEqual(done.count, before)
+
+        microphone.tap()
+        XCTAssertTrue(change.waitForExistence(timeout: 15))
+        change.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: wait))
+        snap("voice-plan-changed")
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+
+        // 锁屏上只显示摘要，要回 App 确认
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        usleep(1_500_000)
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let lockButton = springboard.buttons["说一组"]
+        XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
+        tapCard(lockButton)
+        XCTAssertTrue(springboard.staticTexts["改长期计划：点卡片打开 App 确认"].waitForExistence(timeout: 20) || springboard.staticTexts.matching(NSPredicate(format: "label CONTAINS '打开 App 确认'")).firstMatch.exists)
+        snap("voice-plan-lock")
+    }
+
+    /// 选 Claude 要先同意，再填 key；没填之前仍由本机判断
+    @MainActor
+    func testVoiceProviderNeedsConsent() {
+        let app = launch("-screen", "voiceProvider", "-voiceConsent.claude", "NO", "-voiceProvider", "onDevice")
+        let claude = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Claude'")).firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: wait))
+        snap("voice-provider")
+        claude.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: wait))
+        snap("voice-provider-consent")
+        app.alerts.buttons["取消"].tap()
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+
+        app.terminate()
+        let chosen = launch("-screen", "voiceProvider", "-voiceConsent.claude", "YES", "-voiceProvider", "claude")
+        XCTAssertTrue(chosen.secureTextFields.firstMatch.waitForExistence(timeout: wait))
+        XCTAssertFalse(chosen.buttons["保存并测试"].isEnabled)
+        snap("voice-provider-claude")
+        chosen.swipeUp()
+        usleep(800_000)
+        snap("voice-provider-models")
     }
 
     @MainActor

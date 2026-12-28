@@ -11,6 +11,11 @@ enum Pref {
     static let nickname = "nickname"               // String
     static let voiceCues = "voiceCues"             // Bool，训练语音播报
     static let voiceLanguage = "voiceLanguage"     // SpeechLanguage，语音记组说哪种语言，默认跟随界面
+    // 选哪家、哪个型号只管这台手机：key 不随备份走，设置也不带
+    static let voiceProvider = "voiceProvider"     // VoiceProvider，谁来理解说的话，默认 Apple 本机
+    static let voiceModel = "voiceModel."          // 后面接 VoiceProvider，String 型号
+    static let voiceConsent = "voiceConsent."      // 后面接 VoiceProvider，Bool，同意把话发给这家公司
+    static let voiceProblem = "voiceProblem"       // String，上次没连上的原因，连上后清空
     static let restCountUp = "restCountUp"         // Bool，休息用正计时
     static let countUpAlert = "countUpAlert"       // Int 秒，正计时提醒；0 关闭
     static let healthSync = "healthSync"           // Bool，与 Apple 健康同步

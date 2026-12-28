@@ -46,6 +46,22 @@ enum SpokenSetParser {
         saysLoadOrReps(text) || setCount(text) != nil || tokens(text).filter { if case .number = $0 { true } else { false } }.count >= 2
     }
 
+    /// 整句就是「80 公斤 8 个」或「8 个」，没有别的内容
+    static func saysOnlyLoadAndReps(_ text: String) -> Bool {
+        let (tokens, unknown) = scan(text)
+        let rest = unknown.replacingOccurrences(of: filler, with: " ", options: [.regularExpression, .caseInsensitive])
+        guard !rest.contains(where: \.isLetter) else { return false }
+        let shape = tokens.map { token in
+            switch token {
+            case .number: "n"
+            case .word(.kg), .word(.jin), .word(.lb): "u"
+            case .word(.reps): "r"
+            default: "?"
+            }
+        }.joined()
+        return ["nunr", "nun", "nr"].contains(shape)
+    }
+
     /// 除了成绩和「我刚才做了」这类话，还有没有听不懂的词。可能是没认出来的动作名，不能装作没听见。
     static func hasUnknownWords(_ text: String) -> Bool {
         let rest = scan(text).unknown.replacingOccurrences(of: filler, with: " ", options: [.regularExpression, .caseInsensitive])

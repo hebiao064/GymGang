@@ -1,0 +1,198 @@
+import SwiftUI
+
+/// 我的 → 语音 → 由谁听懂：Apple 本机，或者用自己的 key 接 Claude、GPT
+struct VoiceProviderView: View {
+    @AppStorage(Pref.voiceProvider) private var provider = VoiceProvider.onDevice
+    @AppStorage(Pref.voiceProblem) private var problem = ""
+    @State private var asking: VoiceProvider?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(VoiceProvider.allCases) { option in
+                    ChoiceRow(isChosen: provider == option) { choose(option) } label: {
+                        Text(option.title)
+                        Text(option.summary).font(.caption).foregroundStyle(.secondary)
+                        if let score = option.ownScore { ScoreText(score: score) }
+                    }
+                }
+            } footer: {
+                Text(tr("把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个」这种简单的话都在本机直接记下，不联网也不花钱。"))
+            }
+            if provider != .onDevice {
+                VoiceKeySection(provider: provider, problem: problem).id(provider)
+                VoiceModelSection(provider: provider).id(provider)
+                Section(tr("会发送什么")) {
+                    Text(VoiceProvider.sentContent(to: provider)).font(.subheadline)
+                    if let page = provider.privacyPage { Link(tr("\(provider.company) 的隐私政策"), destination: page) }
+                }
+            }
+        }
+        .navigationTitle(tr("由谁听懂"))
+        .navigationBarTitleDisplayMode(.inline)
+        .alert(tr("把说的话发给 \(asking?.company ?? "")？"), isPresented: Binding { asking != nil } set: { if !$0 { asking = nil } }, presenting: asking) { option in
+            Button(tr("同意并使用 \(option.title)")) {
+                option.hasConsent = true
+                VoiceProvider.current = option
+            }
+            Button(tr("取消"), role: .cancel) {}
+        } message: { Text(VoiceProvider.sentContent(to: $0) + "\n\n" + tr("费用由 \($0.company) 从你自己的账号里收。")) }
+    }
+
+    private func choose(_ option: VoiceProvider) {
+        if option == .onDevice || option.hasConsent { VoiceProvider.current = option } else { asking = option }
+    }
+}
+
+extension VoiceProvider {
+    var summary: String {
+        switch self {
+        case .onDevice: tr("默认。免费，不联网。没有 Apple 智能的手机只听得懂固定的说法，不能改长期计划")
+        case .claude, .gpt: tr("听得更准，一句话能说好几件事，也能改长期计划。要联网，并填自己的 key")
+        }
+    }
+    static func sentContent(to provider: VoiceProvider) -> String {
+        tr("会发送：转成文字的这句话、正在练的训练、长期计划和动作名单，从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、饮食、姓名和账号。")
+    }
+}
+
+/// 一行单选，整行都能点
+private struct ChoiceRow<Label: View>: View {
+    let isChosen: Bool
+    let action: () -> Void
+    @ViewBuilder let label: Label
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) { label }
+                Spacer(minLength: 0)
+                Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(Color.accentColor).opacity(isChosen ? 1 : 0).accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
+private struct ScoreText: View {
+    let score: VoiceScore?
+    var body: some View {
+        Group {
+            if let score {
+                Text(tr("测试 \(VoiceScore.sentences) 句，全对 \(score.right) 句，改错 \(score.wrong) 句"))
+                Text(tr("约 \(score.seconds.formatted(.number.precision(.fractionLength(1)))) 秒 · \(cost(score.dollars))"))
+            } else { Text(tr("未测试")) }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(.secondary)
+    }
+    private func cost(_ dollars: Double) -> String {
+        dollars == 0 ? tr("免费") : dollars < 0.01 ? tr("说 30 句不到 $0.01") : tr("说 30 句约 $\(dollars.formatted(.number.precision(.fractionLength(2))))")
+    }
+}
+
+private struct VoiceModelSection: View {
+    let provider: VoiceProvider
+    @State private var chosen: VoiceModel?
+
+    var body: some View {
+        Section {
+            ForEach(provider.models) { model in
+                ChoiceRow(isChosen: chosen == model) {
+                    provider.model = model
+                    chosen = model
+                } label: {
+                    Text(model.name) + Text(model == provider.models.first ? "  " + tr("默认") : "").font(.caption).foregroundStyle(.secondary)
+                    ScoreText(score: model.score)
+                }
+            }
+        } header: {
+            Text(tr("型号"))
+        } footer: {
+            Text(tr("用同样的 \(VoiceScore.sentences) 句中英文测试句比较。句子由 AI 编写，不是真人录音，每个型号只测了一遍，只能看个大概。没有全对的，有的是改错，有的是反问或没听懂；反问和没听懂不会改动记录。时间是说完后等多久，费用按测试时的价格估算。"))
+        }
+        .onAppear { chosen = provider.model }
+    }
+}
+
+/// 填 key、测试、删除
+private struct VoiceKeySection: View {
+    let provider: VoiceProvider
+    let problem: String
+    private enum Check: Equatable { case none, running, passed, failed(String) }
+    @State private var isSaved = false
+    @State private var draft = ""
+    @State private var check = Check.none
+    @State private var isDeleting = false
+
+    var body: some View {
+        Section {
+            if isSaved {
+                LabeledContent(tr("API key"), value: tr("已保存"))
+                Button(action: test) {
+                    HStack {
+                        Text(tr("测试"))
+                        Spacer()
+                        if check == .running { ProgressView() }
+                    }
+                }
+                .disabled(check == .running)
+                Button(tr("删除 key"), role: .destructive) { isDeleting = true }
+                    .confirmationDialog(tr("删除这台手机上的 \(provider.title) key？"), isPresented: $isDeleting, titleVisibility: .visible) {
+                        Button(tr("删除 key"), role: .destructive, action: delete)
+                    } message: { Text(tr("之后改由本机判断。\(provider.company) 网站上的 key 不受影响。")) }
+            } else {
+                SecureField(tr("粘贴 \(provider.title) 的 API key"), text: $draft)
+                    .textContentType(.oneTimeCode)   // 不让系统提示存成网站密码
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onSubmit(save)
+                Button(tr("保存并测试"), action: save).disabled(cleaned.isEmpty)
+            }
+            if let page = provider.keyPage { Link(tr("到 \(provider.company) 网站申请 key"), destination: page) }
+        } header: {
+            Text(tr("API key"))
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                switch check {
+                case .passed: Label(tr("可以用"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                case .failed(let reason): Label(reason, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                default:
+                    if !isSaved { Text(tr("还没填 key，现在仍由本机判断。")) } else if !problem.isEmpty { Text(tr("上一次：\(problem)")) }
+                }
+                Text(tr("key 只存在这台手机的钥匙串里，不进备份，也不同步。连不上时会自动改由本机判断，并告诉你。"))
+            }
+        }
+        .onAppear { isSaved = provider.key.read() != nil }
+    }
+
+    private var cleaned: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func save() {
+        guard !cleaned.isEmpty else { return }
+        guard provider.key.write(cleaned) else { return check = .failed(tr("没能存进钥匙串")) }
+        draft = ""
+        isSaved = true
+        test()
+    }
+
+    private func test() {
+        guard let api = CloudAPI.current() else { return }
+        check = .running
+        Task {
+            do {
+                try await api.check()
+                check = .passed
+                UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
+            } catch { check = .failed((error as? CloudError ?? .offline).message(provider)) }
+        }
+    }
+
+    private func delete() {
+        provider.key.delete()
+        isSaved = false
+        check = .none
+        UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
+    }
+}

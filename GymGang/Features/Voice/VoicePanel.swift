@@ -130,13 +130,35 @@ struct VoicePanel: View {
         case .working(let text): listening(text, isWorking: true)
         case .logged(let note):
             mine
-            reply(note.reply.isEmpty ? note.text : note.reply)
+            reply(note.answer)
+            if let warning = note.warning { reply(warning) }
             HStack { UndoButton(seconds: logger.undoWindow) { logger.undo() }.id(logger.logCount) }.padding(.top, 6)
         case .answer(let note):
             mine
-            reply(note.text)
+            reply(note.answer)
+            if let warning = note.warning { reply(warning) }
             HStack { button(tr("好", "done")) { logger.dismiss() } }.padding(.top, 6)
                 .task(id: logger.logCount) { await hide(after: 10) }
+        case .question(let question):
+            mine
+            reply(question)
+            HStack(spacing: 10) {
+                button(tr("关闭")) { logger.dismiss() }
+                Button(tr("回答"), action: record).buttonStyle(MainButtonStyle(height: 48))
+            }
+            .padding(.top, 6)
+        case .confirm(let change):
+            mine
+            PlanChangeList(change: change)
+            HStack(spacing: 10) {
+                button(tr("不改")) { logger.decline() }
+                Button(tr("改计划")) { logger.confirm() }.buttonStyle(MainButtonStyle(height: 48))
+                // 也可以直接说「可以」，或者换个改法
+                Button(action: record) { Image(systemName: "mic.fill").frame(width: 48, height: 48).background(Color.fill, in: .circle) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("说话"))
+            }
+            .padding(.top, 6)
         case .failed(let error):
             mine
             reply(logger.misses > 1 && error.isMiss ? tr("还是没听懂，直接点屏幕吧") : error.message)
@@ -145,7 +167,7 @@ struct VoicePanel: View {
                 if error == .denied {
                     button(tr("去设置")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                 } else {
-                    button(tr("重说")) { Task { try? await logger.record() } }
+                    button(tr("重说"), action: record)
                 }
             }
             .padding(.top, 6)
@@ -153,7 +175,7 @@ struct VoicePanel: View {
     }
 
     @ViewBuilder private func listening(_ text: String, isWorking: Bool) -> some View {
-        reply(logger.isTraining ? tr("说重量和次数") : tr("你说"))
+        reply(prompt)
         if text.isEmpty {
             FlowRow(spacing: 8) {
                 ForEach(examples, id: \.self) { example in
@@ -184,7 +206,16 @@ struct VoicePanel: View {
         .padding(.top, 6)
     }
 
+    private func record() { Task { try? await logger.record() } }
+
+    private var prompt: String {
+        if logger.change != nil { return tr("以后的计划这样改？") }
+        return logger.question?.question ?? (logger.isTraining ? tr("说重量和次数") : tr("你说"))
+    }
+
     private var examples: [String] {
+        if logger.change != nil { return [tr("可以", "spoken"), tr("不用了", "spoken")] }
+        if logger.question != nil { return [] }
         guard logger.isTraining else { return VoiceHome.examples(in: context) }
         guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else { return [tr("加深蹲，4 组 8 个")] }
         let load = step.set.weightKg > 0 ? "\(unit.number(step.set.weightKg)) \(spokenUnit) " : ""
@@ -222,6 +253,40 @@ struct VoicePanel: View {
 extension VoiceError {
     /// 听到了但不明白；麦克风之类的问题不算
     var isMiss: Bool { if case .notUnderstood = self { true } else { false } }
+}
+
+/// 改长期计划前，先看改前改后
+private struct PlanChangeList: View {
+    let change: PlanChange
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(tr("以后的计划这样改？")).font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(change.rows.enumerated()), id: \.offset) { _, row in line(row) }
+                    ForEach(change.warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.ink2) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 220)
+            .fixedSize(horizontal: false, vertical: true)
+            Text(tr("「\(change.program)」里还没练的 \(change.count) 次会改，正在练的这次不变。")).font(.footnote).foregroundStyle(Color.ink2)
+        }
+        .padding(16)
+        .background(Color.fill, in: .rect(cornerRadius: 20))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planChange")
+    }
+
+    private func line(_ row: PlanChange.Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.day).font(.footnote).foregroundStyle(Color.ink2)
+            if let before = row.before { Text(before).strikethrough().foregroundStyle(Color.ink2).accessibilityLabel(tr("改前：\(before)")) }
+            if let after = row.after { Text(after).fontWeight(.semibold).accessibilityLabel(tr("改后：\(after)")) }
+        }
+    }
 }
 
 /// 圆圈走完就不再问了

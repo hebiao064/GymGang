@@ -171,5 +171,8 @@ final class FlowTests: XCTestCase {
             ("自由训练", "自由"), ("开始训练", "自由"), ("start an empty workout", "自由"), ("开始拉日", "模板 拉日"), ("拉日", "模板 拉日"), ("练卧推", "动作 bench_press"),
             ("上次卧推多少", "回答 60"), ("what did I bench press last time", "回答 60"), ("打开朋友圈", "打开 moments"), ("看看记录", "打开 history"), ("open library", "打开 library"), ("今天天气不错", "没听懂"),
         ] { XCTAssertEqual(heard(said), expected, said) }
+        // 「以后」说的是长期计划，不能当成现在开始练
+        for said in ["以后卧推都做6组", "每周一练深蹲", "do six sets of bench from now on"] { XCTAssertTrue(VoiceHome.isAboutLater(said), said) }
+        XCTAssertFalse(VoiceHome.isAboutLater("练卧推"))
     }
 }

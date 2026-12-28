@@ -26,6 +26,10 @@ struct RestActivityAttributes: ActivityAttributes {
             case logged
             /// 过了撤销时间，或者是在回答问题
             case answer
+            /// 没把握，等用户再说一句
+            case question
+            /// 要改长期计划，等用户打开 App 确认
+            case confirm
         }
         var phase: Phase
         /// 听到的话、做了什么或失败原因

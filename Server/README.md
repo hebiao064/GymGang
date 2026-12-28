@@ -91,7 +91,7 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 - Posts are shown only to the audience the author picks: everyone, friends, some friends, all friends except some, or only themselves. Anyone with the link can read the text and workout summary of a public post without signing in. Photos always need a signed-in account.
 - A workout card keeps only the workout name, number of sets, duration, total weight and main lift. Every other field is dropped, so body weight, heart rate and location cannot get in. The app removes the location from photos before uploading. The server does not check this.
 - Deleted posts disappear immediately and their photos are cleaned up a day later.
-- Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported.
+- Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported. If a user picks Claude or GPT to understand requests, the app calls Anthropic or OpenAI directly with the user's own key; neither the text nor the key reaches this server.
 - A workout in progress is backed up about once a minute as a separate draft. The draft is deleted when the workout is finished or discarded.
 - Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Backups still contain the old data until they expire, so do not set `BACKUP_DAYS` longer than the period you promise your users (30 days in the bundled privacy policy). If synced copies are kept longer elsewhere, count that time too.
 - Logs contain only the request path, status code and duration.

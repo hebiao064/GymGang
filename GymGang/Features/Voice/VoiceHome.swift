@@ -23,8 +23,12 @@ enum VoiceHome {
             (#"朋友圈|广场|\bmoments\b|\bplaza\b|\bfriends\b"#, .moments), (#"训练库|动作库|模板|\blibrary\b|\broutines?\b|\btemplates?\b"#, .library),
             (#"记录|历史|日历|\bhistory\b|\blog\b|\bcalendar\b"#, .history), (#"我的|设置|\bprofile\b|\bsettings\b"#, .profile), (#"今天|\btoday\b"#, .today),
         ]
+        static let later = #"以后|今后|往后|每周|每个?星期|长期|\b(from now on|for good|every week|going forward)\b"#
         static let open = #"^\s*(打开|看看|看一下|看|去|回到)|\b(open|show|go to)\b"#
     }
+
+    /// 说的是以后的安排
+    static func isAboutLater(_ text: String) -> Bool { text.range(of: Say.later, options: [.regularExpression, .caseInsensitive]) != nil }
 
     static func understand(_ text: String, _ interpreter: VoiceInterpreter) -> HomeCommand? {
         func says(_ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }

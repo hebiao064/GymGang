@@ -1,0 +1,421 @@
+import SwiftData
+import XCTest
+@testable import GymGang
+
+/// 由 Claude 或 GPT 听懂时：发什么、怎么核对回答、改计划先确认、连不上怎么办
+@MainActor
+final class CloudVoiceTests: XCTestCase {
+    private final class FakeCloud: CloudVoice {
+        var provider = VoiceProvider.claude
+        var replies: [Result<String, CloudError>] = []
+        var prompts: [CloudPrompt] = []
+        /// 答案只写用到的字段
+        func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand] {
+            prompts.append(prompt)
+            let text = try replies.removeFirst().get()
+            let short = try JSONSerialization.jsonObject(with: Data(text.utf8)) as! [[String: Any]]
+            let full = short.map { action in
+                var action = action.merging(["exercise": "", "to": "", "day": "", "sets": [], "number": -1, "note": ""]) { a, _ in a }
+                action["sets"] = (action["sets"] as! [[String: Any]]).map { $0.merging(["weight": -1, "unit": "none", "perSide": false, "reps": -1, "seconds": -1, "meters": -1]) { a, _ in a } }
+                return action
+            }
+            return try JSONDecoder().decode(CloudAnswer.self, from: JSONSerialization.data(withJSONObject: ["actions": full])).actions
+        }
+    }
+    private final class Silent: SpeechSource {
+        func start(hints: [String], onEvent: @escaping @MainActor (SpeechEvent) -> Void) async throws {}
+        func finish() async -> [String] { [] }
+        func close(_ tone: CuePlayer.Tone?) {}
+    }
+
+    private var container: ModelContainer!
+    private var context: ModelContext { container.mainContext }
+    private var timer: RestTimer!
+    private var logger: VoiceLogger!
+    private var cloud: FakeCloud!
+    private var saved: [String: Any?] = [:]
+    private static let keys = [Pref.unit, Pref.voiceProvider, Pref.voiceProblem, Pref.voiceModel + "claude", Pref.voiceModel + "gpt", Pref.voiceConsent + "claude", Pref.voiceConsent + "gpt"]
+
+    override func setUp() async throws {
+        for key in Self.keys { saved[key] = UserDefaults.standard.object(forKey: key); UserDefaults.standard.removeObject(forKey: key) }
+        UserDefaults.standard.set(WeightUnit.kg.rawValue, forKey: Pref.unit)
+        container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        try Seed.run(context)
+        timer = RestTimer(defaults: UserDefaults(suiteName: "cloud-voice-tests")!)
+        logger = VoiceLogger(source: Silent(), timer: timer)
+        logger.activate(container)
+        logger.assistant = nil
+        cloud = FakeCloud()
+        logger.cloud = { [cloud] in cloud }
+    }
+
+    override func tearDown() async throws {
+        logger.dismiss()
+        timer.stop()
+        VoiceLogger.shared.activate(container)
+        for (key, value) in saved { UserDefaults.standard.set(value, forKey: key) }
+        UserDefaults(suiteName: "cloud-voice-tests")?.removePersistentDomain(forName: "cloud-voice-tests")
+    }
+
+    private func workout(_ keys: String...) throws -> Workout {
+        let workout = Workout(name: "推日")
+        context.insert(workout)
+        for key in keys {
+            let entry = WorkoutService.add(try XCTUnwrap(context.exercisesByKey()[key], key), to: workout, sets: 3, in: context)
+            for set in entry.sortedSets { (set.weightKg, set.reps) = (60, 10) }
+        }
+        try context.save()
+        return workout
+    }
+    private func state(_ workout: Workout) -> [String] {
+        workout.sortedEntries.map { e in "\(e.exerciseName) \(e.restSeconds) " + e.sortedSets.map { "\($0.isCompleted ? "✓" : "")\(SetValues.number($0.weightKg))×\($0.reps)" }.joined(separator: " ") }
+    }
+    /// 每周两天：明天和三天后，共三周
+    private func program() throws -> Program {
+        let program = Program(name: "两分化", startDate: Date(), weeks: 3)
+        context.insert(program)
+        for week in 0..<3 {
+            for (i, (title, offset, items)) in [("推日", 1, [PlannedExercise("bench_press", 4, 8), PlannedExercise("db_fly", 3, 12)]), ("腿日", 3, [PlannedExercise("squat", 5, 5)])].enumerated() {
+                let day = ProgramDay(order: week * 2 + i, week: week + 1, title: title, date: Calendar.training.day(Date(), offset: week * 7 + offset), items: items)
+                context.insert(day)
+                day.program = program
+            }
+        }
+        try context.save()
+        return program
+    }
+    private func plan(_ program: Program) -> [String] {
+        program.sortedDays.map { day in "\(day.title) " + day.items.map { "\($0.exerciseKey) \($0.workSets)×\($0.reps)" + ($0.weightKg > 0 ? "@\(SetValues.number($0.weightKg))" : "") }.joined(separator: " ") }
+    }
+    private func weekday(_ offset: Int) -> String { CloudPrompt.weekday(Calendar.training.day(Date(), offset: offset)) }
+
+    private func say(_ text: String, _ reply: String) async throws -> String {
+        cloud.replies.append(.success(reply))
+        return try await logger.handle(text).text
+    }
+    private func failure(_ body: () async throws -> Void) async -> String {
+        do { try await body(); return "没有报错" } catch let error as VoiceQuestion { return "问：" + error.text } catch { return (error as? VoiceError)?.message ?? "\(error)" }
+    }
+
+    // MARK: - 设置
+
+    func testDefaultsToOnDevice() {
+        XCTAssertEqual(VoiceProvider.current, .onDevice)
+        XCTAssertNil(CloudAPI.current())
+        XCTAssertEqual(VoiceProvider.claude.model?.id, "claude-sonnet-5-6")
+        XCTAssertEqual(VoiceProvider.gpt.model?.id, "gpt-6.2-sol")
+        VoiceProvider.claude.model = VoiceProvider.claude.models.last
+        XCTAssertEqual(VoiceProvider.claude.model, VoiceProvider.claude.models.last)
+        UserDefaults.standard.set("下架的型号", forKey: Pref.voiceModel + "claude")
+        XCTAssertEqual(VoiceProvider.claude.model?.id, "claude-sonnet-5-6")
+        let ids = VoiceProvider.allCases.flatMap(\.models).map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    /// 选了、同意了、填了 key，三样都有才会发出去
+    func testNeedsConsentAndKey() throws {
+        let key = KeychainItem(service: "voice-key", account: "gpt"), old = key.read()
+        defer { if let old { _ = key.write(old) } else { key.delete() } }
+        key.delete()
+        VoiceProvider.current = .gpt
+        XCTAssertNil(CloudAPI.current())
+        XCTAssertTrue(key.write("sk-test"))
+        XCTAssertNil(CloudAPI.current(), "还没同意")
+        VoiceProvider.gpt.hasConsent = true
+        XCTAssertEqual(CloudAPI.current()?.key, "sk-test")
+        key.delete()
+        XCTAssertNil(CloudAPI.current())
+        XCTAssertNil(key.read())
+    }
+
+    /// key、同意和选择都不能跟着备份走
+    func testSettingsStayOnThisPhone() {
+        for key in Self.keys.dropFirst() {
+            XCTAssertFalse(BackupPreferences.isIncluded(key), key)
+        }
+    }
+
+    // MARK: - 请求和回答
+
+    func testRequestBodies() throws {
+        let workout = try workout("bench_press")
+        workout.bodyWeightKg = 71.3
+        workout.note = "左肩有点疼"
+        _ = try program()
+        let prompt = CloudPrompt("以后\"周一\"卧推\n改成 5 组", interpreter: VoiceInterpreter(workout: workout, current: workout.sortedEntries[0], context: context), program: ProgramService.active(in: context), rest: nil, unit: .kg)
+        for provider in [VoiceProvider.claude, .gpt] {
+            let body = CloudAPI(provider: provider, model: try XCTUnwrap(provider.model), key: "sk-secret").body(prompt)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any], provider.title)
+            XCTAssertEqual(json["model"] as? String, provider.model?.id)
+            XCTAssertFalse(body.contains("sk-secret"), "key 只放在请求头里")
+            if provider == .gpt { XCTAssertEqual(json["store"] as? Bool, false) }
+            for hidden in ["71.3", "左肩"] { XCTAssertFalse(body.contains(hidden), "不该发送：\(hidden)") }
+        }
+        XCTAssertTrue(prompt.user.contains("1. 杠铃卧推：3 组，计划 60×10"), prompt.user)
+        XCTAssertTrue(prompt.user.contains("\(weekday(1)) 推日：杠铃卧推 4 组 8 次"), prompt.user)
+        XCTAssertEqual(prompt.user.components(separatedBy: "推日：").count, 2, "每周一样的只写一次")
+    }
+
+    func testReadsReplies() {
+        func text(_ json: String, _ provider: VoiceProvider) -> String? { CloudAPI.text(Data(json.utf8), provider) }
+        XCTAssertEqual(text(#"{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":"{}"}]}"#, .claude), "{}")
+        for reason in ["max_tokens", "refusal", "schema_enforcement_failed"] { XCTAssertNil(text(#"{"stop_reason":"\#(reason)","content":[{"type":"text","text":"{}"}]}"#, .claude), reason) }
+        XCTAssertEqual(text(#"{"status":"completed","output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}"#, .gpt), "{}")
+        XCTAssertNil(text(#"{"status":"incomplete","output":[]}"#, .gpt))
+        XCTAssertEqual(CloudAPI.problem(401, Data()), .badKey)
+        XCTAssertEqual(CloudAPI.problem(400, Data("Your credit balance is too low".utf8)), .noCredit)
+        XCTAssertEqual(CloudAPI.problem(429, Data("insufficient_quota".utf8)), .noCredit)
+        XCTAssertEqual(CloudAPI.problem(429, Data()), .busy)
+        XCTAssertEqual(CloudAPI.problem(404, Data()), .noModel)
+    }
+
+    // MARK: - 今天的训练
+
+    func testSeveralActionsUndoTogether() async throws {
+        let workout = try workout("bench_press", "squat"), before = state(workout)
+        let text = try await say("卧推每边20做了8个，休息改两分钟，深蹲不做了", """
+            [{"do":"log","sets":[{"weight":20,"perSide":true,"reps":8}]},{"do":"setRest","number":120},{"do":"remove","exercise":"杠铃深蹲"}]
+            """)
+        XCTAssertEqual(state(workout), ["杠铃卧推 120 ✓60×8 60×10 60×10"], text)
+        logger.undo()
+        XCTAssertEqual(state(workout), before)
+        XCTAssertEqual(cloud.prompts.count, 1)
+    }
+
+    /// 一件做不了，前面的也不留
+    func testAllOrNothingAndFollowUp() async throws {
+        let workout = try workout("bench_press"), before = state(workout)
+        cloud.replies = [.success(#"[{"do":"log","sets":[{"reps":8}]},{"do":"replace","exercise":"杠铃卧推","to":""}]"#)]
+        let asked = await failure { _ = try await logger.handle("做了8个，然后换个动作") }
+        XCTAssertTrue(asked.hasPrefix("问："), asked)
+        XCTAssertEqual(state(workout), before)
+        guard case .question = logger.phase else { return XCTFail("\(logger.phase)") }
+
+        // 接着说的话要连上一句一起发过去；就算像一组成绩也不直接记
+        _ = try await say("60公斤8个", #"[{"do":"replace","exercise":"杠铃卧推","to":"俯卧撑"}]"#)
+        XCTAssertTrue(cloud.prompts[1].user.contains("做了8个，然后换个动作"), cloud.prompts[1].user)
+        XCTAssertEqual(workout.sortedEntries.map(\.exerciseName), ["俯卧撑"])
+        // 之后就不带了
+        _ = try await say("再来一组俯卧撑吧", #"[{"do":"addSets","number":1}]"#)
+        XCTAssertFalse(cloud.prompts[2].user.contains("你问了"))
+    }
+
+    func testChecksAnswers() async throws {
+        let workout = try workout("bench_press"), before = state(workout)
+        for (reply, expected) in [
+            ("[]", "没有改动：「随便」"), (#"[{"do":"ask","note":"哪个动作？"}]"#, "问：哪个动作？"),
+            (#"[{"do":"log","sets":[{"weight":5000,"reps":8}]}]"#, "问：数字好像不对，再说一次？"), (#"[{"do":"log","sets":[]}]"#, "问：这组做了多少？"),
+            (#"[{"do":"remove","exercise":"杠铃深蹲"}]"#, "问：这次训练里没有杠铃深蹲，你说的是哪个动作？"), (#"[{"do":"setRest","number":-1}]"#, "问：每组休息多久？"),
+            (#"[{"do":"correct","sets":[{"reps":8}]}]"#, VoiceError.nothingDone.message), (#"[{"do":"undo"}]"#, VoiceError.nothingToUndo.message),
+            (#"[{"do":"plan.remove","day":"周一","exercise":"杠铃卧推"}]"#, "没有启用中的计划"),
+        ] {
+            cloud.replies = [.success(reply)]
+            let got = await failure { _ = try await logger.handle("随便") }
+            XCTAssertEqual(got, expected, reply)
+            XCTAssertEqual(state(workout), before, reply)
+            logger.dismiss()
+        }
+    }
+
+    /// 重量没说时用前一组的，磅和每边都由 App 换算
+    func testFillsInValues() async throws {
+        let workout = try workout("bench_press")
+        _ = try await say("一百三十五磅八个，接着又做了六个", #"[{"do":"log","sets":[{"weight":135,"unit":"lb","reps":8},{"reps":6}],"number":8}]"#)
+        let sets = workout.sortedEntries[0].sortedSets
+        XCTAssertEqual(sets[0].weightKg, 61.23, accuracy: 0.05)
+        XCTAssertEqual(sets[1].weightKg, sets[0].weightKg, accuracy: 0.01)
+        XCTAssertEqual(sets.map(\.reps), [8, 6, 10])
+        XCTAssertEqual(sets[0].rpe, 8)
+    }
+
+    /// 简单的一句不用联网
+    func testPlainSetsStayOnPhone() async throws {
+        let workout = try workout("bench_press")
+        _ = try await logger.handle("62.5公斤8个")
+        _ = try await logger.handle("撤销")
+        _ = try await logger.handle("8个")
+        XCTAssertEqual(cloud.prompts.count, 0)
+        XCTAssertEqual(state(workout), ["杠铃卧推 \(workout.sortedEntries[0].restSeconds) ✓60×8 60×10 60×10"])
+        // 有别的内容就要问
+        for text in ["老王62.5公斤做了8个", "每边20做了8个", "以后62.5公斤8个", "不是8个"] {
+            cloud.replies = [.success("[]")]
+            _ = await failure { _ = try await logger.handle(text) }
+        }
+        XCTAssertEqual(cloud.prompts.count, 4)
+    }
+
+    func testFallsBackToPhone() async throws {
+        let workout = try workout("bench_press")
+        cloud.replies = [.failure(.offline)]
+        let note = try await logger.handle("每边20做了8个")
+        XCTAssertEqual(note.warning, "没连上 Claude，这次由本机判断")
+        XCTAssertEqual(state(workout)[0].split(separator: " ")[2], "✓60×8")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: Pref.voiceProblem), "没连上 Claude")
+
+        cloud.replies = [.failure(.badKey)]
+        let plan = await failure { _ = try await logger.handle("以后周一卧推改成5组") }
+        XCTAssertEqual(plan, "Claude 的 key 不能用，本机没听懂")
+
+        // 回答问题时断网：本机不知道问了什么，不能当成新的成绩
+        let before = state(workout)
+        cloud.replies = [.success(#"[{"do":"ask","note":"哪个动作？"}]"#), .failure(.slow)]
+        _ = await failure { _ = try await logger.handle("记一组飞鸟") }
+        let answer = await failure { _ = try await logger.handle("20公斤10个") }
+        XCTAssertEqual(answer, "Claude 太久没回答，请把整句话再说一次")
+        XCTAssertEqual(state(workout), before)
+
+        _ = try await say("再来一组", #"[{"do":"addSets"}]"#)
+        XCTAssertNil(UserDefaults.standard.string(forKey: Pref.voiceProblem), "连上后就不再提示")
+    }
+
+    /// 没用云端时，说计划的话不能当成今天的成绩
+    func testPhoneNeverLogsPlans() async throws {
+        let workout = try workout("bench_press"), before = state(workout)
+        logger.cloud = { nil }
+        for text in ["以后周一卧推改成5组8个", "计划里卧推改成80公斤5个", "from now on bench 5 sets of 5", "change push day bench to 5 sets of 8"] {
+            let got = await failure { _ = try await logger.handle(text) }
+            XCTAssertEqual(got, VoiceError.needsCloud.message, text)
+        }
+        XCTAssertEqual(state(workout), before)
+    }
+
+    // MARK: - 长期计划
+
+    func testPlanWaitsForConfirmation() async throws {
+        let workout = try workout("bench_press"), program = try program(), before = plan(program)
+        let reply = #"[{"do":"plan.set","day":"\#(weekday(1))","exercise":"杠铃卧推","number":5},{"do":"plan.replace","day":"\#(weekday(1))","exercise":"哑铃飞鸟","to":"绳索夹胸"}]"#
+        cloud.replies = [.success(reply)]
+        let said = await failure { _ = try await logger.handle("以后推日卧推改五组，飞鸟换成绳索夹胸") }
+        XCTAssertTrue(said.hasPrefix("要改长期计划，请打开 App 确认。"), said)
+        guard case .confirm(let change) = logger.phase else { return XCTFail("\(logger.phase)") }
+        XCTAssertEqual(change.count, 3)
+        XCTAssertEqual(change.rows.count, 2)
+        XCTAssertEqual(change.rows[0].before, "杠铃卧推 4 组 × 8 次")
+        XCTAssertEqual(change.rows[0].after, "杠铃卧推 5 组 × 8 次")
+        XCTAssertEqual(plan(program), before, "确认前不能动")
+
+        _ = try? await logger.handle("撤销")
+        XCTAssertEqual(plan(program), before)
+        XCTAssertNil(logger.change)
+        guard case .idle = logger.phase else { return XCTFail("\(logger.phase)") }
+
+        cloud.replies = [.success(reply)]
+        _ = await failure { _ = try await logger.handle("以后推日卧推改五组，飞鸟换成绳索夹胸") }
+        // 说「可以」也行，不用再问模型
+        _ = try await logger.handle("可以")
+        XCTAssertEqual(cloud.prompts.count, 2)
+        let changed = plan(program)
+        XCTAssertEqual(changed.filter { $0.hasPrefix("推日 bench_press 5×8 ") && !$0.contains("db_fly") }.count, 3, "\(changed)")
+        XCTAssertEqual(changed.filter { $0.hasPrefix("腿日") }, before.filter { $0.hasPrefix("腿日") })
+        XCTAssertEqual(state(workout).count, 1, "今天的训练不变")
+        logger.undo()
+        XCTAssertEqual(plan(program), before)
+    }
+
+    /// 一句话里既有今天的，又有以后的
+    func testTodayAndPlanTogether() async throws {
+        let workout = try workout("bench_press"), program = try program(), before = (state(workout), plan(program))
+        let reply = #"[{"do":"log","sets":[{"reps":8}]},{"do":"plan.remove","day":"全部","exercise":"哑铃飞鸟"}]"#
+        cloud.replies = [.success(reply)]
+        _ = await failure { _ = try await logger.handle("做了8个，以后都不做飞鸟了") }
+        XCTAssertTrue(state(workout)[0].contains("✓60×8"))
+        logger.decline()
+        XCTAssertTrue(state(workout)[0].contains("✓60×8"), "不改计划，今天的留着")
+        XCTAssertEqual(plan(program), before.1)
+        logger.undo()
+        XCTAssertEqual(state(workout), before.0)
+
+        cloud.replies = [.success(reply)]
+        _ = await failure { _ = try await logger.handle("做了8个，以后都不做飞鸟了") }
+        logger.confirm()
+        XCTAssertFalse(plan(program).contains { $0.contains("db_fly") })
+        logger.undo()
+        XCTAssertEqual(state(workout), before.0)
+        XCTAssertEqual(plan(program), before.1)
+    }
+
+    /// 等确认时计划在别处改过，就不能再写
+    func testPlanChangedMeanwhile() async throws {
+        _ = try workout("bench_press")
+        let program = try program()
+        cloud.replies = [.success(#"[{"do":"plan.set","day":"全部","exercise":"杠铃深蹲","sets":[{"weight":100}]}]"#)]
+        _ = await failure { _ = try await logger.handle("深蹲以后都用100公斤") }
+        let leg = try XCTUnwrap(program.sortedDays.first { $0.title == "腿日" })
+        leg.items = [PlannedExercise("squat", 3, 3)]
+        let before = plan(program)
+        logger.confirm()
+        XCTAssertEqual(plan(program), before)
+        guard case .failed = logger.phase else { return XCTFail("\(logger.phase)") }
+    }
+
+    func testPlanAlreadyLikeThat() async throws {
+        _ = try workout("bench_press")
+        let before = plan(try program())
+        cloud.replies = [.success(#"[{"do":"plan.set","day":"全部","exercise":"杠铃卧推","number":4}]"#)]
+        let got = await failure { _ = try await logger.handle("以后卧推都做4组") }
+        XCTAssertEqual(got, "计划本来就是这样，没有改动")
+        XCTAssertEqual(plan(try XCTUnwrap(ProgramService.active(in: context))), before)
+    }
+
+    /// 正在练的这次、已经练完的，都不改
+    func testPlanLeavesPastAndRunningDays() throws {
+        let workout = try workout("bench_press"), program = try program(), days = program.sortedDays
+        (days[0].statusRaw, workout.programDayID) = (ProgramDay.Status.done.rawValue, days[2].id)
+        var editor = editor(program, workout)
+        try editor.apply(command(.planAdd, day: weekday(1), exercise: "俯卧撑", sets: [.init(reps: 15)], number: 3))
+        let undo = try XCTUnwrap(editor.change).apply(in: context)
+        XCTAssertEqual(days.filter { $0.items.contains { $0.exerciseKey == "push_up" } }.map(\.week), [3])
+        XCTAssertEqual(undo?(), true)
+        XCTAssertFalse(days.contains { $0.items.contains { $0.exerciseKey == "push_up" } })
+    }
+
+    func testMovesDays() throws {
+        let workout = try workout("bench_press"), program = Program(name: "p", startDate: Date(), weeks: 2)
+        context.insert(program)
+        // 2026-12-30 是周三
+        let wednesday = try XCTUnwrap(Calendar.training.date(from: DateComponents(year: 2026, month: 12, day: 30)))
+        for (i, offset) in [2, 5, 9, 12].enumerated() {   // 周五、周一、周五、周一
+            let day = ProgramDay(order: i, week: 1, title: i % 2 == 0 ? "腿日" : "推日", date: Calendar.training.day(wednesday, offset: offset), items: [PlannedExercise("squat", 5, 5)])
+            context.insert(day)
+            day.program = program
+        }
+        func move(_ from: String, _ to: String) throws -> PlanChange? {
+            var editor = PlanEditor(program, resolver: resolver(workout), today: wednesday)
+            try editor.apply(command(.planMoveDay, to: to, day: from))
+            return editor.change
+        }
+        func offsets() -> [Int] { program.sortedDays.map { Calendar.training.dateComponents([.day], from: wednesday, to: $0.date).day! } }
+        let saturday = try XCTUnwrap(move("周五", "周六"))
+        let undo = saturday.apply(in: context)
+        XCTAssertEqual(offsets(), [3, 5, 10, 12])
+        XCTAssertEqual(saturday.warnings, [])
+        XCTAssertEqual(undo?(), true)
+        XCTAssertEqual(offsets(), [2, 5, 9, 12])
+        // 这周二已经过去，只能从下周开始；和别的训练撞在一天要提醒
+        let tuesday = try XCTUnwrap(move("周五", "周二"))
+        XCTAssertEqual(tuesday.count, 1)
+        XCTAssertEqual(tuesday.warnings.count, 1)
+        XCTAssertEqual(try move("周五", "周一")?.warnings.count, 2)
+        XCTAssertThrowsError(try move("周四", "周五"))
+        XCTAssertThrowsError(try move("周五", "周五"))
+    }
+
+    func testPlanAsksWhenUnclear() throws {
+        let workout = try workout("bench_press"), program = try program()
+        for bad in [
+            command(.planAdd, day: "全部", exercise: "俯卧撑"), command(.planSet, day: weekday(1), exercise: "杠铃卧推"), command(.planReplace, to: "哑铃飞鸟", day: weekday(1), exercise: "杠铃卧推"),
+            command(.planRemove, day: weekday(3), exercise: "杠铃深蹲"), command(.planRemove, day: weekday(1), exercise: "杠铃深蹲"), command(.planSet, day: weekday(2), exercise: "杠铃卧推", number: 5),
+            command(.planSet, day: "明天", exercise: "杠铃卧推", number: 5), command(.planSet, day: weekday(1), exercise: "杠铃卧推", number: 99),
+        ] {
+            var editor = editor(program, workout)
+            XCTAssertThrowsError(try editor.apply(bad), "\(bad)")
+            XCTAssertNil(editor.change)
+        }
+    }
+
+    private func resolver(_ workout: Workout) -> CloudResolver { CloudResolver(interpreter: VoiceInterpreter(workout: workout, current: workout.sortedEntries.first, context: context), unit: .kg) }
+    private func editor(_ program: Program, _ workout: Workout) -> PlanEditor { PlanEditor(program, resolver: resolver(workout)) }
+    private func command(_ kind: CloudCommand.Kind, to: String = "", day: String = "", exercise: String = "", sets: [CloudCommand.Row] = [], number: Double = -1) -> CloudCommand {
+        CloudCommand(kind: kind, exercise: exercise, to: to, day: day, sets: sets, number: number)
+    }
+}
