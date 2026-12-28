@@ -119,7 +119,7 @@ struct TrainingStatus: View {
     }
 }
 
-/// 正在听、没听懂
+/// 正在听、没听懂、要再问一句
 private struct VoiceStatusRow: View {
     let voice: RestActivityAttributes.Voice
     var body: some View {
@@ -127,7 +127,7 @@ private struct VoiceStatusRow: View {
             Image(systemName: symbol).font(.title2).foregroundStyle(Color.brand).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(voice.text.isEmpty ? tr("正在听…") : voice.text).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
-                Text(VoiceExample.text).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                Text(hint).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
@@ -137,7 +137,21 @@ private struct VoiceStatusRow: View {
         // 和休息状态一样高，切换时卡片不跳
         .frame(minHeight: 56)
     }
-    private var symbol: String { voice.phase == .listening ? "waveform" : "exclamationmark.circle.fill" }
+    private var symbol: String {
+        switch voice.phase {
+        case .listening: "waveform"
+        case .question: "questionmark.circle.fill"
+        case .confirm: "calendar.badge.clock"
+        default: "exclamationmark.circle.fill"
+        }
+    }
+    private var hint: String {
+        switch voice.phase {
+        case .question: tr("点麦克风回答")
+        case .confirm: tr("改长期计划：点卡片打开 App 确认")
+        default: VoiceExample.text
+        }
+    }
 }
 
 /// 手机锁着时，系统要先认出面容或指纹才会执行按钮

@@ -25,4 +25,13 @@ final class ScriptedSpeech: SpeechSource {
     }
     func close(_ tone: CuePlayer.Tone?) { task?.cancel() }
 }
+
+/// 界面测试用：启动参数 `-cloudReply <base64>` 代替 Claude 或 GPT 的回答，不联网
+@MainActor
+struct ScriptedCloud: CloudVoice {
+    static var reply: Data? { UserDefaults.standard.string(forKey: "cloudReply").flatMap { Data(base64Encoded: $0) } }
+    let provider = VoiceProvider.claude
+    let reply: Data
+    func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand] { try JSONDecoder().decode(CloudAnswer.self, from: reply).actions }
+}
 #endif

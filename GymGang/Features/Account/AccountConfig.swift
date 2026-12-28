@@ -40,22 +40,12 @@ enum AccountConfig {
     }
 }
 
-/// 登录凭证存在钥匙串：重启后解锁过一次才能读，不随备份转到别的手机
+/// 登录凭证
 enum AccountKeychain {
-    private static var query: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "\(Bundle.main.bundleIdentifier ?? "app").account", kSecAttrAccount: "token"]
-    }
-    static func read() -> String? {
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query.merging([kSecReturnData: true]) { $1 } as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-    static func write(_ token: String) -> Bool {
-        delete()
-        let item = query.merging([kSecValueData: Data(token.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 }
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
-    }
-    static func delete() { SecItemDelete(query as CFDictionary) }
+    private static let item = KeychainItem(service: "account", account: "token")
+    static func read() -> String? { item.read() }
+    static func write(_ token: String) -> Bool { item.write(token) }
+    static func delete() { item.delete() }
 }
 
 /// 账号相关的文件：Application Support/Account

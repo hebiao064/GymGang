@@ -13,6 +13,8 @@ struct LogSetIntent: AppIntent {
         let note: VoiceLogger.Note
         do {
             note = try await VoiceLogger.shared.handle(phrase)
+        } catch let question as VoiceQuestion {
+            throw $phrase.needsValueError(IntentDialog(stringLiteral: question.text))
         } catch VoiceError.notUnderstood(let text) {
             throw $phrase.needsValueError(IntentDialog(stringLiteral: VoiceError.notUnderstood(text).message + tr("，再说一次重量和次数")))
         }

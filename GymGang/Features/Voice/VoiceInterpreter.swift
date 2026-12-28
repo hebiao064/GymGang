@@ -9,7 +9,7 @@ struct VoiceIntent: Equatable {
     var newExercise = ""
 }
 
-/// 把一句话变成 VoiceAction。常用说法靠规则，马上有结果，没有网络也行；规则不认识的交给大模型分类，再在这里核对。
+/// 不用云端模型时，把一句话变成 VoiceAction。常用说法靠规则，马上有结果，没有网络也行；规则不认识的交给手机自带的模型分类，再在这里核对。
 @MainActor
 struct VoiceInterpreter {
     let workout: Workout
@@ -54,10 +54,32 @@ struct VoiceInterpreter {
         static let change = #"换|删|去掉|不做|不练|不想|取消|\bswap\b|\breplace\b|\bremove\b|\bdelete\b|\bswitch\b|\bskip\b|\bcancel\b|\bscratch\b|\bundo\b"#
         /// 「换成 60 公斤，8 个」说的是重量
         static let newWeight = #"(换(成|到|了)?|switch(ed)? to)\s*([\d.]+|[一二两三四五六七八九十百]+)\s*(公斤|千克|斤|磅|kg|lbs?|pounds?|的|[，,\s]\s*\S)"#
+        /// 说的是以后的安排。本机这套改不了长期计划，不能当成今天的成绩记下来
+        static let plan = #"计划|以后|今后|每周|每个?星期|下周|长期|(周|星期|礼拜)[一二三四五六日天]|\b(from now on|for good|every week|next week|going forward|my plan|the plan|program)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(push|pull|leg) day\b|[推拉腿]日"#
+        static let yes = #"^\s*(嗯|对|好|好的|是|是的|可以|行|确认|确定|没错|没问题|改吧|就这样|yes|yeah|yep|ok|okay|sure|confirm|do it|go ahead)[，,。.!！\s]*(确认|改吧|好的|可以|please|do it|go ahead)?[。.!！]?\s*$"#
+        static let no = #"^\s*(不|不用|不用了|不要|不改|不改了|不是|算了|取消|no|nope|never mind|cancel|don'?t)[，,。.!！\s]*(算了|不改了|取消|thanks)?[。.!！]?\s*$"#
         static let aMinute = #"\b(another|a|one more|1 more)\s+minute\b"#
     }
 
     private func says(_ pattern: String, _ text: String) -> Range<String.Index>? { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) }
+
+    // MARK: - 不用大模型也不会听错的
+
+    /// 整句话就是一个命令，或者就是一组完整的成绩。这些不用等网络，也不花钱。
+    func plain(_ text: String) -> VoiceAction? {
+        if says(Say.undo, text) != nil { return .undo }
+        if says(Say.skip, text) != nil { return .skipRest }
+        if says(Say.finish, text) != nil { return .finishWorkout }
+        guard says(Say.plan, text) == nil, says(Say.change, text) == nil, says(Say.question, text) == nil, says(Say.correct, text) == nil, says(Say.add, text) == nil, says(Say.time, text) == nil,
+              case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return nil }
+        return .log(result, entry)
+    }
+
+    /// 回答「要不要这样改」；说的是别的就返回 nil
+    func answer(_ text: String) -> Bool? { says(Say.yes, text) != nil ? true : says(Say.no, text) != nil ? false : nil }
+
+    /// 想改以后的安排
+    func saysPlan(_ text: String) -> Bool { says(Say.plan, text) != nil }
 
     // MARK: - 规则
 
@@ -138,7 +160,7 @@ struct VoiceInterpreter {
             if values.rpe == 0 { values.rpe = set.rpe }
             return .correct(values, set)
         }
-        guard var result = SpokenSetParser.parse(rest, in: context) else { return nil }
+        guard var result = SpokenSetParser.parse(rest, in: context), result.sets.allSatisfy({ $0.weightKg >= 0 && $0.reps <= 500 }) else { return nil }   // 「50 12个」会连成 5012
         // 光一个「一」多半是别的意思，例如 that last one
         if entry.mode.usesReps, result.sets.count == 1, result.sets[0].reps == 1, !SpokenSetParser.saysWork(rest) { return nil }
         // 可能说的是别的动作，再让大模型看一眼
@@ -156,7 +178,7 @@ struct VoiceInterpreter {
         return !SpokenSetParser.saysWork(text.replacingOccurrences(of: Say.amountOfTime, with: " ", options: [.regularExpression, .caseInsensitive]))
     }
 
-    private func lastDone(_ entry: WorkoutEntry?) -> SetEntry? {
+    func lastDone(_ entry: WorkoutEntry?) -> SetEntry? {
         (entry?.sortedSets ?? workout.completedSets).filter { $0.isCompleted && $0.completedAt != nil }.max { ($0.completedAt!, $0.order) < ($1.completedAt!, $1.order) }
     }
 
@@ -340,7 +362,7 @@ struct VoiceInterpreter {
     }
 
     /// 只说了一部分时找最接近的；isGuess 表示不太确定
-    private func exerciseNamed(_ name: String) -> (exercise: Exercise, isGuess: Bool)? {
+    func exerciseNamed(_ name: String) -> (exercise: Exercise, isGuess: Bool)? {
         if let what = mention(in: name)?.what {
             switch what {
             case .exercise(let exercise): return (exercise, false)

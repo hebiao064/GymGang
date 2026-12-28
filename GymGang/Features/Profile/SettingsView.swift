@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage(Pref.countUpAlert) private var countUpAlert = 0
     @AppStorage(Pref.voiceCues) private var voiceCues = false
     @AppStorage(Pref.voiceLanguage) private var voiceLanguage = SpeechLanguage.auto
+    @AppStorage(Pref.voiceProvider) private var voiceProvider = VoiceProvider.onDevice
     @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
     @AppStorage(Pref.coachEnabled) private var coachEnabled = false
     @AppStorage(CoachPref.lowLessons) private var lowLessons = CoachPref.defaultLowLessons
@@ -54,11 +55,12 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink { VoiceProviderView() } label: { LabeledContent(tr("由谁听懂"), value: voiceProvider.title) }
                 Picker(tr("说话的语言"), selection: $voiceLanguage) { ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) } }
             } header: {
                 Text(tr("语音记组"))
             } footer: {
-                Text(tr("训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。"))
+                Text(tr("训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。选了 Claude 或 GPT 后，一句话可以说好几件事，也能改长期计划，例如「以后周一卧推改成 5 组」，改计划前会先让你确认。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。"))
             }
 
             Section {

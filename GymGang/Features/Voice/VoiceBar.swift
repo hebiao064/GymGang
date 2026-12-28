@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 训练页底部的语音记组状态：正在听、做好了要不要撤销、没听懂。没在用时不占地方。
+/// 训练页底部的语音记组状态：正在听、做好了要不要撤销、没把握再问一句、没听懂。没在用时不占地方。
 struct VoiceBar: View {
     @Environment(\.openURL) private var openURL
     private var logger: VoiceLogger { .shared }
@@ -11,14 +11,20 @@ struct VoiceBar: View {
         case .starting: listening("")
         case .listening(let text), .working(let text): listening(text)
         case .logged(let note):
-            card("checkmark.circle.fill", note.text, tr("要撤销吗？")) {
+            card("checkmark.circle.fill", note.text, note.warning ?? tr("要撤销吗？")) {
                 UndoButton(seconds: logger.undoWindow) { logger.undo() }.id(logger.logCount)
             }
         case .answer(let note):
-            card("checkmark.circle.fill", note.text, tr("完成")) {
+            card("checkmark.circle.fill", note.text, note.warning ?? tr("完成")) {
                 button(tr("关闭"), "xmark") { logger.dismiss() }
             }
             .task(id: logger.logCount) { await hide(after: 10) }
+        case .question(let question):
+            card("questionmark.circle.fill", question, tr("点麦克风回答"), lines: 4) {
+                button(tr("关闭"), "xmark") { logger.dismiss() }
+                button(tr("回答"), "mic.fill", prominent: true) { record() }
+            }
+        case .confirm(let change): PlanChangeCard(change: change, record: record)
         case .failed(let error):
             card("exclamationmark.circle.fill", error.message, error == .denied ? tr("到系统设置里打开后就能用") : VoiceExample.text) {
                 button(tr("关闭"), "xmark") { logger.dismiss() }
@@ -47,7 +53,7 @@ struct VoiceBar: View {
         }
     }
 
-    private func card(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder buttons: () -> some View) -> some View {
+    private func card(_ symbol: String, _ title: String, _ detail: String, lines: Int = 2, @ViewBuilder buttons: () -> some View) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.title3)
@@ -55,7 +61,7 @@ struct VoiceBar: View {
                 .symbolEffect(.variableColor.iterative, isActive: symbol == "waveform")
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(lines).minimumScaleFactor(0.8)
                 Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             .accessibilityElement(children: .combine)
@@ -77,6 +83,53 @@ struct VoiceBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+}
+
+/// 改长期计划前，先看改前改后
+private struct PlanChangeCard: View {
+    let change: PlanChange
+    let record: () -> Void
+    private var logger: VoiceLogger { .shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(tr("以后的计划这样改？"), systemImage: "calendar.badge.clock").font(.subheadline.weight(.semibold))
+                Spacer(minLength: 8)
+                // 也可以直接说「可以」或者换个改法
+                Button(tr("说一组"), systemImage: "mic.fill", action: record)
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 32)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(change.rows.enumerated()), id: \.offset) { _, row in line(row) }
+                    ForEach(change.warnings, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 220)
+            .fixedSize(horizontal: false, vertical: true)
+            Text(tr("「\(change.program)」里还没练的 \(change.count) 次会改，正在练的这次不变。")).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Button { logger.decline() } label: { Text(tr("不改")).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+                Button { logger.confirm() } label: { Text(tr("改计划")).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+        }
+        .padding(14)
+        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planChange")
+    }
+
+    private func line(_ row: PlanChange.Row) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.day).font(.caption).foregroundStyle(.secondary)
+            if let before = row.before { Text(before).font(.subheadline).strikethrough().foregroundStyle(.secondary).accessibilityLabel(tr("改前：\(before)")) }
+            if let after = row.after { Text(after).font(.subheadline.weight(.semibold)).accessibilityLabel(tr("改后：\(after)")) }
+        }
     }
 }
 
