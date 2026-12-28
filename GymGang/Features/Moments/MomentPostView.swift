@@ -443,7 +443,6 @@ struct MomentWaitingView: View {
 
     private var status: String {
         if let failure = item.failure { return tr("没发出去：\(AccountError(code: failure).localizedDescription)") }
-        if let at = item.publishAt, at > .now { return tr("\(at.formatted(date: .omitted, time: .shortened)) 发出") }
         return tr("联网后发出")
     }
 }

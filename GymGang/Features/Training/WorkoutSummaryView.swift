@@ -33,7 +33,7 @@ struct WorkoutSummaryView: View {
         .onAppear(perform: open)
         .onDisappear { VoiceLogger.shared.page = nil }
         .task { summary = await WorkoutSummary.load(workoutID: workout.id, container: context.container) }
-        .sheet(isPresented: $signingIn, onDismiss: flow.signedIn) { NavigationStack { AccountView() } }
+        .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
         .asksPublicName($isNaming) { finish(.share) }
     }
 
@@ -54,8 +54,8 @@ struct WorkoutSummaryView: View {
                     }
                 }
                 .padding(.horizontal, 10).padding(.top, 8)
-                if !draft.isSettled { note(draft).padding(.top, 16) }
-                if AccountConfig.isAvailable { sharingNotes(draft).padding(.top, 10) }
+                note(draft).padding(.top, 16)
+                if AccountConfig.isAvailable, MomentStore.shared.isSignedIn, MomentStore.shared.hasName { sharedName.padding(.top, 10) }
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
@@ -77,24 +77,22 @@ struct WorkoutSummaryView: View {
             if !writing {
                 VStack(spacing: 0) {
                     HStack(spacing: 8) {
-                        if canShare(draft) { target(draft) }
+                        if AccountConfig.isAvailable { target(draft) }
                         Spacer(minLength: 0)
                         MicKey()
                     }
                     // 左边没有字时，话筒浮在内容上
-                    endings(draft)
+                    endings
                         .padding(.vertical, 12)
-                        .background { if !canShare(draft) { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) } }
+                        .background { if !AccountConfig.isAvailable { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) } }
                 }
                 .padding(.horizontal, 14)
-                .background { if canShare(draft) { Color.page.ignoresSafeArea(edges: .bottom) } }
+                .background { if AccountConfig.isAvailable { Color.page.ignoresSafeArea(edges: .bottom) } }
             }
         }
         .overlay(alignment: .bottom) { VoicePanel() }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
-
-    private func canShare(_ draft: FinishFlow.Draft) -> Bool { AccountConfig.isAvailable && !draft.isSettled }
 
     /// 会发给谁，一直停在「结束并分享」上面
     @ViewBuilder private func target(_ draft: FinishFlow.Draft) -> some View {
@@ -114,8 +112,8 @@ struct WorkoutSummaryView: View {
     }
 
     /// 两个按钮并排、一样大。字太大放不下时上下排
-    private func endings(_ draft: FinishFlow.Draft) -> some View {
-        let canShare = canShare(draft), layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
+    private var endings: some View {
+        let canShare = AccountConfig.isAvailable, layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Button(tr("结束", "finish")) { finish(.save) }.buttonStyle(MainButtonStyle(canShare ? .quiet : .main)).accessibilityIdentifier("finishWorkout")
             if canShare { Button(tr("结束并分享")) { finish(.share) }.buttonStyle(.main).accessibilityIdentifier("finishAndShare") }
@@ -124,7 +122,7 @@ struct WorkoutSummaryView: View {
 
     /// 发到广场的才有自己的网页，成绩图上的二维码打开它；没发的会打开 App 介绍
     private func publicPostID(_ draft: FinishFlow.Draft) -> String? {
-        MomentStore.shared.isSignedIn && (draft.scope ?? MomentPref.scope) == .everyone && !draft.isSettled ? draft.postID.uuidString.lowercased() : nil
+        MomentStore.shared.isSignedIn && (draft.scope ?? MomentPref.scope) == .everyone ? draft.postID.uuidString.lowercased() : nil
     }
 
     /// 一个大数字，其余退后
@@ -197,28 +195,20 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    /// 用什么名字发、没点按钮就离开会怎样
-    @ViewBuilder private func sharingNotes(_ draft: FinishFlow.Draft) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if draft.isSettled {
-                Text(tr("这条已经在朋友圈里改过，这里不会再动它。"))
-            } else if MomentStore.shared.isSignedIn {
-                let name = MomentStore.shared.me?.person.name ?? ""
-                if MomentStore.shared.hasName { Text(tr("分享时用「\(name.isEmpty ? nickname : name)」这个名字。")) }
-                if draft.isAutomatic, let scope = draft.scope, flow.postsAlone { Text(tr("没点按钮就离开，10 分钟后会自动发到\(scope.title)，只有训练成绩，不带文字和照片。")) }
-            }
-        }
-        .font(.footnote)
-        .foregroundStyle(Color.ink2)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
+    private var sharedName: some View {
+        let name = MomentStore.shared.me?.person.name ?? ""
+        return Text(tr("分享时用「\(name.isEmpty ? nickname : name)」这个名字。"))
+            .font(.footnote)
+            .foregroundStyle(Color.ink2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
     }
 
     // MARK: 操作
 
     private func open() {
         flow.begin(workout, at: workout.endedAt ?? Date())
-        if MomentStore.shared.isSignedIn { UserDefaults.standard.set(true, forKey: MomentPref.knowsSharing) }
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
         let rows = workout.sortedEntries.enumerated().compactMap { index, entry -> Row? in
@@ -233,10 +223,10 @@ struct WorkoutSummaryView: View {
 
     private func finish(_ ending: FinishFlow.Ending) {
         // 连点时第二下已经结束了
-        guard let draft = flow.draft, flow.isFinishing(workout) else { return }
+        guard flow.isFinishing(workout) else { return }
         TrainingKeyboard.hide()
         VoiceLogger.shared.stop()
-        if ending == .share, !draft.isSettled {
+        if ending == .share {
             // 登录好了回到这一页，看过发到哪里再点一次
             if !MomentStore.shared.isSignedIn { return signingIn = true }
             if !MomentStore.shared.hasName { return isNaming = true }
@@ -254,13 +244,12 @@ struct WorkoutSummaryView: View {
             Task { VoiceLogger.shared.dismiss(); flow.resume(workout) }
             return done(tr("接着练"))
         }
-        let isSettled = flow.draft?.isSettled == true
-        if !isSettled, says(#"^\s*(不发|别发|不要发)|\bdon'?t (post|share)\b"#) { flow.draft?.postsOnLeaving = false; return done(tr("不发，只保存在训练记录里")) }
-        if MomentStore.shared.isSignedIn, !isSettled {
+        if says(#"^\s*(不发|别发|不要发)|\bdon'?t (post|share)\b"#) { return done(tr("不发，只保存在训练记录里")) }
+        if MomentStore.shared.isSignedIn {
             if says(#"^\s*(发到?|改成?)(给)?朋友|\b(post|share) (it )?(to|with) friends\b"#) { flow.draft?.scope = .friends; return done(tr("选了朋友，点「结束并分享」就发")) }
             if says(#"^\s*(发到?|改成?)广场|\b(post|share) (it )?(to|with) (the )?(plaza|everyone)\b"#) { flow.draft?.scope = .everyone; return done(tr("选了广场，点「结束并分享」就发")) }
         }
-        if !isSettled, AccountConfig.isAvailable, says(#"^\s*((完成|结束)(训练)?(并|，|,)?)?(分享|发布)[。.!！]?\s*$|^\s*(finish (and|&) )?(share|post)( it)?[.!]?\s*$"#) { Task { finish(.share) }; return done(tr("结束并分享")) }
+        if AccountConfig.isAvailable, says(#"^\s*((完成|结束)(训练)?(并|，|,)?)?(分享|发布)[。.!！]?\s*$|^\s*(finish (and|&) )?(share|post)( it)?[.!]?\s*$"#) { Task { finish(.share) }; return done(tr("结束并分享")) }
         if says(#"^\s*(完成|好了|结束)[。.!！]?\s*$|^\s*(done|finish)[.!]?\s*$"#) { Task { finish(.save) }; return done(tr("结束", "finish")) }
         let old = flow.draft?.text ?? ""
         flow.draft?.text = String((old.isEmpty ? text : old + "\n" + text).prefix(500))

@@ -8,13 +8,11 @@ enum MomentTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum MomentPref {
-    static let autoPost = "moments.autoPost"       // Bool，练完自动发，默认 true
-    static let autoScope = "moments.autoScope"     // MomentScope，自动发到哪里，默认广场
-    static let knowsSharing = "moments.knowsSharing" // Bool，在总结页见过「发到广场」。没见过的，手表和锁屏结束训练时不替 TA 发
+    // 旧版的 moments.autoPost（练完自动发）不再用，值留着：设置会同步，别的手机上的旧版还认它
+    static let defaultScope = "moments.autoScope"  // MomentScope，总结页上先选好分享给谁，默认广场
     static let namedFor = "moments.namedFor"     // String，账号编号。这个账号确认过别人看到的名字，只是还没传上去
     static let tab = "moments.tab"                 // MomentTab，上次看的页
-    static var isAutoPosting: Bool { UserDefaults.standard.object(forKey: autoPost) as? Bool ?? true }
-    static var scope: MomentScope { UserDefaults.standard.string(forKey: autoScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
+    static var scope: MomentScope { UserDefaults.standard.string(forKey: defaultScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
 }
 
 /// 朋友圈的内容。同一条动态只存一份，各页只记 id，赞一下处处都变。
@@ -63,6 +61,7 @@ final class MomentStore {
             feeds[tab] = Feed(ids: saved.map(\.id))
         }
         Task { await loadMe() }
+        FinishFlow.shared.cancelAutomaticPost()
         outbox.send()
     }
 
@@ -207,13 +206,9 @@ final class MomentStore {
         guard let id = UUID(uuidString: postID) else { return }
         forget(postID)
         outbox.remove(id)
-        FinishFlow.shared.postDeleted(id)
     }
     /// 写好的或改好的
-    func send(_ item: MomentOutbox.Item) {
-        outbox.add(item)
-        FinishFlow.shared.postEdited(item.id)
-    }
+    func send(_ item: MomentOutbox.Item) { outbox.add(item) }
     private func forget(_ id: String) {
         posts[id] = nil
         for tab in MomentTab.allCases { feeds[tab]?.ids.removeAll { $0 == id } }

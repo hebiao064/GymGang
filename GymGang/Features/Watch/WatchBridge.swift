@@ -205,7 +205,7 @@ final class WatchBridge {
             restTimer?.stop()
             fill(workout, result)
             WorkoutService.finish(workout, in: context, at: result.endedAt)
-            // 手机上正看着就在总结页里选，否则按默认的发
+            // 手机上正看着就在总结页里选；没看着的，回来时再打开总结页
             if !showing || UIApplication.shared.applicationState != .active { FinishFlow.shared.finishedElsewhere(workout) }
             if showing { session?.presented = workout }
         }

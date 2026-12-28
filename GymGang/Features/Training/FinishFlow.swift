@@ -4,8 +4,8 @@ import SwiftData
 import UIKit
 import UserNotifications
 
-/// 从点「结束」到真正保存、发出去之间的这段时间。
-/// 这时还能接着练；离开 App 十分钟没回来，就按默认的样子自动结束并发出。
+/// 从练完到真正保存之间的这段时间。这时还能接着练；离开 App 十分钟没回来就算结束，只保存。
+/// 只有点了「结束并分享」才发到朋友圈。没点之前什么都不上传、不排队、不定时。
 @MainActor @Observable
 final class FinishFlow {
     static let shared = FinishFlow()
@@ -16,36 +16,27 @@ final class FinishFlow {
         var endedAt: Date
         /// 要跟着动态发出去的文字。训练里的心得只给自己看，不会自动带过来
         var text = ""
-        /// 「结束并分享」发到哪里。旧版存下的可能是空的，那时表示不发
+        /// 「结束并分享」发到哪里。旧版存下的可能是空的，那时按默认的选
         var scope: MomentScope?
-        /// 什么按钮都没点就离开，到点要不要替人发
-        var postsOnLeaving: Bool?
         var photos: [MomentPhoto] = []
         var card: MomentCard?
-        /// 离开 App 之后，到这个时间就自动完成
+        /// 离开 App 之后，到这个时间就算结束
         var deadline: Date?
-        /// 已经排队或传给服务器了，不发的话要去删掉
-        var isScheduled = false
-        /// 在朋友圈里改过，以那边改的为准，这里不再动它
-        var isSettled = false
-        var isAutomatic: Bool { scope != nil && postsOnLeaving != false }
+        /// 只有旧版存下的才有：排好了自动发、在朋友圈里又改过
+        var isScheduled: Bool?, isSettled: Bool?
     }
 
     /// 怎么离开总结页的
     enum Ending {
-        /// 点了「结束」：只保存，绝不发
+        /// 点了「结束」，或者没点就开始了下一次训练：只保存，绝不发
         case save
         /// 点了「结束并分享」：保存，照选的范围发出去
         case share
-        /// 没点按钮就开始了下一次训练：和离开 App 一样，只发训练卡片
-        case next
     }
 
     /// 离开多久算不回来了
     nonisolated static let grace: TimeInterval = 600
-    /// 服务器最多替人留一小时
-    nonisolated static let longestWait: TimeInterval = 3600
-    private static let file = "finishing.json", notificationID = "moment-auto"
+    private static let file = "finishing.json"
 
     var draft: Draft? { didSet { if draft != oldValue { save() } } }
     /// 打开总结页，由界面设置；打不开时返回 false
@@ -53,7 +44,6 @@ final class FinishFlow {
     // 测试时可以换掉
     @ObservationIgnored lazy var outbox = MomentStore.shared.outbox
     @ObservationIgnored var isSignedIn = { MomentStore.shared.isSignedIn }
-    @ObservationIgnored var hasName = { MomentStore.shared.hasName }
     @ObservationIgnored var isInFront = { UIApplication.shared.applicationState == .active }
 
     private init() { draft = AccountFiles.read(Draft.self, Self.file) }
@@ -62,29 +52,20 @@ final class FinishFlow {
 
     func isFinishing(_ workout: Workout) -> Bool { draft?.workoutID == workout.id }
 
-    private var isAutomatic: Bool { isSignedIn() && MomentPref.isAutoPosting }
-
-    /// 看过一次总结页、知道会发出去，也确认过别人看到的名字，才替人自动发
-    var postsAlone: Bool { isSignedIn() && hasName() && UserDefaults.standard.bool(forKey: MomentPref.knowsSharing) }
-
     // MARK: 总结页
 
     func begin(_ workout: Workout, at date: Date) {
         guard !isFinishing(workout) else { return }
         try? workout.modelContext?.save()
         LiveActivityController.end()
-        draft = Draft(workoutID: workout.id, endedAt: date, scope: MomentPref.scope, postsOnLeaving: isAutomatic, card: MomentCard(workout, until: date))
+        draft = Draft(workoutID: workout.id, endedAt: date, scope: MomentPref.scope, card: MomentCard(workout, until: date))
     }
-
-    /// 在总结页里登录好了：没点按钮就离开时，按设置里的来
-    func signedIn() { if isSignedIn() { draft?.postsOnLeaving = isAutomatic } }
 
     /// 接着练：什么都没保存，也不会发
     func resume(_ workout: Workout) {
         guard let draft, isFinishing(workout) else { return }
         keepText(draft, in: workout)
         close(draft)
-        withdraw(draft)
         LiveActivityController.start(workout)
     }
 
@@ -92,13 +73,10 @@ final class FinishFlow {
     func complete(_ workout: Workout, in context: ModelContext, _ ending: Ending) {
         guard let draft, isFinishing(workout) else { return }
         end(workout, draft, in: context)
-        let posts = switch ending {
-        case .save: false
-        case .share: isSignedIn() && !draft.isSettled
-        case .next: draft.isAutomatic && !draft.isSettled && postsAlone
-        }
-        close(draft, keepsPhotos: posts && ending == .share)
-        if posts { outbox.add(Self.item(draft, isConfirmed: ending == .share)) } else { withdraw(draft) }
+        let posts = ending == .share && isSignedIn()
+        close(draft, keepsPhotos: posts)
+        guard posts else { return }
+        outbox.add(.init(id: draft.postID, text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines), card: draft.card, scope: draft.scope ?? MomentPref.scope, photos: draft.photos, at: min(draft.endedAt, Date())))
     }
 
     private func end(_ workout: Workout, _ draft: Draft, in context: ModelContext) {
@@ -115,72 +93,22 @@ final class FinishFlow {
 
     private func close(_ draft: Draft, keepsPhotos: Bool = false) {
         self.draft = nil
-        removeNotification()
         if !keepsPhotos { outbox.dropFiles(draft.photos) }
-    }
-
-    private func withdraw(_ draft: Draft) { if draft.isScheduled, !draft.isSettled { outbox.remove(draft.postID) } }
-
-    private func removeNotification() {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
-        center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
-    }
-
-    /// 点了「结束并分享」才带文字和照片；没点就离开的，到点只发训练卡片
-    private static func item(_ draft: Draft, isConfirmed: Bool, publishAt: Date? = nil) -> MomentOutbox.Item {
-        .init(id: draft.postID, text: isConfirmed ? draft.text.trimmingCharacters(in: .whitespacesAndNewlines) : "", card: draft.card, scope: draft.scope ?? MomentPref.scope, photos: isConfirmed ? draft.photos : [], at: min(draft.endedAt, Date()), publishAt: publishAt)
-    }
-
-    // MARK: 在朋友圈里动了这一条
-
-    /// 删掉了：离开时也不再自动发。还想发的话点「结束并分享」，算新的一条
-    func postDeleted(_ id: UUID) {
-        guard var draft, draft.postID == id else { return }
-        (draft.postsOnLeaving, draft.postID, draft.isScheduled, draft.isSettled) = (false, UUID(), false, false)
-        self.draft = draft
-        removeNotification()
-    }
-    func postEdited(_ id: UUID) {
-        guard draft?.postID == id else { return }
-        draft?.isSettled = true
-        removeNotification()
     }
 
     // MARK: 离开和回来
 
-    /// 总结页开着就离开了 App。先传给服务器，由它到点公开，这样 App 不用再醒来。
-    func suspend(now: Date = Date()) {
-        guard draft != nil else { return }
-        draft?.deadline = now.addingTimeInterval(Self.grace)
-        if schedule(), let draft, let scope = draft.scope { notify(draft, scope) }
-    }
+    /// 总结页开着就离开了 App：只记下时间，什么都不传
+    func suspend(now: Date = Date()) { draft?.deadline = now.addingTimeInterval(Self.grace) }
 
-    /// 到 deadline 自动发。上次离开时排好了、回来又改成不发的，去删掉
-    @discardableResult
-    private func schedule() -> Bool {
-        guard var draft, !draft.isSettled else { return false }
-        guard draft.isAutomatic, postsAlone else {
-            withdraw(draft)
-            // 删掉的编号服务器不会再收
-            if draft.isScheduled { (draft.postID, draft.isScheduled) = (UUID(), false) }
-            self.draft = draft
-            return false
-        }
-        draft.isScheduled = true
-        self.draft = draft
-        outbox.add(Self.item(draft, isConfirmed: false, publishAt: draft.deadline))
-        return true
-    }
-
-    /// 手表、锁屏或语音直接结束的训练。手机正开着就让人自己选，否则没有人看总结页，按默认的发
+    /// 手表、锁屏或语音直接结束的训练，已经存好了。手机正开着就打开总结页；没开着的，十分钟内回来也能看到，想发再点
     func finishedElsewhere(_ workout: Workout) {
         guard !workout.completedSets.isEmpty, !isFinishing(workout) else { return }
         if isInFront(), show?(workout) == true { return begin(workout, at: workout.endedAt ?? Date()) }
         #if DEBUG
         if DemoData.isEnabled { return }
         #endif
-        guard isAutomatic, postsAlone else { return }
+        guard isSignedIn() else { return }
         begin(workout, at: workout.endedAt ?? Date())
         suspend()
     }
@@ -191,15 +119,12 @@ final class FinishFlow {
         let id = draft.workoutID
         guard let workout = try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })).first else {
             close(draft)
-            withdraw(draft)
             return nil
         }
         guard let deadline = draft.deadline else { return workout }
         guard now >= deadline else {
-            // 正看着总结时不能到点就发出去，让服务器再等等；又离开时会重新算十分钟
-            self.draft?.deadline = now.addingTimeInterval(Self.longestWait)
-            if draft.isScheduled { schedule() }
-            removeNotification()
+            // 又离开时会重新算十分钟
+            self.draft?.deadline = nil
             return workout
         }
         end(workout, draft, in: context)
@@ -207,11 +132,14 @@ final class FinishFlow {
         return nil
     }
 
-    private func notify(_ draft: Draft, _ scope: MomentScope) {
-        let content = UNMutableNotificationContent()
-        content.title = tr("\(trName(draft.card?.name ?? ""))，练完了")
-        content.body = tr("10 分钟后发到\(scope.title)，只有训练成绩。点开可以改，也可以不发。")
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
+    /// 旧版没点按钮就离开，也会排好自动发。登录状态读出来以后调用一次：还没公开的撤回来，已经公开的、自己在朋友圈里改过的不动
+    func cancelAutomaticPost(now: Date = Date()) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["moment-auto"])
+        guard var draft, draft.isScheduled == true else { return }
+        if draft.isSettled != true, now < draft.deadline ?? .distantFuture { outbox.remove(draft.postID) }
+        // 服务器不再收删掉的编号；还想发的话是新的一条
+        (draft.postID, draft.isScheduled, draft.isSettled) = (UUID(), nil, nil)
+        self.draft = draft
     }
 }
 
