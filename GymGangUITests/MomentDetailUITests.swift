@@ -1,0 +1,168 @@
+import XCTest
+
+/// 朋友圈点进一条动态，看得到每个动作每一组。要先在本机运行开发服务器（Server/README.md），没有就跳过
+final class MomentDetailUITests: XCTestCase {
+    private let wait: TimeInterval = 40
+    private static let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"] ?? "http://localhost:8787"
+
+    override func setUp() { continueAfterFailure = false }
+
+    /// 直接调接口的用户
+    private struct Person {
+        var token = "", id = ""
+        init(_ login: String, name: String) async throws {
+            token = try await call("POST", "/v1/auth/dev", ["name": login, "device": "test"])["token"] as? String ?? ""
+            id = (try await call("PUT", "/v1/moments/me", ["name": name])["profile"] as? [String: Any])?["id"] as? String ?? ""
+        }
+        @discardableResult
+        func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+            var request = URLRequest(url: URL(string: MomentDetailUITests.server + path)!)
+            request.httpMethod = method
+            if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "\(method) \(path) \(String(decoding: data, as: UTF8.self))")
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        }
+        func post(_ text: String, _ card: [String: Any]) async throws { try await call("PUT", "/v1/moments/posts/\(UUID().uuidString.lowercased())", ["text": text, "scope": "public", "card": card]) }
+    }
+
+    private static let summary: [String: Any] = ["name": "推日", "sets": 17, "seconds": 3720, "volumeKg": 5230, "lift": "杠铃卧推", "liftKey": "bench_press", "equipment": "barbell", "mode": "weightReps", "weightKg": 80, "reps": 5, "isPounds": false]
+    private static var detailed: [String: Any] {
+        func set(_ kg: Double, _ reps: Int, warmup: Bool = false, seconds: Int = 0, meters: Double = 0) -> [String: Any] { ["weightKg": kg, "reps": reps, "durationSeconds": seconds, "distanceMeters": meters, "isWarmup": warmup] }
+        func exercise(_ key: String, _ name: String, _ equipment: String, _ mode: String, _ sets: [[String: Any]]) -> [String: Any] { ["key": key, "name": name, "equipment": equipment, "mode": mode, "sets": sets] }
+        return summary.merging(["exercises": [
+            exercise("bench_press", "杠铃卧推", "barbell", "weightReps", [set(20, 12, warmup: true), set(40, 8, warmup: true), set(60, 10), set(70, 8), set(80, 5)]),
+            exercise("incline_db_bench", "上斜哑铃卧推", "dumbbell", "weightReps", [set(26, 10), set(26, 10), set(26, 10)]),
+            exercise("", "阿哲自己编的绳索夹胸", "cable", "weightReps", [set(12.5, 15), set(12.5, 15), set(15, 12)]),
+            exercise("pull_up", "引体向上", "bodyweight", "bodyweight", [set(0, 10), set(5, 8), set(5, 8)]),
+            exercise("plank", "平板支撑", "bodyweight", "duration", [set(0, 0, seconds: 60), set(0, 0, seconds: 45)]),
+            exercise("treadmill_run", "跑步机跑步", "cardioMachine", "cardio", [set(0, 0, seconds: 1200, meters: 3200)]),
+        ]]) { $1 }
+    }
+
+    @MainActor
+    private func launch(_ login: String, _ args: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-server", Self.server, "-devLogin", login, "-moments.tab", "plaza"] + (args.contains("-appLanguage") ? [] : ["-appLanguage", "zh"]) + args
+        app.launch()
+        return app
+    }
+    @MainActor
+    private func snap(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "detail-\(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+    @MainActor
+    private func tap(_ button: XCUIElement, until next: XCUIElement, line: UInt = #line) {
+        for _ in 0..<4 {
+            if button.waitForExistence(timeout: 5) { button.tap() }
+            if next.waitForExistence(timeout: wait / 4) { return }
+        }
+        XCTFail("点了没有反应", line: line)
+    }
+    @MainActor
+    private func exercise(_ app: XCUIApplication, _ name: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'momentExercise' AND label CONTAINS %@", name)).firstMatch }
+
+    private func needsServer() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+    }
+
+    /// 朋友的动态：点卡片或文字进详情，看得到每一组；内置动作能点开，对方自己建的不能。以前的动态只有摘要
+    @MainActor
+    func testOpenSomeoneElsesWorkout() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "阿哲")
+        _ = try await Person("me-\(id)", name: "小满")
+        try await other.post("以前发的 \(id)", Self.summary)
+        try await other.post("今天很顺 \(id)", Self.detailed)
+
+        let app = launch("me-\(id)", "-tab", "2"), page = app.navigationBars["详情"], bench = exercise(app, "杠铃卧推"), card = app.buttons.matching(identifier: "momentCard").firstMatch
+        XCTAssertTrue(app.staticTexts["今天很顺 \(id)"].waitForExistence(timeout: wait))
+        XCTAssertFalse(bench.exists, "信息流里还是摘要")
+        snap("feed")
+        tap(card, until: bench)
+        XCTAssertTrue(page.exists)
+        for text in ["20 kg × 12", "60 kg × 10", "70 kg × 8", "80 kg × 5", "热身 2 组 + 3 组"] { XCTAssertTrue(bench.label.contains(text), "\(text)：\(bench.label)") }
+        XCTAssertTrue(exercise(app, "上斜哑铃卧推").label.contains("26 kg × 10, 3 组"), exercise(app, "上斜哑铃卧推").label)
+        snap("top")
+        let own = exercise(app, "阿哲自己编的绳索夹胸")
+        for _ in 0..<4 where !own.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertNotEqual(own.elementType, .button, "对方自己建的动作只看名称")
+        own.tap()
+        XCTAssertTrue(page.exists)
+        snap("middle")
+        let run = exercise(app, "跑步机跑步")
+        for _ in 0..<4 where !run.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(run.label.contains("20:00 · 3.2 km"), run.label)
+        XCTAssertTrue(exercise(app, "引体向上").label.contains("自重 + 5 kg × 8"), exercise(app, "引体向上").label)
+        snap("bottom")
+        tap(run, until: app.navigationBars.buttons.matching(NSPredicate(format: "label == '详情'")).firstMatch)
+        XCTAssertTrue(page.waitForNonExistence(timeout: wait))
+        snap("exercise")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: wait))
+        page.buttons.firstMatch.tap()
+
+        // 点文字也能进；以前的动态没有明细，照旧是摘要
+        let old = app.staticTexts["以前发的 \(id)"]
+        for _ in 0..<4 where !(old.exists && old.isHittable) { app.swipeUp(velocity: .slow) }
+        tap(old, until: page)
+        XCTAssertTrue(app.staticTexts["以前发的 \(id)"].waitForExistence(timeout: wait))
+        XCTAssertFalse(app.descendants(matching: .any)["momentExercise"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["重试"].exists)
+        snap("old")
+    }
+
+    /// 自己发的：说明会带上什么，发出去的只有做完的组，点进去看得到
+    @MainActor
+    func testPostMyWorkout() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), login = "me-\(id)", me = try await Person(login, name: "小满"), words = "练完了 \(id)"
+        var app = launch(login, "-screen", "compose")
+        let text = app.descendants(matching: .any)["composeText"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.staticTexts["点开能看到每个动作、每组的重量和次数。"].exists)
+        text.tap()
+        text.typeText(words)
+        snap("compose")
+        app.buttons["publish"].tap()
+        var post: [String: Any]?
+        for _ in 0..<20 where post == nil {
+            try await Task.sleep(for: .seconds(1))
+            post = (try await me.call("GET", "/v1/moments/feed?tab=friends")["posts"] as? [[String: Any]])?.first { $0["text"] as? String == words }
+        }
+        let postID = try XCTUnwrap(post?["id"] as? String), brief = try XCTUnwrap(post?["card"] as? [String: Any])
+        XCTAssertNil(brief["exercises"])
+        XCTAssertEqual(brief["hasExercises"] as? Bool, true)
+        let full = try await me.call("GET", "/v1/moments/posts/\(postID)")["card"] as? [String: Any], exercises = full?["exercises"] as? [[String: Any]] ?? []
+        XCTAssertFalse(exercises.isEmpty)
+        XCTAssertEqual(exercises.reduce(0) { $0 + (($1["sets"] as? [Any])?.count ?? 0) }, brief["sets"] as? Int)
+
+        app = launch(login, "-tab", "2")
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: wait))
+        tap(app.buttons.matching(identifier: "momentCard").firstMatch, until: exercise(app, exercises[0]["name"] as? String ?? ""))
+        snap("mine")
+    }
+
+    /// 英文和磅，配合模拟器的字号、小屏截图
+    @MainActor
+    func testEnglishInPounds() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "Alex")
+        _ = try await Person("me-\(id)", name: "Sam")
+        try await other.post("Felt good \(id)", Self.detailed)
+        let app = launch("me-\(id)", "-tab", "2", "-appLanguage", "en", "-unit", "lb"), bench = exercise(app, "Bench Press")
+        XCTAssertTrue(app.staticTexts["Felt good \(id)"].waitForExistence(timeout: wait))
+        tap(app.buttons.matching(identifier: "momentCard").firstMatch, until: bench)
+        XCTAssertTrue(bench.label.contains("135 lb × 10"), bench.label)
+        snap("en-top")
+        for _ in 0..<2 { app.swipeUp(velocity: .slow) }
+        snap("en-middle")
+        for _ in 0..<3 { app.swipeUp() }
+        snap("en-bottom")
+    }
+}

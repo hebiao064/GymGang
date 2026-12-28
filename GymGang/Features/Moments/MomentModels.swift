@@ -34,7 +34,23 @@ enum MomentScope: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// 动态里的训练卡片。只有这些字段会离开手机，体重、心率和位置不在里面。
+/// 做完的一组
+struct MomentSet: Codable, Equatable, Sendable {
+    /// 自重动作只是另外加的重量，不能让人推出体重；辅助动作是辅助重量
+    var weightKg: Double = 0
+    var reps = 0, durationSeconds = 0
+    var distanceMeters: Double = 0
+    var isWarmup = false
+}
+
+/// 做过的一个动作。内置动作带编号，自己建的编号为空，只有名称
+struct MomentExercise: Codable, Equatable, Sendable {
+    var key = "", name = "", equipment = "", mode = ""
+    var sets: [MomentSet] = []
+}
+
+/// 动态里的训练卡片。只有这些字段会离开手机，体重、心率、位置和备注不在里面。
+/// 要加字段，先改 Server/src/moments.ts 和两处隐私说明。
 struct MomentCard: Codable, Equatable, Sendable {
     /// 训练和动作都存原名，看的人用自己的语言显示
     var name = ""
@@ -44,6 +60,10 @@ struct MomentCard: Codable, Equatable, Sendable {
     var weightKg: Double = 0
     var reps = 0
     var isPounds = false
+    /// 每个动作的每一组，按训练顺序。以前发的动态没有；列表里的也不带，只用 hasExercises 说有，打开那一条才读
+    var exercises: [MomentExercise]?
+    var hasExercises: Bool?
+    var hasDetail: Bool { exercises != nil || hasExercises == true }
 }
 
 struct MomentPerson: Codable, Equatable, Identifiable, Hashable, Sendable {
@@ -100,6 +120,14 @@ struct MomentPost: Codable, Equatable, Identifiable, Sendable {
     var comments: [MomentComment]
     var commentCount: Int
     var date: Date { Date(ms: at) }
+
+    /// 刷新列表时，打开过的那几条留着已经读到的明细
+    func keepingDetail(of old: MomentPost?) -> MomentPost {
+        guard card?.hasExercises == true, card?.exercises == nil, let exercises = old?.card?.exercises else { return self }
+        var post = self
+        post.card?.exercises = exercises
+        return post
+    }
 }
 
 struct MomentNotice: Codable, Equatable, Identifiable, Sendable {

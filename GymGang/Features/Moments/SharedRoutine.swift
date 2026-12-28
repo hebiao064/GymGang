@@ -75,7 +75,7 @@ extension SharedRoutine.Content {
         }
     }
 
-    private static func line(_ text: String, or fallback: String) -> String {
+    static func line(_ text: String, or fallback: String) -> String {
         var result = "", count = 0
         for character in text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines) {
             count += character.unicodeScalars.count

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MomentRoute: Hashable {
-    case person(MomentPerson), post(String), invite(String), notices, permissions(MomentPerson), routines
+    case person(MomentPerson), post(String), exercise(String), invite(String), notices, permissions(MomentPerson), routines
 }
 
 /// 「朋友圈」：广场和朋友两页
@@ -86,6 +86,7 @@ extension View {
             switch route {
             case .person(let person): MomentPersonView(person: person, open: open)
             case .post(let id): MomentPostPage(id: id, open: open)
+            case .exercise(let key): MomentExercisePage(key: key)
             case .invite(let code): MomentInviteView(code: code, open: open)
             case .notices: MomentNoticesView(open: open)
             case .permissions(let person): MomentPermissionsView(person: person)
@@ -134,7 +135,7 @@ private struct MomentFeed: View {
                     if store.me?.profile.name.isEmpty == true { MomentNameField() }
                     if feed.error == .offline { note(tr("没有网络，显示的是上次的内容")) } else if let error = feed.error { note(error.code == "not_found" ? tr("服务器版本太旧，还没有朋友圈。更新服务器后就能用。") : error.localizedDescription) }
                     if tab == .friends, store.me?.friends == 0, feed.error == nil { lonely }
-                    ForEach(waiting) { MomentWaitingView(item: $0, composing: $composing) }
+                    ForEach(waiting) { MomentWaitingView(item: $0, open: open, composing: $composing) }
                     ForEach(posts) { post in
                         MomentPostView(post: post, open: open, composing: $composing) { comment in
                             replying = MomentReply(postID: post.id, comment: comment)
@@ -230,18 +231,20 @@ private struct MomentNameField: View {
     }
 }
 
-/// 单独一条，从消息或链接点进来
+/// 单独一条，从列表、消息或链接点进来。训练在这里才看得到每一组
 struct MomentPostPage: View {
     let id: String
     let open: (MomentRoute) -> Void
     @State private var replying: MomentReply?
     @State private var composing: MomentCompose?
     @State private var isMissing = false
+    @State private var isLoading = true
+    private var store: MomentStore { .shared }
 
     var body: some View {
         ScrollView {
-            if let post = MomentStore.shared.posts[id] {
-                MomentPostView(post: post, open: open, composing: $composing) { replying = MomentReply(postID: id, comment: $0) }
+            if let item = store.outbox.item(id) { MomentWaitingView(item: item, open: open, composing: $composing, isDetail: true) } else if let post = store.posts[id] {
+                MomentPostView(post: post, open: open, composing: $composing, detail: .init(isLoading: isLoading) { Task { await load() } }) { replying = MomentReply(postID: id, comment: $0) }
             } else if isMissing { ContentUnavailableView(tr("看不到了，可能已经删除。"), systemImage: "eye.slash").padding(.top, 80) } else { ProgressView().padding(.top, 80).frame(maxWidth: .infinity) }
         }
         .pageBackground()
@@ -249,6 +252,11 @@ struct MomentPostPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .replyBar($replying)
         .sheet(item: $composing) { MomentComposeView(compose: $0) }
-        .task { isMissing = !(await MomentStore.shared.reload(id)) }
+        .task { await load() }
+    }
+    private func load() async {
+        isLoading = true
+        isMissing = !(await store.reload(id))
+        isLoading = false
     }
 }

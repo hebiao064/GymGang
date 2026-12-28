@@ -11,6 +11,8 @@ struct MomentPostView: View {
     let post: MomentPost
     let open: (MomentRoute) -> Void
     @Binding var composing: MomentCompose?
+    /// 详情页才有：每个动作每组的重量，读到哪一步了
+    var detail: MomentDetail.Loading?
     let onComment: (MomentComment?) -> Void
     @State private var isDeleting = false
     @State private var reporting: MomentReport?
@@ -39,11 +41,14 @@ struct MomentPostView: View {
                 more
             }
             .padding(.leading, 8).padding(.vertical, 4)
-            MomentContent(post: post) { shown = $0 }
+            MomentContent(post: post, open: detail == nil ? openPost : nil) { shown = $0 }
+            if let detail, let card = post.card { MomentDetail(card: card, loading: detail, open: open) }
             actions
             if post.likes.count > 0 || !post.comments.isEmpty { talk }
         }
         .tray()
+        .contentShape(.rect)
+        .onTapGesture { if detail == nil { openPost() } }
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
         .momentReport($reporting)
@@ -51,6 +56,8 @@ struct MomentPostView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moment")
     }
+
+    private func openPost() { open(.post(post.id)) }
 
     // MARK: 时间和操作
 
@@ -177,6 +184,8 @@ struct MomentPostView: View {
 struct MomentContent: View {
     let post: MomentPost
     var isCompact = false
+    /// 点卡片进详情；空的话卡片不能点
+    var open: (() -> Void)?
     let show: (PhotoViewer.Page) -> Void
     @State private var isExpanded = false
     private var isLong: Bool { post.text.count > 160 || post.text.filter(\.isNewline).count > 6 }
@@ -191,7 +200,7 @@ struct MomentContent: View {
                 .padding(.horizontal, inset)
             }
             if !post.photos.isEmpty { photos.padding(.horizontal, inset) }
-            if let card = post.card { MomentCardView(card: card, isCompact: isCompact).padding(.top, isCompact || post.text.isEmpty && post.photos.isEmpty ? 0 : 8) }
+            if let card = post.card { MomentCardButton(card: card, isCompact: isCompact, open: open).padding(.top, isCompact || post.text.isEmpty && post.photos.isEmpty ? 0 : 8) }
             if !post.mentions.isEmpty { Text(tr("提醒了 \(post.mentions.map(\.shownName).joined(separator: tr("、")))")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, inset) }
         }
         .foregroundStyle(Color.ink)
@@ -408,7 +417,9 @@ private struct ReplyBar: ViewModifier {
 /// 还没发出去的一条
 struct MomentWaitingView: View {
     let item: MomentOutbox.Item
+    let open: (MomentRoute) -> Void
     @Binding var composing: MomentCompose?
+    var isDetail = false
     private var store: MomentStore { .shared }
 
     var body: some View {
@@ -423,7 +434,10 @@ struct MomentWaitingView: View {
             .padding(.horizontal, 8).padding(.top, 6)
             if !item.text.isEmpty { Text(item.text).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8) }
             if !item.photos.isEmpty { HStack(spacing: 4) { ForEach(item.photos.prefix(3), id: \.sha) { photo in MomentImageView(source: MomentOutbox.photoFile(photo.thumb).map { .local($0) } ?? .photo(post: item.postID, sha: photo.thumb)).frame(width: 76, height: 76).clipShape(.rect(cornerRadius: 8)) } }.padding(.horizontal, 8) }
-            if let card = item.card { MomentCardView(card: card) }
+            if let card = item.card {
+                MomentCardButton(card: card, open: isDetail ? nil : { open(.post(item.postID)) })
+                if isDetail { MomentDetail(card: card, open: open) }
+            }
             HStack(spacing: 12) {
                 if item.failure != nil { Button(tr("重试")) { store.outbox.retry(item.id) }.frame(minWidth: 44, minHeight: 44) }
                 Button(tr("编辑")) { composing = MomentCompose(item) }.frame(minWidth: 44, minHeight: 44)

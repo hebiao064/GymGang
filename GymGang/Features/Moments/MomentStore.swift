@@ -159,7 +159,7 @@ final class MomentStore {
         feeds[tab]?.next = page.next
     }
 
-    func keep(_ list: [MomentPost]) { for post in list { posts[post.id] = post } }
+    func keep(_ list: [MomentPost]) { for post in list { posts[post.id] = post.keepingDetail(of: posts[post.id]) } }
 
     private func published(_ post: MomentPost) {
         posts[post.id] = post

@@ -56,6 +56,7 @@ struct MomentComposeView: View {
                             }
                         }
                         .padding(.top, 14)
+                        if card.hasDetail { MomentDetailNote().padding(.top, 10) }
                     }
                 }
                 .padding(.horizontal, 20)

@@ -206,6 +206,7 @@ extension MomentCard {
         // App 里看的总重量，自重动作会算上体重。这个数别人看得到，用它能反推出体重，所以只算外加的重量
         volumeKg = Stats.volume(workout.completedSets.filter { [.weightReps, .bodyweight].contains($0.entry?.mode) }.map { SetRecord(weightKg: $0.weightKg, reps: $0.reps, isWarmup: $0.kind == .warmup) })
         isPounds = UserDefaults.standard.string(forKey: Pref.unit) == WeightUnit.lb.rawValue
+        exercises = MomentExercise.list(workout)
         guard let entry = Self.mainEntry(workout), let best = Self.best(entry) else { return }
         lift = entry.exercise?.name ?? entry.exerciseName
         liftKey = entry.exercise?.seedKey ?? ""

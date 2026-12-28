@@ -1444,6 +1444,8 @@
 "热" = "W";
 "热身 %@" = "Warm-up %@";
 "热身 %@ 组 + " = "%@ warm-up + ";
+"热身 %@ 组" = "%@ warm-up {1|set|sets}";
+"热身" = "Warm-up";
 "热身组" = "Warm-up set";
 "热身组##plural" = "Warm-up sets";
 "热量" = "Calories";
@@ -2285,6 +2287,8 @@
 "广场上还没有人发，练完来发第一条。" = "No public posts yet. Finish a workout and be the first.";
 "先起个名字，朋友才认得出你" = "Choose a name so friends know it’s you";
 "详情" = "Post";
+"每组的重量和次数没有读到" = "Couldn’t load the sets";
+"点开能看到每个动作、每组的重量和次数。" = "People who open this post can see the weight and reps of every set.";
 "从相册选" = "Choose from library";
 "加照片" = "Add photos";
 "去掉这张照片" = "Remove photo";
@@ -2399,7 +2403,7 @@
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
 "再来一组" = "One more set";
 "取消##unlike" = "Unlike";
-"登录后，练完默认会发到朋友圈的广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。发出去的只有训练名称、组数、时长、总重量、一个主要动作，以及你在总结页写的文字和选的照片；没点「完成」就离开时只发训练成绩。训练里写的心得、体重、心率和位置不会发，总重量不算体重，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成只给朋友看或不自动发，也可以随时删除。" = "Once you sign in, finished workouts are posted publicly in Moments by default, where everyone can see them. Anyone with the link can also see your name, text and results on the web. A post contains only the workout name, sets, time, volume, one main exercise, and the text and photos you add on the summary page. If you leave without tapping Finish, only your results are posted. Workout notes, body weight, heart rate and location are never posted, volume does not count body weight, and the location is removed from photos first. In Profile → Moments you can post only to friends or turn this off, and you can delete posts at any time.";
+"登录后，练完默认会发到朋友圈的广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片；没点「完成」就离开时只发训练。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成只给朋友看或不自动发，也可以随时删除。" = "Once you sign in, finished workouts are posted publicly in Moments by default, where everyone can see them. Anyone with the link can also see your name, text and results on the web. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. If you leave without tapping Finish, only the workout is posted. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can post only to friends or turn this off, and you can delete posts at any time.";
 "服务器版本太旧，还没有朋友圈。更新服务器后就能用。" = "This server is too old for Moments. It will work once the server is updated.";
 /* 由谁听懂：Apple 本机、Claude、GPT */
 "由谁听懂" = "Understood by";

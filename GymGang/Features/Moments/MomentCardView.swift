@@ -3,11 +3,14 @@ import SwiftUI
 
 extension MomentCard {
     /// 看的人用自己的单位：135 磅的杠铃在公斤用户那里是 60 公斤
-    func shownWeight(_ unit: WeightUnit) -> Double {
+    func shownWeight(_ unit: WeightUnit) -> Double { shownWeight(weightKg, gear: gear, unit) }
+    /// 轻的重量换成整档会差很多（1 公斤变成 0 磅），这时照实换，只取到半磅、半公斤
+    func shownWeight(_ kg: Double, gear: Equipment, _ unit: WeightUnit) -> Double {
         let toPounds = unit == .lb
-        guard toPounds != isPounds else { return weightKg }
+        guard toPounds != isPounds, kg > 0 else { return kg }
         let (from, to): (WeightUnit, WeightUnit) = (isPounds ? .lb : .kg, toPounds ? .lb : .kg)
-        return to.toKg(LoadStep.converted(from.fromKg(weightKg), toPounds: toPounds, isBarbell: gear == .barbell))
+        let exact = to.fromKg(kg), loaded = LoadStep.converted(from.fromKg(kg), toPounds: toPounds, isBarbell: gear == .barbell)
+        return to.toKg(abs(loaded - exact) <= exact * 0.05 ? loaded : max(0.5, (exact * 2).rounded() / 2))
     }
     var gear: Equipment { Equipment(rawValue: equipment) ?? .other }
     var tracking: TrackingMode { TrackingMode(rawValue: mode) ?? .weightReps }
