@@ -24,6 +24,17 @@ final class GymGangUITests: XCTestCase {
         add(shot)
     }
 
+    /// 点一下，等下一步出现。电脑很忙时模拟器会丢掉点击，没反应就再点；重试了几次会写在日志里
+    @MainActor
+    private func tap(_ button: XCUIElement, until next: XCUIElement, line: UInt = #line) {
+        for again in 0..<4 {
+            if again > 0 { print("没反应，第 \(again) 次重试（第 \(line) 行）") }
+            if button.waitForExistence(timeout: 5) { button.tap() }
+            if next.waitForExistence(timeout: wait / 4) { return }
+        }
+        XCTFail("点了没有反应", line: line)
+    }
+
     /// 锁屏卡片还在滑进来时点不到，等它停稳。
     /// 刚装完 App 时，系统会先画一遍所有小组件的预览图，十几秒内卡片不刷新；单独跑锁屏测试时，前面要先跑一个别的测试
     @MainActor
@@ -563,42 +574,32 @@ final class GymGangUITests: XCTestCase {
         let friends = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '朋友, ' OR label BEGINSWITH '朋友，' OR label CONTAINS '个新请求'")).firstMatch
         XCTAssertTrue(friends.waitForExistence(timeout: wait))
         snap("me")
-        friends.tap()
-        XCTAssertTrue(app.buttons["接受"].waitForExistence(timeout: wait))
+        tap(friends, until: app.buttons["接受"])
         snap("friends")
-        app.buttons["接受"].tap()
-        XCTAssertTrue(app.staticTexts["全部朋友"].waitForExistence(timeout: wait))
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只给朋友看 \(id)")).firstMatch.waitForExistence(timeout: wait))
+        tap(app.buttons["接受"], until: app.staticTexts["全部朋友"])
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch, until: app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只给朋友看 \(id)")).firstMatch)
         snap("person")
-        app.buttons["朋友权限"].tap()
-        let hide = app.switches["不让 TA 看我的朋友圈"].firstMatch
-        XCTAssertTrue(hide.waitForExistence(timeout: wait))
+        tap(app.buttons["朋友权限"], until: app.switches["不让 TA 看我的朋友圈"].firstMatch)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '发到广场的，TA 还是能看到'")).firstMatch.exists)
         snap("permissions")
 
-        app.tabBars.buttons["朋友圈"].tap()
-        XCTAssertTrue(app.staticTexts["只给朋友看 \(id)"].waitForExistence(timeout: wait))
+        tap(app.tabBars.buttons["朋友圈"], until: app.staticTexts["只给朋友看 \(id)"])
         snap("friends-feed")
         app.buttons["compose"].press(forDuration: 1.2)
-        app.buttons["只发文字"].tap()
         let text = app.descendants(matching: .any)["composeText"].firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: wait))
+        tap(app.buttons["只发文字"], until: text)
         text.tap()
         text.typeText("悄悄话 \(id)")
-        app.buttons["scope"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '部分朋友可见'")).firstMatch.waitForExistence(timeout: wait))
+        let some = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '部分朋友可见'")).firstMatch, pick = app.navigationBars["部分朋友可见"]
+        tap(app.buttons["scope"], until: some)
         snap("scope")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '部分朋友可见'")).firstMatch.tap()
-        let pick = app.navigationBars["部分朋友可见"]
-        XCTAssertTrue(pick.waitForExistence(timeout: wait))
+        tap(some, until: pick)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch.tap()
         snap("pick")
-        pick.buttons.firstMatch.tap()
-        app.navigationBars["谁可以看"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["scope"].waitForExistence(timeout: wait))
+        tap(pick.buttons.firstMatch, until: app.navigationBars["谁可以看"])
+        tap(app.navigationBars["谁可以看"].buttons.firstMatch, until: app.buttons["scope"])
         snap("compose")
-        app.buttons["publish"].tap()
-        XCTAssertTrue(app.staticTexts["悄悄话 \(id)"].waitForExistence(timeout: wait))
+        tap(app.buttons["publish"], until: app.staticTexts["悄悄话 \(id)"])
 
         // 对方看得到，去点个赞、评论一句
         let feed = try await other.call("GET", "/v1/moments/feed?tab=friends"), posts = feed["posts"] as? [[String: Any]] ?? []
@@ -608,11 +609,17 @@ final class GymGangUITests: XCTestCase {
         app.swipeDown()
         let notices = app.buttons["notices"]
         XCTAssertTrue(notices.waitForExistence(timeout: wait))
-        notices.tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '收到'")).firstMatch.waitForExistence(timeout: wait))
+        tap(notices, until: app.buttons.matching(NSPredicate(format: "label CONTAINS '收到'")).firstMatch)
         snap("notices")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(notices.waitForNonExistence(timeout: wait), "看过就不再提醒")
+
+        // 朋友说过话了，就不能再改成广场
+        tap(app.buttons["编辑"].firstMatch, until: app.buttons["scope"])
+        let plaza = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '广场' AND label CONTAINS '重新发一条'")).firstMatch
+        tap(app.buttons["scope"], until: plaza)
+        XCTAssertFalse(plaza.isEnabled)
+        snap("scope-locked")
     }
 
     /// 练完默认发到广场 → 广场上看得到 → 赞、评论 → 删除
@@ -623,9 +630,8 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", name, "-moments.tab", "plaza", "-nickname", "测试员")
         let title = app.staticTexts["setTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: wait))
-        app.buttons["完成训练"].tap()
         let finish = app.buttons["finishWorkout"]
-        XCTAssertTrue(finish.waitForExistence(timeout: wait))
+        tap(app.buttons["完成训练"], until: finish)
         XCTAssertEqual(finish.label, "完成，发到广场", "默认发到广场")
         let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
         caption.tap()
@@ -633,34 +639,27 @@ final class GymGangUITests: XCTestCase {
         app.buttons["收起键盘"].tap()
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '10 分钟'")).firstMatch.exists, "名字没确认过，不会自动发")
         snap("summary-post")
-        finish.tap()
         // 昵称可能是登录时带来的真名，第一次发之前要确认
         let named = app.alerts["用什么名字发？"]
-        XCTAssertTrue(named.waitForExistence(timeout: wait))
+        tap(finish, until: named)
         XCTAssertEqual(named.textFields.firstMatch.value as? String, "测试员")
         snap("name")
-        named.buttons["用这个名字"].tap()
-        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        tap(named.buttons["用这个名字"], until: app.staticTexts["todayTitle"])
 
-        app.tabBars.buttons["朋友圈"].tap()
-        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: wait))
+        tap(app.tabBars.buttons["朋友圈"], until: app.staticTexts[words])
         snap("plaza")
-        let actions = app.buttons["momentActions"].firstMatch
-        actions.tap()
-        app.buttons["赞"].firstMatch.tap()
-        actions.tap()
-        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: wait))
+        let actions = app.buttons["momentActions"].firstMatch, liked = app.buttons["赞"].firstMatch
+        tap(actions, until: liked)
+        liked.tap()
+        tap(actions, until: app.buttons["取消"])
         snap("actions")
-        app.buttons["评论"].firstMatch.tap()
         let field = app.descendants(matching: .any)["commentField"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: wait))
+        tap(app.buttons["评论"].firstMatch, until: field)
         field.typeText("自己顶一下")
         snap("commenting")
-        app.buttons["发送"].tap()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch.waitForExistence(timeout: wait))
+        tap(app.buttons["发送"], until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch)
         snap("commented")
-        app.buttons["删除"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["删除这条动态？"].waitForExistence(timeout: wait))
+        tap(app.buttons["删除"].firstMatch, until: app.staticTexts["删除这条动态？"])
         snap("delete")
         // 动态下面也有一个小的「删除」，确认框里的是大的
         app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.first { $0.frame.width > 100 }?.tap()
