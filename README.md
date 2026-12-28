@@ -1,27 +1,38 @@
 # GymGang
 
-<img src="Design/AppIcon/icon-E.png" width="96" alt="GymGang icon">
+[简体中文](README.zh-CN.md)
 
-A native iOS workout tracker with animated 3D exercise demos, training plans, diet and body tracking, widgets and an Apple Watch app. Works offline, no account needed. English and Simplified Chinese.
+GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side for 8” and it logs 135 lb for 8 reps. If the weight and reps are already right on screen, just tap Done.
 
-English | [简体中文](README.zh-CN.md)
+The screenshots show the upcoming redesign. It adds the plate view and Moments, moves voice settings from Settings to Profile and hides the food log by default.
 
-![Screenshots](Design/Screenshots/screens-en.png)
+![Today’s push workout, the third set of bench press, the public feed and a month of training](Design/Screenshots/screens-en.png)
 
-## Features
+You can train offline without an account. The app is in English and Simplified Chinese. It’s **not on the App Store yet**. [Build it in Xcode](#build).
 
-- **Workouts**: sets, supersets, rest timer with Live Activity, templates, history, records and estimated 1RM
-- **Voice logging**: say “45 each side for 8” or “3 sets of 10 at 135” from the Lock Screen, Action button, Siri or the app; plates and bar weight are added up for you. Also say “add squats, 4 sets of 8”, “swap bench for push-ups” or “set rest to two minutes”: rules handle common phrases and Apple's on-device model sorts the rest (needs Apple Intelligence). Changes are made right away, and one tap or saying “undo” takes them back. Speech is turned into text on the iPhone when it supports that
-- **Claude or GPT for voice (optional)**: the default is Apple on-device, free and offline. In Settings you can pick a Claude or GPT model and enter your own API key, kept in the iPhone's keychain. It then handles several requests in one sentence, asks when something is unclear, and changes your training plan after showing you before and after. The model list shows how each one did on the same 120 test requests. Models live in one list: `GymGang/Features/Voice/VoiceModels.swift`
-- **Exercises**: 200+ built-in exercises, each with a 3D demo drawn in real time with Metal, a muscle map and written tips
-- **Plans**: built-in programs and a plan builder based on your goal and equipment
-- **Diet and body**: food log, water, fasting, weight and measurements, optional Apple Health sync
-- **Widgets and Apple Watch**: home screen and lock screen widgets, watch app and complications
-- **Your data**: CSV import and export, backups, optional sync with a server you host yourself
+## At the bench
+
+The second screen shows 165 lb. With a 45 lb bar, that’s a 45 and a 15 on each side. You can see what you lifted last time, change the weight or reps, then tap Done. The rest timer follows you to the Lock Screen.
+
+Start with a built-in plan or make one for the equipment you have. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
+
+You can also log sets from Siri, the Action button or Apple Watch. Tap a day in History to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
+
+## What leaves your phone
+
+Apple transcribes speech on the phone when supported. Common commands use local rules. More complex requests can use Apple Intelligence on supported devices.
+
+Under **Profile → Voice**, you can choose Claude or GPT to handle several changes at once. You’ll see a preview before a long-term plan changes.
+
+Your API key stays in this iPhone’s Keychain, excluded from sync and backups. The phone sends the transcript, current workout, plan and exercise list directly to the provider. It leaves out the recording, body measurements, food log, name and account details.
+
+**Moments shares finished workouts publicly by default** when you’re signed in. You can turn off automatic posting, share with friends or pick individual people. Accounts, sync and Moments need a [server you can host yourself](Server/README.md). The server has only been tested locally. Sign-in with real Apple and Google accounts is still untested.
+
+The food log is off by default. Nutrition and calorie estimates are approximate. GymGang doesn’t provide medical advice.
 
 ## Build
 
-You need Xcode 27 or later. The Xcode project is generated, so it is not in the repository:
+Use Xcode 27 or later. Generate the project from the repository root.
 
 ```sh
 python3 Config/generate_project.py
@@ -30,33 +41,10 @@ open GymGang.xcodeproj
 
 If Xcode asks for the Metal toolchain, run `xcodebuild -downloadComponent MetalToolchain`.
 
-**Run on your own iPhone with a free Apple account**
+To run on your own iPhone with a free Apple account, copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`. Replace `com.hebiao.gymgang` in `Config/` and `Shared/WidgetSnapshot.swift` with your own identifier. Pair the phone with Xcode, then run `Config/install_phone.sh`. Repeat after seven days to renew signing. This build omits Apple Watch and sign-in.
 
-1. Copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`.
-2. Replace `com.hebiao.gymgang` with your own identifier in `Config/` and `Shared/WidgetSnapshot.swift`.
-3. Pair your iPhone with Xcode, then run `Config/install_phone.sh`.
-
-Free signing expires after 7 days; run the script again to renew. This version has no watch app or sign-in.
-
-## Layout
-
-| Path | Contents |
-|---|---|
-| `GymGang/` | iPhone app (SwiftUI, SwiftData) |
-| `GymGangWidgets/`, `GymGangWatch/`, `GymGangWatchWidgets/` | Widgets, watch app, complications |
-| `Shared/` | Code and translations used by all targets |
-| `Server/` | Optional account and sync server (Node, SQLite), see [its README](Server/README.md) |
-| `Tools/Motion/` | How the 3D demos work and how to add one, see [its README](Tools/Motion/README.md) |
-| `Config/` | Project generator, translation check, install script |
-
-Source strings are Chinese and wrapped in `tr("…")`; English lives in `*/en.lproj`. After changing any text, run `python3 Config/strings.py`, which reports missing or unused translations. Most code comments are in Chinese.
-
-## Status
-
-Early version, not on the App Store yet. The sync server has been tested locally only, and sign-in with real Apple and Google accounts has not been tested.
-
-Nutrition values and calorie estimates are approximate. GymGang is not medical advice.
+Editing the interface? Chinese strings go in `tr("…")`, English translations in `en.lproj`. Run `python3 Config/strings.py` to check them.
 
 ## License
 
-The code is released under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are not covered by it. Please use your own name and icon if you publish a modified version. The Google logo belongs to Google and is only used for the sign-in button.
+The code is under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are excluded. Use your own name and icon if you publish a modified version. Google owns the Google logo, used only on the sign-in button.
