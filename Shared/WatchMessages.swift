@@ -121,12 +121,6 @@ struct WatchDay: Codable, Hashable {
     var volumeKg = 0.0
 }
 
-struct WatchFasting: Codable, Hashable {
-    var start: Date
-    var targetHours: Double
-    var end: Date { start.addingTimeInterval(max(0, targetHours) * 3600) }
-}
-
 /// 手机推给手表的资料
 struct WatchLibrary: Codable, Equatable {
     var unit = "kg"
@@ -141,7 +135,6 @@ struct WatchLibrary: Codable, Equatable {
     var autoPostpone = true
     /// 近两周有训练的日子
     var trained: [WatchDay] = []
-    var fasting: WatchFasting?
     var intervals: [WatchInterval] = []
     /// 健身房没有的片，写法见 PlateRack
     var missingPlates: String?
@@ -609,7 +602,6 @@ struct WatchIntervalRun: Codable, Equatable {
 /// 手表 App 写、表盘组件读
 struct WatchGlance: Codable, Equatable {
     var trained: [WatchDay] = []
-    var fasting: WatchFasting?
 
     private static let key = "watchGlance"
     private static var defaults: UserDefaults { UserDefaults(suiteName: WidgetSnapshot.appGroup) ?? .standard }
@@ -623,9 +615,8 @@ struct WatchGlance: Codable, Equatable {
     }
 
     /// 手机资料加上还没同步到手机的训练
-    init(trained: [WatchDay] = [], fasting: WatchFasting? = nil, unsynced: [WatchWorkout] = []) {
+    init(trained: [WatchDay] = [], unsynced: [WatchWorkout] = []) {
         self.trained = trained
-        self.fasting = fasting
         for workout in unsynced {
             let date = WatchWire.calendar.startOfDay(for: workout.startedAt)
             let minutes = Int(max(0, (workout.endedAt ?? workout.startedAt).timeIntervalSince(workout.startedAt)) / 60)

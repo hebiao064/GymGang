@@ -48,7 +48,7 @@ struct HealthSettingsView: View {
     var body: some View {
         Group {
             if HealthService.isAvailable { form } else {
-                ContentUnavailableView(tr("此设备不支持 Apple 健康"), systemImage: "heart.slash", description: Text(tr("训练、饮食和身体数据仍会正常保存在 App 里。")))
+                ContentUnavailableView(tr("此设备不支持 Apple 健康"), systemImage: "heart.slash", description: Text(tr("训练和身体数据仍会正常保存在 App 里。")))
             }
         }
         .navigationTitle(tr("Apple 健康"))
@@ -60,7 +60,7 @@ struct HealthSettingsView: View {
             Section {
                 Toggle(tr("同步到 Apple 健康"), isOn: Binding { sync } set: { $0 ? enable() : (sync = false) })
             } footer: {
-                Text(tr("开启后，新的训练、饮食、饮水和身体数据会写入「健康」，修改或删除时一并更新；训练结束后读取这段时间的平均心率。关闭后，已写入的数据会保留在「健康」里。"))
+                Text(tr("开启后，新的训练和身体数据会写入「健康」，修改或删除时一并更新；训练结束后读取这段时间的平均心率。关闭后，已写入的数据会保留在「健康」里。"))
             }
 
             if job.isRunning || !job.message.isEmpty { jobSection }
@@ -114,7 +114,7 @@ struct HealthSettingsView: View {
             }
 
             Section {
-                Text(tr("健康数据只在这台设备上的「健康」和本 App 之间读写，不会上传，也不会用于广告。经期记录和进度照片不会写入「健康」。"))
+                Text(tr("健康数据只在这台设备上的「健康」和本 App 之间读写，不会上传，也不会用于广告。进度照片不会写入「健康」。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

@@ -133,11 +133,6 @@ def catalog():
     for line in block(read("GymGang/Core/ExerciseCatalog.swift")).split("\n"):
         f = line.strip().split("|")
         if len(f) == 7: add(names, f[1], f"动作 {f[0]}")
-    for line in block(read("GymGang/Features/Diet/FoodCatalogData.swift")).split("\n"):
-        f = line.strip().split("|")
-        if len(f) == 11:
-            add(names, f[1], f"食物 {f[0]}")
-            add(names, f[9], "食物份量单位")
     src = read("GymGang/Features/Plans/ProgramLibraryData.swift")
     for lit in literals(src):
         # 卡片上的大字和肌群、星期同字，用 ##glyph 区分

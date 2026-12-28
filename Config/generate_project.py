@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.8.5", "17", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.9.0", "18", "GymGang"
 LOCAL = "--local" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -19,7 +19,7 @@ IOS = {"SDKROOT": "iphoneos", "IPHONEOS_DEPLOYMENT_TARGET": "18.0", "TARGETED_DE
 WATCH = {"SDKROOT": "watchos", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "TARGETED_DEVICE_FAMILY": "4", "SUPPORTED_PLATFORMS": "watchos watchsimulator"}
 EXT_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 health = {"INFOPLIST_KEY_NSHealthShareUsageDescription": "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。",
-          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、体重、体脂率、腰围、饮食和饮水写入「健康」App。"}
+          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、体重、体脂率和腰围写入「健康」App。"}
 T = {
  "GymGang": dict(type="application", ext="app", dirs=["GymGang", "Shared"], deps=["GymGangWidgets", "GymGangWatch"], cfg={**IOS, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "CODE_SIGN_ENTITLEMENTS": "Config/App.entitlements",
@@ -30,7 +30,7 @@ T = {
     "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
     "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
     "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
-    "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍朋友圈照片、进度照片和训练视频，以及扫朋友的二维码和食品条码。",
+    "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍朋友圈照片、进度照片和训练视频，以及扫朋友的二维码。",
     "INFOPLIST_KEY_NSMicrophoneUsageDescription": "用于听你说出重量和次数来记录一组，录制训练视频时也会一并录下声音。",
     "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "用于把你说的重量和次数转成文字。优先在手机上识别，手机不支持时由苹果的服务器识别。",
     "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "用于把分享海报和分析视频存到相册。"}),

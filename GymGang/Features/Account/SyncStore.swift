@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 读出本机全部内容，变成云端记录
+/// 读出本机要同步的内容，变成云端记录。去掉的功能留下的旧数据不在里面，见 SyncKind.retired
 struct SyncSnapshot: Sendable {
     var records: [SyncKey: SyncRecord] = [:]
     /// 正在进行的训练只存草稿，不能当成被删掉了
@@ -13,26 +13,14 @@ struct SyncSnapshot: Sendable {
         let file = try BackupService.makeFile(from: context, includesImages: false)
         var images: [UUID: String] = [:]
         for e in try all(Exercise.self) { if let data = e.imageData { images[e.id] = SyncCoding.sha(data) } }
-        for f in try all(FoodItem.self) { if let data = f.imageData { images[f.id] = SyncCoding.sha(data) } }
 
         var list: [SyncRecord?] = []
         list += file.exercises.map { .make($0, image: images[$0.id]) }
-        list += file.foods.map { .make($0, image: images[$0.id]) }
         list += file.routines.map { .make($0) }
         list += file.programs.map { .make($0) }
         list += file.workouts.map { .make($0) }
-        let shared = Dictionary(file.foods.filter { !$0.seedKey.isEmpty }.map { ($0.id, SyncCoding.stableID($0.seedKey)) }, uniquingKeysWith: { a, _ in a })
-        list += file.foodLogs.map { row in
-            var r = row
-            r.foodID = r.foodID.map { shared[$0] ?? $0 }
-            return .make(r)
-        }
-        list += file.waterLogs.map { .make($0) }
-        list += file.fastings.map { .make($0) }
         list += file.bodyMetrics.map { .make($0) }
         if optional.contains(.photo) { list += try all(ProgressPhoto.self).map { SyncRecord.photo($0, hashes: &photoHashes) } }
-        if optional.contains(.cycle) { list += file.cycleDays.map { .make($0) } }
-        if optional.contains(.client) { list += file.clients.map { .make($0) } }
         list.append(.make(preferences: preferences))
         let running = try context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil }))
         list += running.map { w in .draft(.init(w, entries: (w.entries ?? []).map { .init($0, sets: ($0.sets ?? []).map(BackupFile.SetRow.init)) })) }
@@ -47,9 +35,6 @@ struct SyncSnapshot: Sendable {
         case .exercise:
             if let id { return try context.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.id == id })).first?.imageData }
             return try context.fetch(FetchDescriptor<Exercise>(predicate: #Predicate { $0.seedKey == text })).first?.imageData
-        case .food:
-            if let id { return try context.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.id == id })).first?.imageData }
-            return try context.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.seedKey == text })).first?.imageData
         case .photo:
             guard let id else { return nil }
             return try context.fetch(FetchDescriptor<ProgressPhoto>(predicate: #Predicate { $0.id == id })).first?.imageData
@@ -196,9 +181,8 @@ final class SyncWriter {
 
         case .food:
             guard let (row, image) = read(BackupFile.FoodRow.self) else { return nil }
-            if !row.seedKey.isEmpty, foods[key.id] == nil { return nil }
             let old = foods[key.id].map { BackupFile.FoodRow($0, image: $0.imageData) }
-            let f = model(\.foods, key.id) { let f = FoodItem(name: row.name); f.id = row.id; return f }
+            let f = model(\.foods, key.id) { let f = FoodItem(name: row.name); (f.id, f.seedKey) = (row.id, row.seedKey); return f }
             if row.seedKey.isEmpty { row.apply(to: f, keepsImage: true) }
             (f.isFavorite, f.isArchived, f.lastUsedAt, f.useCount) = (row.isFavorite, row.isArchived, row.lastUsedAt, row.useCount)
             f.imageData = picture(image, f.imageData)
@@ -211,6 +195,9 @@ final class SyncWriter {
             let items = row.items.compactMap { i in i.exercise.flatMap { exercises[$0] }.map { (row: i, exercise: $0) } }
             match(Self.alive(r.items).sorted { $0.order < $1.order }, items) { RoutineItem(order: $0.row.order, exercise: $0.exercise) } update: { item, new in
                 let i = new.row
+                // 旧版 App 传上来的没有每组的数。组数和第一组都没改过，就是只改了别的，这台手机上的每组照旧
+                let isSame = item.exercise === new.exercise && (item.sets, item.warmupSets, item.reps, item.weightKg) == (i.sets, i.warmupSets, i.reps, i.weightKg) && (item.durationSeconds, item.distanceMeters) == (i.durationSeconds, i.distanceMeters)
+                if i.each != nil || !isSame { item.each = i.each }
                 (item.order, item.sets, item.warmupSets, item.reps, item.weightKg) = (i.order, i.sets, i.warmupSets, i.reps, i.weightKg)
                 (item.durationSeconds, item.distanceMeters, item.restSeconds, item.note, item.supersetID) = (i.durationSeconds, i.distanceMeters, i.restSeconds, i.note, i.supersetID)
                 item.exercise = new.exercise

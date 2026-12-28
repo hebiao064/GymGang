@@ -63,7 +63,7 @@ final class RestAdviceUITests: XCTestCase {
         row.tap()
         // 等展开动画停下，不然会点到旧位置
         usleep(1_500_000)
-        let rest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", w.language == "zh" ? "休息" : "Rest")).firstMatch
+        let rest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", w.language == "zh" ? "组间休息" : "Rest")).firstMatch
         reach(rest)
         rest.tap()
         XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: wait))

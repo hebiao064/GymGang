@@ -24,7 +24,6 @@ extension DemoData {
         for (i, day) in days.dropFirst(workouts.count).enumerated() { day.date = PlanSchedule.shift(today, days: i * 2) }
 
         let home = Routine(name: "居家哑铃")
-        home.folder = "在家练"
         home.order = RoutineService.nextOrder(in: context)
         context.insert(home)
         let byKey = context.exercisesByKey()

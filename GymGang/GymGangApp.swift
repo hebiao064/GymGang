@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UserNotifications
 
 @main
 struct GymGangApp: App {
@@ -27,6 +28,8 @@ struct GymGangApp: App {
             // 必须写明 .none：有 App Group 时默认会改存到共享容器，老用户升级后会看不到原来的数据
             container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(schema: AppSchema.schema, groupContainer: .none, cloudKitDatabase: .none))
             try Seed.run(container.mainContext)
+            // 去掉断食以前排好的提醒，不能再响
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["fasting-target"])
             // 系统可能在后台唤醒 App 来接收手表的训练，此时界面不会出现
             WatchBridge.shared.listen(container: container)
             BackgroundSync.register(container)
@@ -52,7 +55,7 @@ struct GymGangApp: App {
 
 enum AppTab: Int { case training, library, moments, friends, profile }
 /// 从小组件、链接或语音打开「我的」里的一页
-enum ProfileRoute { case diet, history }
+enum ProfileRoute { case history }
 
 /// 全局导航状态
 @MainActor @Observable
@@ -166,9 +169,6 @@ struct RootView: View {
         switch url.host {
         case "history", "stats": (session.tab, session.profileRoute) = (.profile, .history)
         case "today": session.tab = .training
-        case "diet":
-            session.presented = nil
-            (session.tab, session.profileRoute) = (.profile, .diet)
         case "workout": openWorkout()
         case "friend", "post":
             guard let id = url.pathComponents.last, id != "/" else { return }

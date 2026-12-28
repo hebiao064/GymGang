@@ -4,8 +4,6 @@ import SwiftData
 
 /// 模型 ↔ HealthKit 样本的转换，不涉及授权和读写
 enum HealthMapping {
-    static let diet: [HKQuantityType] = [HKQuantityType(.dietaryEnergyConsumed), HKQuantityType(.dietaryProtein), HKQuantityType(.dietaryCarbohydrates), HKQuantityType(.dietaryFatTotal)]
-    static let water = HKQuantityType(.dietaryWater)
     static let energy = HKQuantityType(.activeEnergyBurned)
     static let heartRate = HKQuantityType(.heartRate)
     static let bpm = HKUnit.count().unitDivided(by: .minute())
@@ -98,7 +96,7 @@ enum HealthMapping {
 
 /// 能写成健康样本的记录。
 /// healthKitID 存的是写入样本 metadata 里的 ExternalUUID，也就是记录自己的 id：
-/// 一条饮食对应多个营养样本，用同一个 ID 才能一起更新和删除；写一半中断再重写也不会重复。
+/// 写一半中断再重写也不会重复。
 @MainActor
 protocol HealthRecord: PersistentModel {
     var healthKitID: String { get set }
@@ -107,27 +105,6 @@ protocol HealthRecord: PersistentModel {
     var isImported: Bool { get }
     static var healthTypes: [HKQuantityType] { get }
     func healthSamples() -> [HKQuantitySample]
-}
-
-extension FoodLog: HealthRecord {
-    var healthKey: String { (id as UUID).uuidString }
-    var isImported: Bool { false }
-    static var healthTypes: [HKQuantityType] { HealthMapping.diet }
-    func healthSamples() -> [HKQuantitySample] {
-        let units: [(Double, HKUnit)] = [(kcal, .kilocalorie()), (protein, .gram()), (carbs, .gram()), (fat, .gram())]
-        return zip(HealthMapping.diet, units).compactMap { type, value in
-            HealthMapping.sample(type, value.0, value.1, date: date, key: healthKey, extra: name.isEmpty ? [:] : [HKMetadataKeyFoodType: name])
-        }
-    }
-}
-
-extension WaterLog: HealthRecord {
-    var healthKey: String { (id as UUID).uuidString }
-    var isImported: Bool { false }
-    static var healthTypes: [HKQuantityType] { [HealthMapping.water] }
-    func healthSamples() -> [HKQuantitySample] {
-        [HealthMapping.sample(HealthMapping.water, ml, .literUnit(with: .milli), date: date, key: healthKey)].compactMap { $0 }
-    }
 }
 
 extension BodyMetric: HealthRecord {

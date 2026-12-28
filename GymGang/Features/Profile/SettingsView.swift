@@ -11,10 +11,6 @@ struct SettingsView: View {
     @AppStorage(Pref.defaultRest) private var defaultRest = 0
     @AppStorage(Pref.restCountUp) private var restCountUp = false
     @AppStorage(Pref.countUpAlert) private var countUpAlert = 0
-    @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
-    @AppStorage(Pref.coachEnabled) private var coachEnabled = false
-    @AppStorage(Pref.dietEnabled) private var dietEnabled = false
-    @AppStorage(CoachPref.lowLessons) private var lowLessons = CoachPref.defaultLowLessons
 
     var body: some View {
         PageForm {
@@ -52,19 +48,6 @@ struct SettingsView: View {
                 Text(tr("训练"))
             } footer: {
                 Text(tr("默认休息时间用于新加入训练的动作，也可以给每个动作单独设置。"))
-            }
-
-            Section {
-                Toggle(tr("经期记录", "feature"), isOn: $cycleEnabled)
-                Toggle(tr("饮食记录"), isOn: $dietEnabled)
-                Toggle(tr("教练模式"), isOn: $coachEnabled)
-                if coachEnabled {
-                    Stepper(value: $lowLessons, in: 0...20) { LabeledContent(tr("课时不足提醒"), value: tr("剩 \(lowLessons) 节")) }
-                }
-            } header: {
-                Text(tr("可选功能"))
-            } footer: {
-                Text(tr("开启后显示在「我的」页面。教练模式用来管理学员、购课和扣课。关闭只隐藏入口，记录不会删除。"))
             }
 
             Section {

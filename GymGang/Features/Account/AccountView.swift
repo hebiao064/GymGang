@@ -40,8 +40,6 @@ struct AccountView: View {
     }
 
     @Environment(\.colorScheme) private var scheme
-    @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
-    @AppStorage(Pref.coachEnabled) private var coachEnabled = false
     @State private var busy: String?
     @State private var failure: String?
     @State private var confirm: Confirm?
@@ -85,7 +83,7 @@ struct AccountView: View {
             providers { credential in try await store.signIn(credential) }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("登录后会上传训练、动作、模板、计划、饮食、身体数据和设置。进度照片、经期和学员资料默认不上传，登录后可以自己打开。从「Apple 健康」读取的数据不会上传。"))
+                Text(tr("登录后会上传训练、动作、模板、计划、身体数据和设置。进度照片默认不上传，登录后可以自己打开。从「Apple 健康」读取的数据不会上传。"))
                 legal
             }
         }
@@ -142,12 +140,10 @@ struct AccountView: View {
 
         Section {
             toggle(tr("进度照片"), .photo, profile)
-            if cycleEnabled || profile.optional.contains(SyncKind.cycle.rawValue) { toggle(tr("经期记录"), .cycle, profile) }
-            if coachEnabled || profile.optional.contains(SyncKind.client.rawValue) { toggle(tr("学员资料"), .client, profile) }
         } header: {
             Text(tr("由你决定是否上传"))
         } footer: {
-            Text(tr("这些内容比较私密，打开后才会上传。关闭后云端的会立即删除，手机上的不受影响。"))
+            Text(tr("照片比较私密，打开后才会上传。关闭后云端的会立即删除，手机上的不受影响。"))
         }
 
         Section(tr("登录方式")) {

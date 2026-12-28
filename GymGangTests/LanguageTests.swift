@@ -62,13 +62,12 @@ final class LanguageTests: XCTestCase {
     func testEveryBuiltInNameIsTranslatedAndUnique() throws {
         let container = try emptyContainer()
         try Seed.run(container.mainContext)
-        let exercises = try container.mainContext.fetch(FetchDescriptor<Exercise>()), foods = try container.mainContext.fetch(FetchDescriptor<FoodItem>())
+        let exercises = try container.mainContext.fetch(FetchDescriptor<Exercise>())
         XCTAssertGreaterThan(exercises.count, 200)
-        XCTAssertGreaterThan(foods.count, 500)
         // 存的是中文原名
         XCTAssertTrue(exercises.contains { $0.name == "杠铃卧推" })
         english {
-            for names in [exercises.map(\.displayName), foods.map(\.displayName), ProgramLibrary.all.map(\.displayName)] {
+            for names in [exercises.map(\.displayName), ProgramLibrary.all.map(\.displayName)] {
                 XCTAssertEqual(names.filter(hasChinese), [])
                 XCTAssertEqual(Dictionary(grouping: names) { $0 }.filter { $0.value.count > 1 }.map(\.key), [])
             }
@@ -77,7 +76,6 @@ final class LanguageTests: XCTestCase {
                 XCTAssertFalse(hasChinese(trName(t.tagline)), t.key)
                 for day in t.days { XCTAssertFalse(hasChinese(day.displayTitle), "\(t.key) \(day.title)") }
             }
-            for food in foods { XCTAssertFalse(hasChinese(food.servingText ?? ""), food.name) }
             for (key, guide) in ExerciseGuide.all { for line in guide.steps + guide.mistakes { XCTAssertFalse(hasChinese(trName(line)), "\(key) \(line)") } }
         }
     }
@@ -113,7 +111,6 @@ final class LanguageTests: XCTestCase {
             for routine in try context.fetch(FetchDescriptor<Routine>()) {
                 XCTAssertTrue(hasChinese(routine.name), routine.name)
                 XCTAssertFalse(hasChinese(routine.displayName), routine.name)
-                XCTAssertFalse(hasChinese(trName(routine.folder)), routine.folder)
             }
             let workout = Workout(name: trKey("自由训练"), startedAt: Date())
             XCTAssertTrue(hasChinese(workout.name))

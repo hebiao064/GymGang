@@ -29,13 +29,6 @@ extension DemoData {
                 add(.rightThigh, 57.2 + 0.9 * t, daysAgo: n)
             }
         }
-        for (i, start) in [118, 90, 61, 33, 5].enumerated() {
-            for d in 0..<(i % 2 == 0 ? 5 : 6) where start - d >= 0 {
-                let record = CycleDay(date: today.addingTimeInterval(Double(d - start) * 86400), flow: [2, 3, 3, 2, 1, 1][d])
-                if d == 0 { record.symptoms = "痛经,疲劳" }
-                context.insert(record)
-            }
-        }
         for (daysAgo, scale) in [(115, 1.0), (3, 0.9)] {
             for pose in ProgressPhotoPose.allCases {
                 if let data = placeholder(pose, scale: scale) {

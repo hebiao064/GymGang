@@ -10,8 +10,8 @@ struct DebugScreen: View {
     @Query private var exercises: [Exercise]
     @Query(filter: #Predicate<Program> { $0.isActive }) private var programs: [Program]
 
-    static let names = ["today", "stats", "reports", "exercise", "workoutDetail", "workoutEditor", "poster", "routine", "diet", "body", "cycle", "interval", "coach", "video", "profile", "musclemap",
-                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "water", "fasting", "dietTrends", "dietGoal", "foodPicker", "health", "photos", "bodyMetric", "settings", "voiceProvider", "backup", "coachStats", "account", "lostWorkout",
+    static let names = ["today", "stats", "reports", "exercise", "workoutDetail", "workoutEditor", "poster", "routine", "body", "interval", "video", "profile", "musclemap",
+                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "health", "photos", "bodyMetric", "settings", "voiceProvider", "backup", "account", "lostWorkout",
                         "voice", "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat"]
 
     var body: some View {
@@ -28,11 +28,8 @@ struct DebugScreen: View {
             case "workoutEditor": if let w = workouts.first { WorkoutEditorView(workout: w) }
             case "poster": if let w = workouts.first { SharePosterView(workout: w) }
             case "routine": if let r = routines.first { RoutineEditorView(routine: r) }
-            case "diet": DietHomeView()
             case "body": BodyDataView()
-            case "cycle": CycleView()
             case "interval": IntervalTimerView()
-            case "coach": CoachHomeView()
             case "video": LiftVideoHomeView()
             case "musclemap": MuscleMapView(primary: [.chest], secondary: [.triceps, .shoulders]).frame(height: 360)
             default: more
@@ -53,18 +50,12 @@ struct DebugScreen: View {
             case "programDay": if let d = programs.first?.sortedDays.first(where: { $0.status == .pending }) { ProgramDayView(day: d) }
             case "onerm": OneRepMaxView()
             case "powerlifting": PowerliftingView(data: StatsData())
-            case "water": WaterView(day: Calendar.training.startOfDay(for: Date()))
-            case "fasting": FastingView()
-            case "dietTrends": DietTrendsView()
-            case "dietGoal": DietGoalView()
-            case "foodPicker": FoodPickerView(meal: Meal.defaults[1], day: Date())
             case "health": HealthSettingsView()
             case "photos": ProgressPhotosView()
             case "bodyMetric": BodyMetricDetailView(kind: .weight)
             case "settings": SettingsView()
             case "voiceProvider": VoiceProviderView()
             case "backup": BackupView()
-            case "coachStats": CoachStatsView(client: nil)
             case "account": AccountView()
             case "lostWorkout":
                 if let w = workouts.first {

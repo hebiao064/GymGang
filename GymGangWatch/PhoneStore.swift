@@ -122,7 +122,7 @@ final class PhoneStore {
     }
 
     private func updateGlance() {
-        let glance = WatchGlance(trained: library.trained, fasting: library.fasting, unsynced: outbox)
+        let glance = WatchGlance(trained: library.trained, unsynced: outbox)
         guard glance != WatchGlance.load() else { return }
         glance.save()
         WidgetCenter.shared.reloadAllTimelines()

@@ -65,9 +65,6 @@ enum WatchLibraryBuilder {
         library.recentKeys = Array(history.recent.filter(listed.contains).prefix(20))
 
         library.trained = trainedDays(from: day(-14), calendar: calendar, in: context)
-        var fasting = FetchDescriptor<FastingSession>(predicate: #Predicate { $0.endedAt == nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        fasting.fetchLimit = 1
-        library.fasting = (try? context.fetch(fasting))?.first.map { WatchFasting(start: $0.startedAt, targetHours: $0.targetHours) }
         library.intervals = (IntervalPlan.builtIn + IntervalPlanStore(defaults: defaults).load()).map(WatchInterval.init)
         return library
     }
@@ -76,12 +73,9 @@ enum WatchLibraryBuilder {
     private static func plan(_ routine: Routine) -> WatchPlan {
         let items = routine.sortedItems.compactMap { item -> WatchPlan.Item? in
             guard let exercise = item.exercise else { return nil }
-            let warmup = WatchValues(kind: SetKind.warmup.rawValue, reps: item.reps)
-            let work = WatchValues(weightKg: item.weightKg, reps: item.reps, seconds: item.durationSeconds, meters: item.distanceMeters)
-            return WatchPlan.Item(key: exercise.refKey, sets: Array(repeating: warmup, count: max(0, item.warmupSets)) + Array(repeating: work, count: max(1, item.sets)),
-                                  rest: item.restSeconds, note: item.note, superset: item.supersetID)
+            return WatchPlan.Item(key: exercise.refKey, sets: item.planned.sets.map(WatchValues.init), rest: item.restSeconds, note: item.note, superset: item.supersetID)
         }
-        return WatchPlan(id: routine.id, name: routine.name, subtitle: trName(routine.folder), items: items)
+        return WatchPlan(id: routine.id, name: routine.name, items: items)
     }
 
     /// 规则与 WorkoutService 开始训练时相同

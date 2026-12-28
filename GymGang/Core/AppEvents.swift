@@ -13,8 +13,7 @@ enum AppEvents {
         refresh(in: context)
         AccountStore.shared.workoutFinished()
     }
-    static func dietChanged(in context: ModelContext) { WidgetBridge.refresh(in: context) }
-    /// 历史、计划或断食状态变化
+    /// 历史或计划变化
     static func refresh(in context: ModelContext) {
         WidgetBridge.refresh(in: context)
         WatchBridge.shared.push(in: context)

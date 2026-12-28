@@ -18,8 +18,8 @@ extension View {
     }
     /// 往下凹的格子
     func well(radius: CGFloat = 20) -> some View { background(Color.well.shadow(.inner(color: .black.opacity(0.28), radius: 3, y: 2)), in: .rect(cornerRadius: radius)) }
-    /// 页面底色
-    func pageBackground() -> some View { background(Color.page.ignoresSafeArea()) }
+    /// 页面底色，底部给话筒留空
+    func pageBackground() -> some View { modifier(AboveMic()).background(Color.page.ignoresSafeArea()) }
 }
 
 struct Surface: View {
@@ -145,6 +145,7 @@ struct TextTabs<Value: Hashable>: View {
                         Text(option.title)
                             .font(font.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? Color.ink : .ink3)
+                            .padding(.vertical, 8)
                             .frame(minHeight: 44)
                             .overlay(alignment: .bottom) { if on { Capsule().fill(Color.brand).frame(height: 2.5).padding(.bottom, 6).matchedGeometryEffect(id: "line", in: space) } }
                             .contentShape(.rect)
@@ -353,7 +354,7 @@ struct ChartTip: View {
     }
 }
 
-/// 通用小数输入框（饮食、围度等）。重量请用 WeightField，它会换算单位。
+/// 通用小数输入框（杠重、围度等）。重量请用 WeightField，它会换算单位。
 struct DecimalField: View {
     let title: String
     @Binding var value: Double

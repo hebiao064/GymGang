@@ -52,7 +52,7 @@ extension VoiceProvider {
         }
     }
     static func sentContent(to provider: VoiceProvider) -> String {
-        tr("会发送：转成文字的这句话、正在练的训练、长期计划和动作名单，从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、饮食、姓名和账号。")
+        tr("会发送：转成文字的这句话、正在练的训练、长期计划和动作名单，从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。")
     }
 }
 

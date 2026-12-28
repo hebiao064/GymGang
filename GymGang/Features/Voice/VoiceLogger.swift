@@ -385,7 +385,7 @@ final class VoiceLogger {
                     if command.kind.changesPlan {
                         if editor == nil {
                             guard let program = ProgramService.active(in: context) else { throw VoiceError.noProgram }
-                            editor = PlanEditor(program, resolver: resolver, said: [earlier?.said, heard.text].compactMap { $0 }.joined(separator: " "))
+                            editor = PlanEditor(program, resolver: resolver, said: [earlier?.said, heard.text].compactMap { $0 }.joined(separator: ", "))
                         }
                         try editor!.apply(command)
                         continue

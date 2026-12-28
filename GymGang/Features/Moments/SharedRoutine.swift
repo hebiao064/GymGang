@@ -1,9 +1,11 @@
 import Foundation
 import SwiftData
 
-/// 朋友能看到的训练模板。只有这些字段会离开手机：没有备注、文件夹和图片。
+/// 朋友能看到的训练模板。只有这些字段会离开手机：没有备注和图片。
 /// 要加字段，先改 Server/src/routines.ts 和两处隐私说明。
 struct SharedRoutine: Codable, Hashable, Identifiable, Sendable {
+    /// 一组。热身组的重量是 0 表示按正式组算
+    struct Each: Codable, Hashable, Sendable { var reps: Int, weightKg: Double, durationSeconds: Int, distanceMeters: Double }
     struct Item: Codable, Hashable, Sendable {
         /// 内置动作的编号，自己建的动作为空。名称存原名，看的人用自己的语言显示
         var key = "", name = "", muscle = "", subMuscle = "", secondary: [String] = [], equipment = "", mode = ""
@@ -15,6 +17,29 @@ struct SharedRoutine: Codable, Hashable, Identifiable, Sendable {
         var restSeconds = 0
         /// 同一个数字的是一个超级组，0 表示没有
         var superset = 0
+        /// 上面几个数说不清每一组时才有，比如 60×10、70×8、80×5。热身组在前，一组一项；0.9.0 以前的 App 不认识，只看上面的
+        var each: [Each]? = nil
+
+        /// 一组一组列出来，热身组在前
+        var allSets: [PlannedSet] {
+            get {
+                func kind(_ i: Int) -> SetKind { i < warmupSets ? .warmup : .normal }
+                if let each, each.count == warmupSets + sets {
+                    return each.enumerated().map { PlannedSet(reps: $1.reps, weightKg: $1.weightKg, kind: kind($0), durationSeconds: $1.durationSeconds, distanceMeters: $1.distanceMeters) }
+                }
+                return (0..<max(0, warmupSets) + max(1, sets)).map { i in
+                    let work = i - max(0, warmupSets)
+                    return PlannedSet(reps: reps, weightKg: weightsKg.indices.contains(work) ? weightsKg[work] : 0, kind: kind(i), durationSeconds: durationSeconds, distanceMeters: distanceMeters)
+                }
+            }
+            set {
+                let work = newValue.filter { $0.kind != .warmup }, first = work.first ?? PlannedSet()
+                (sets, warmupSets, reps, durationSeconds, distanceMeters) = (max(1, work.count), newValue.count - work.count, first.reps, first.durationSeconds, first.distanceMeters)
+                weightsKg = work.contains { $0.weightKg > 0 } ? work.map(\.weightKg) : []
+                each = nil
+                if allSets != newValue { each = newValue.map { Each(reps: $0.reps, weightKg: $0.weightKg, durationSeconds: $0.durationSeconds, distanceMeters: $0.distanceMeters) } }
+            }
+        }
     }
     struct Content: Codable, Hashable, Sendable { var name: String, items: [Item] }
 
@@ -53,8 +78,8 @@ extension SharedRoutine.Content {
     /// 只看怎么练，用来认出一样的模板：不看重量；内置动作只看编号，两边 App 版本不同时说明可能不一样
     var plan: [SharedRoutine.Item] {
         items.map { item in
-            var plan = item.key.isEmpty ? item : .init(key: item.key, sets: item.sets, warmupSets: item.warmupSets, reps: item.reps, durationSeconds: item.durationSeconds, distanceMeters: item.distanceMeters, restSeconds: item.restSeconds, superset: item.superset)
-            plan.weightsKg = []
+            var plan = item.key.isEmpty ? item : .init(key: item.key, restSeconds: item.restSeconds, superset: item.superset)
+            plan.allSets = item.allSets.map { var set = $0; set.weightKg = 0; return set }
             return plan
         }
     }
@@ -67,12 +92,18 @@ extension SharedRoutine.Content {
         items = routine.sortedItems.filter { $0.exercise != nil }.prefix(50).compactMap { item in
             guard let exercise = item.exercise else { return nil }
             if !item.supersetID.isEmpty, groups[item.supersetID] == nil { groups[item.supersetID] = groups.count + 1 }
-            let sets = min(max(1, item.sets), 20), weight = item.weightKg.isFinite ? min(max(0, item.weightKg), 2000) : 0
-            return .init(key: exercise.seedKey, name: Self.line(exercise.name, or: trKey("未命名动作")), muscle: exercise.muscleRaw, subMuscle: exercise.subMuscleRaw, secondary: Array(exercise.secondary.map(\.rawValue).prefix(13)),
-                         equipment: exercise.equipmentRaw, mode: exercise.modeRaw, sets: sets, warmupSets: min(max(0, item.warmupSets), 10), reps: min(max(0, item.reps), 999), weightsKg: weight > 0 ? Array(repeating: weight, count: sets) : [],
-                         durationSeconds: min(max(0, item.durationSeconds), 86_400), distanceMeters: item.distanceMeters.isFinite ? min(max(0, item.distanceMeters), 1_000_000) : 0,
+            var shared = SharedRoutine.Item(key: exercise.seedKey, name: Self.line(exercise.name, or: trKey("未命名动作")), muscle: exercise.muscleRaw, subMuscle: exercise.subMuscleRaw, secondary: Array(exercise.secondary.map(\.rawValue).prefix(13)),
+                         equipment: exercise.equipmentRaw, mode: exercise.modeRaw,
                          restSeconds: min(max(0, item.restSeconds), 3600), superset: groups[item.supersetID] ?? 0)
+            let all = item.planned.sets
+            shared.allSets = (all.filter { $0.kind == .warmup }.prefix(10) + all.filter { $0.kind != .warmup }.prefix(20)).map(Self.inRange)
+            return shared
         }
+    }
+
+    private static func inRange(_ set: PlannedSet) -> PlannedSet {
+        func limit(_ value: Double, _ top: Double) -> Double { value.isFinite ? min(max(0, value), top) : 0 }
+        return PlannedSet(reps: min(max(0, set.reps), 999), weightKg: limit(set.weightKg, 2000), kind: set.kind, durationSeconds: min(max(0, set.durationSeconds), 86_400), distanceMeters: limit(set.distanceMeters, 1_000_000))
     }
 
     static func line(_ text: String, or fallback: String) -> String {
@@ -107,10 +138,9 @@ enum SharedRoutineLibrary {
                 all.append(new)
                 return new
             }()
-            var plan = PlannedExercise(exercise.refKey, sets: Array(repeating: PlannedSet(reps: item.reps, durationSeconds: item.durationSeconds, distanceMeters: item.distanceMeters), count: max(1, item.sets)), rest: item.restSeconds, supersetID: superset)
-            var shown = plan
-            for (i, kg) in item.weightsKg.prefix(plan.sets.count).enumerated() { shown.sets[i].weightKg = kg }
-            (plan.warmupSets, shown.warmupSets) = (item.warmupSets, item.warmupSets)
+            let shown = PlannedExercise(exercise.refKey, sets: item.allSets, rest: item.restSeconds, supersetID: superset)
+            var plan = shown
+            for i in plan.sets.indices { plan.sets[i].weightKg = 0 }
             return Line(item: plan, shown: shown, exercise: exercise)
         }
     }

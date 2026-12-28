@@ -14,6 +14,7 @@ enum RoutineTransfer {
     }
     struct Template: Codable, Equatable {
         var name: String
+        /// 0.9.0 以前按文件夹分组，旧版 App 读文件时一定要有这一项。现在不看它，写出去总是空的
         var folder = ""
         var note = ""
         var items: [Item]
@@ -34,6 +35,15 @@ enum RoutineTransfer {
         var restSeconds: Int
         var note: String
         var superset: String
+        /// 每一组各自的数，热身组在前。0.9.0 以前的文件里没有，每组都按上面几个数
+        var each: [PlannedSet]? = nil
+
+        var allSets: [PlannedSet] {
+            if let each, each.contains(where: { $0.kind != .warmup }) { return each }
+            var plan = PlannedExercise(key, sets: Array(repeating: PlannedSet(reps: reps, weightKg: weightKg, durationSeconds: durationSeconds, distanceMeters: distanceMeters), count: sets))
+            plan.warmupSets = warmupSets
+            return plan.sets
+        }
     }
     enum ImportError: LocalizedError, Equatable {
         case tooLarge, notRoutineFile, newerVersion, empty
@@ -65,7 +75,6 @@ enum RoutineTransfer {
             var t = t
             t.name = String(t.name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
             if t.name.isEmpty { t.name = trKey("导入的模板") }
-            t.folder = String(t.folder.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30))
             t.items = t.items.filter { !$0.name.isEmpty || !$0.key.isEmpty }.map(clamped)
             return t
         }
@@ -83,6 +92,11 @@ enum RoutineTransfer {
         i.durationSeconds = min(max(i.durationSeconds, 0), 86400)
         i.distanceMeters = min(max(i.distanceMeters, 0), 1_000_000)
         i.restSeconds = min(max(i.restSeconds, 0), 3600)
+        i.each = i.each.map { all in
+            (all.filter { $0.kind == .warmup }.prefix(10) + all.filter { $0.kind != .warmup }.prefix(20)).map { set in
+                PlannedSet(reps: min(max(set.reps, 0), 999), weightKg: min(max(set.weightKg, 0), 2000), kind: set.kind, durationSeconds: min(max(set.durationSeconds, 0), 86400), distanceMeters: min(max(set.distanceMeters, 0), 1_000_000))
+            }
+        }
         return i
     }
 
@@ -96,11 +110,11 @@ enum RoutineTransfer {
 
     @MainActor
     static func template(_ routine: Routine) -> Template {
-        Template(name: routine.name, folder: routine.folder, note: routine.note, items: routine.sortedItems.compactMap { item in
+        Template(name: routine.name, note: routine.note, items: routine.sortedItems.compactMap { item in
             guard let e = item.exercise else { return nil }
             return Item(key: e.seedKey, name: e.name, muscle: e.muscleRaw, equipment: e.equipmentRaw, mode: e.modeRaw,
                         sets: item.sets, warmupSets: item.warmupSets, reps: item.reps, weightKg: item.weightKg, durationSeconds: item.durationSeconds,
-                        distanceMeters: item.distanceMeters, restSeconds: item.restSeconds, note: item.note, superset: item.supersetID)
+                        distanceMeters: item.distanceMeters, restSeconds: item.restSeconds, note: item.note, superset: item.supersetID, each: item.each)
         })
     }
 
@@ -110,7 +124,9 @@ enum RoutineTransfer {
         if !routine.note.isEmpty { lines.append(routine.note) }
         for (i, item) in routine.sortedItems.enumerated() {
             guard let e = item.exercise else { continue }
-            lines.append("\(i + 1). \(e.displayName)  \(item.planned.summary(mode: e.mode, unit: unit))" + (item.note.isEmpty ? "" : tr("（\(item.note)）")))
+            let plan = item.planned
+            lines.append("\(i + 1). \(e.displayName)  \(plan.summary(mode: e.mode, unit: unit))" + (item.note.isEmpty ? "" : tr("（\(item.note)）")))
+            if let sets = plan.setsText(mode: e.mode, unit: unit) { lines.append("   \(sets)") }
         }
         return lines.joined(separator: "\n")
     }
@@ -127,7 +143,6 @@ enum RoutineTransfer {
         for t in templates {
             let routine = Routine(name: uniqueName(t.name, existing: names))
             names.insert(routine.name)
-            routine.folder = t.folder
             routine.note = t.note
             routine.order = RoutineService.nextOrder(in: context)
             context.insert(routine)
@@ -142,10 +157,7 @@ enum RoutineTransfer {
                     if !i.key.isEmpty { byKey[i.key] = exercise }
                     created.append(name)
                 }
-                let set = PlannedSet(reps: i.reps, weightKg: i.weightKg, durationSeconds: i.durationSeconds, distanceMeters: i.distanceMeters)
-                var plan = PlannedExercise(exercise.refKey, sets: Array(repeating: set, count: i.sets), rest: i.restSeconds, note: i.note, supersetID: i.superset)
-                plan.warmupSets = i.warmupSets
-                RoutineService.add(exercise, plan, to: routine, in: context)
+                RoutineService.add(exercise, PlannedExercise(exercise.refKey, sets: i.allSets, rest: i.restSeconds, note: i.note, supersetID: i.superset), to: routine, in: context)
             }
             RoutineService.normalizeSupersets(routine)
             try? context.save()

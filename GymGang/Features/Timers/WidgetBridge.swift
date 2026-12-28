@@ -42,30 +42,6 @@ enum WidgetBridge {
         s.days = trainedDays(from: day(-100), calendar: calendar, in: context)
         s.plans = plans(from: today, to: day(14), calendar: calendar, in: context)
         s.todayPlan = s.plan(on: now, calendar: calendar)?.title ?? ""
-
-        let tomorrow = day(1)
-        s.dietDate = today
-        let foods = (try? context.fetch(FetchDescriptor<FoodLog>(predicate: #Predicate { $0.date >= today && $0.date < tomorrow }))) ?? []
-        for food in foods {
-            s.kcalEaten += food.kcal
-            s.protein += food.protein
-            s.carbs += food.carbs
-            s.fat += food.fat
-        }
-        let water = (try? context.fetch(FetchDescriptor<WaterLog>(predicate: #Predicate { $0.date >= today && $0.date < tomorrow }))) ?? []
-        s.waterMl = water.reduce(0) { $0 + $1.ml }
-        s.kcalGoal = defaults.double(forKey: Pref.kcalGoal)
-        s.proteinGoal = defaults.double(forKey: Pref.proteinGoal)
-        s.carbsGoal = defaults.double(forKey: Pref.carbsGoal)
-        s.fatGoal = defaults.double(forKey: Pref.fatGoal)
-        s.waterGoalMl = defaults.object(forKey: Pref.waterGoalMl) as? Double ?? 2000
-
-        var fasting = FetchDescriptor<FastingSession>(predicate: #Predicate { $0.endedAt == nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        fasting.fetchLimit = 1
-        if let session = (try? context.fetch(fasting))?.first {
-            s.fastingStart = session.startedAt
-            s.fastingTargetHours = session.targetHours
-        }
         return s
     }
 

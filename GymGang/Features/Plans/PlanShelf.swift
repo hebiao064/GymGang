@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// 全部个人模板：排序、分文件夹、导入导出
+/// 全部个人模板：排序、导入导出
 struct RoutinesHomeView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: [SortDescriptor(\Routine.order), SortDescriptor(\Routine.createdAt)]) private var routines: [Routine]

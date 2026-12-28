@@ -8,9 +8,7 @@ enum WorkoutService {
         let workout = begin(routine?.name ?? trKey("自由训练"), isFree: routine == nil, in: context)
         for item in routine?.sortedItems ?? [] {
             guard let exercise = item.exercise else { continue }
-            let warmups = Array(repeating: PlannedSet(reps: item.reps, kind: .warmup), count: max(0, item.warmupSets))
-            let sets = Array(repeating: PlannedSet(reps: item.reps, weightKg: item.weightKg, durationSeconds: item.durationSeconds, distanceMeters: item.distanceMeters), count: max(1, item.sets))
-            append(exercise, sets: warmups + sets, rest: item.restSeconds, note: item.note, supersetID: item.supersetID, to: workout, in: context)
+            append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: item.note, supersetID: item.supersetID, to: workout, in: context)
         }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
@@ -297,7 +295,7 @@ enum WorkoutService {
 
     // MARK: - 存为模板
 
-    /// 重量不写进模板：0 表示沿用上次，这样以后每次开始都会带出最新重量
+    /// 每组的次数、时长和距离照练的存。重量不写进模板：0 表示沿用上次同一组的，这样以后每次开始都会带出最新重量
     @discardableResult
     static func saveAsRoutine(_ workout: Workout, name: String, in context: ModelContext) throws -> Routine {
         let routine = Routine(name: name)
@@ -306,14 +304,8 @@ enum WorkoutService {
         let rests = workout.restsForReuse
         for (i, entry) in workout.sortedEntries.enumerated() {
             guard let exercise = entry.exercise else { continue }
-            let sets = entry.sortedSets
-            let working = sets.filter { $0.kind != .warmup }
-            let item = RoutineItem(order: i, exercise: exercise, sets: max(1, working.count), reps: working.first?.reps ?? 10, restSeconds: rests[i])
-            item.warmupSets = sets.count - working.count
-            item.durationSeconds = working.first?.durationSeconds ?? 0
-            item.distanceMeters = working.first?.distanceMeters ?? 0
-            item.note = entry.note
-            item.supersetID = entry.supersetID
+            let item = RoutineItem(order: i, exercise: exercise)
+            item.take(PlannedExercise(exercise.refKey, sets: entry.sortedSets.map(PlannedSet.init(repeating:)), rest: rests[i], note: entry.note, supersetID: entry.supersetID))
             context.insert(item)
             item.routine = routine
         }

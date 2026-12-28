@@ -26,6 +26,7 @@ struct BackupFile: Codable, Equatable, Sendable {
     var bodyMetrics: [MetricRow] = []
     var photos: [PhotoRow] = []
     var cycleDays: [CycleRow] = []
+    /// 0.9.0 去掉的功能。界面上不再提，旧备份里有的照样恢复、照样再备份
     var clients: [ClientRow] = []
     var videos: [VideoRow] = []
 
@@ -42,6 +43,8 @@ struct BackupFile: Codable, Equatable, Sendable {
     struct RoutineItemRow: Codable, Equatable, Sendable {
         var order: Int, sets: Int, warmupSets: Int, reps: Int, weightKg: Double, durationSeconds: Int, distanceMeters: Double, restSeconds: Int
         var note: String, supersetID: String, exercise: String?
+        /// 每一组各自的数，热身组在前。0.9.0 以前的备份里没有，每组都按上面几个数
+        var each: [PlannedSet]? = nil
     }
     struct ProgramRow: Codable, Equatable, Sendable {
         var id: UUID, sourceKey: String, name: String, summary: String, startDate: Date, weeks: Int, cycle: Int, isActive: Bool, autoPostpone: Bool
@@ -135,14 +138,8 @@ extension BackupFile {
          Count(title: tr("自定义动作"), count: exercises.filter { $0.seedKey.isEmpty && !$0.isArchived }.count),
          Count(title: tr("模板", "count"), count: routines.count),
          Count(title: tr("训练计划"), count: programs.count),
-         Count(title: tr("饮食记录"), count: foodLogs.count),
-         Count(title: tr("自定义食物"), count: foods.filter { $0.seedKey.isEmpty && !$0.isArchived }.count),
-         Count(title: tr("饮水记录"), count: waterLogs.count),
-         Count(title: tr("断食记录"), count: fastings.count),
          Count(title: tr("身体数据"), count: bodyMetrics.count),
          Count(title: tr("进度照片"), count: photos.count),
-         Count(title: tr("经期记录"), count: cycleDays.count),
-         Count(title: tr("学员", "count"), count: clients.count),
          Count(title: tr("视频分析（不含视频文件）"), count: videos.count)].filter { $0.count > 0 }
     }
 
@@ -155,12 +152,11 @@ extension BackupFile {
 
 /// 随备份保存的设置。健康同步需要在新设备上重新授权，不包含在内。
 enum BackupPreferences {
-    private static let keys: Set<String> = [
+    private static let keys = Set([
         Pref.unit, Pref.autoRest, Pref.defaultRest, Pref.gender, Pref.heightCm, Pref.birthYear, Pref.nickname, Pref.voiceCues, Pref.voiceLanguage, Pref.restCountUp, Pref.countUpAlert,
-        Pref.cycleEnabled, Pref.coachEnabled, Pref.kcalGoal, Pref.proteinGoal, Pref.carbsGoal, Pref.fatGoal, Pref.waterGoalMl,
-        AppAppearance.key, CoachPref.lowLessons, "intervalPlans", "fastingHours",
-    ]
-    /// 各模块自己的设置，如杠重、餐次、默认分享给谁
+        AppAppearance.key, "intervalPlans",
+    ]).union(Pref.retired)
+    /// 各模块自己的设置，如杠重、默认分享给谁。diet 是去掉的饮食功能留下的
     private static let prefixes = ["training.", "diet", "moments.auto"]
 
     static func isIncluded(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }

@@ -29,7 +29,6 @@ enum WatchDemo {
         library.planDays = [WatchPlan(id: UUID(), name: "推日", subtitle: "三分化 · 第 2 周", date: today, items: items)]
         library.routines = [WatchPlan(id: UUID(), name: "推日", items: items), WatchPlan(id: UUID(), name: "周末在家练的全身自重循环", items: Array(items.suffix(2)))]
         library.trained = [-2, -1].map { WatchDay(date: today.addingTimeInterval(Double($0) * 86400), minutes: 62, volumeKg: 8240) }
-        library.fasting = WatchFasting(start: Date().addingTimeInterval(-10 * 3600), targetHours: 16)
 
         var workout = WatchWorkout(plan: library.planDays[0], library: library, at: Date().addingTimeInterval(-1524))
         for set in workout.allSets.prefix(2) { _ = workout.setDone(true, forSet: set.id, at: Date()) }

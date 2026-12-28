@@ -343,6 +343,70 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
+    /// 左下角的加号 → 新建模板 → 每组填不同的重量和次数 → 预览里看得出来 → 开始训练，一组一组带出来
+    @MainActor
+    func testEachSetHasItsOwnWeight() {
+        let app = launch("-openWorkout", "YES")
+        // 演示数据里有一场没练完的，先放弃
+        discard(app)
+        let new = app.buttons["new"], create = app.buttons["新建模板"], editor = app.navigationBars["编辑模板"]
+        XCTAssertTrue(new.waitForExistence(timeout: wait))
+        let window = app.windows.firstMatch.frame, mic = app.buttons["mic"].firstMatch
+        XCTAssertLessThan(new.frame.midX, window.midX, "在左边")
+        XCTAssertEqual(new.frame.maxY, mic.frame.maxY, accuracy: 1, "和语音键底边对齐")
+        XCTAssertEqual(new.frame.size.width, mic.frame.size.width, accuracy: 1)
+        XCTAssertEqual(new.frame.minX - window.minX, window.maxX - mic.frame.maxX, accuracy: 1, "左右对称")
+        snap("home")
+        tap(new, until: create)
+        tap(create, until: editor)
+        let bench = app.staticTexts["杠铃卧推"].firstMatch
+        tap(app.buttons["添加动作"], until: app.navigationBars["选择动作"])
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("杠铃卧推")
+        XCTAssertTrue(bench.waitForExistence(timeout: wait))
+        for _ in 0..<3 where app.navigationBars["选择动作"].exists {
+            bench.tap()
+            _ = app.navigationBars["选择动作"].waitForNonExistence(timeout: 5)
+        }
+        // 重量 → 次数 → 下一组，一路「下一格」
+        let first = app.textFields["第 1 组，重量，单位 kg"], next = app.buttons["nextCell"]
+        XCTAssertTrue(first.waitForExistence(timeout: wait))
+        tap(first, until: next)
+        for (i, value) in ["60", "10", "70", "8", "80", "5"].enumerated() {
+            let cell = app.textFields["第 \(i / 2 + 1) 组，" + (i % 2 == 0 ? "重量，单位 kg" : "次数")]
+            cell.typeText(value)
+            XCTAssertEqual(cell.value as? String, value)
+            XCTAssertLessThan(cell.frame.maxY, app.keyboards.firstMatch.frame.minY, "键盘不挡住正在改的那一行")
+            if i == 4 { snap("typing") }
+            next.tap()
+        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "最后一格之后收起键盘")
+        // 加一组照抄上一组，再删掉
+        app.buttons["addSet"].tap()
+        XCTAssertEqual(app.textFields["第 4 组，重量，单位 kg"].value as? String, "80")
+        app.buttons["删掉第 4 组"].tap()
+        XCTAssertTrue(app.textFields["第 4 组，重量，单位 kg"].waitForNonExistence(timeout: wait))
+        snap("editor-each")
+        editor.buttons["完成"].tap()
+
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '新模板'")).firstMatch, start = app.buttons["开始新模板"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: wait))
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        for _ in 0..<3 { app.swipeUp() }
+        XCTAssertLessThanOrEqual(app.descendants(matching: .any)["管理全部模板"].firstMatch.frame.maxY, new.frame.minY, "拉到底，最后一行在两个键上面")
+        snap("home-bottom")
+        for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
+        tap(tile, until: start)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '60×10 · 70×8 · 80×5 kg'")).firstMatch.exists, "预览里一组一组写")
+        snap("preview-each")
+        start.tap()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        for set in ["第 1 组，60", "第 2 组，70", "第 3 组，80"] { XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", set)).firstMatch.exists, set) }
+        snap("started-each")
+    }
+
     /// 动作库打开就是全部动作，点一下就进详情
     @MainActor
     func testExerciseDetail() {
@@ -497,44 +561,6 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已跳过"].waitForExistence(timeout: wait))
         XCTAssertTrue(app.navigationBars["全身三练"].exists)
         snap("program")
-    }
-
-    /// 搜索食物 → 选中 → 加到早餐 → 出现在当天记录里
-    @MainActor
-    func testLogFood() {
-        let app = launch("-screen", "diet")
-        let add = app.buttons["添加食物"].firstMatch
-        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: wait))
-        for _ in 0..<8 where !(add.waitForExistence(timeout: 2) && add.isHittable) { app.swipeUp() }
-        add.tap()
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: wait))
-        search.tap()
-        search.typeText("豆浆")
-        let pick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '选择' AND label CONTAINS '豆浆'")).firstMatch
-        XCTAssertTrue(pick.waitForExistence(timeout: wait))
-        let name = String(pick.label.dropFirst(2))
-        pick.tap()
-        let commit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '加到'")).firstMatch
-        XCTAssertTrue(commit.waitForExistence(timeout: wait))
-        snap("food")
-        commit.tap()
-        XCTAssertTrue(commit.waitForNonExistence(timeout: wait))
-        let logged = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
-        XCTAssertTrue(logged.waitForExistence(timeout: wait))
-        snap("logged")
-    }
-
-    @MainActor
-    func testAddWater() {
-        let app = launch("-screen", "water")
-        let left = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '还差'")).firstMatch
-        XCTAssertTrue(left.waitForExistence(timeout: wait))
-        let before = left.label
-        app.buttons["喝了 250 毫升"].tap()
-        XCTAssertTrue(app.staticTexts[before].waitForNonExistence(timeout: wait))
-        let ml = { (text: String) in Int(text.filter(\.isNumber)) ?? 0 }
-        XCTAssertEqual(ml(before) - ml(left.label), 250)
     }
 
     /// 历史训练存为模板；有训练在进行时再练一次会先提醒
@@ -693,9 +719,9 @@ final class GymGangUITests: XCTestCase {
     /// 「我的」里每一页都能打开、能回来
     @MainActor
     func testOpenProfilePages() {
-        let app = launch("-tab", "4", "-dietEnabled", "YES", "-coachEnabled", "YES", "-cycleEnabled", "YES")
+        let app = launch("-tab", "4")
         XCTAssertTrue(app.buttons["identity"].waitForExistence(timeout: wait))
-        for title in ["朋友圈", "杠铃和片", "语音", "身体数据", "月报与年报", "Apple 健康", "间歇计时", "动作视频分析", "经期", "饮食", "学员管理", "账号与备份", "设置"] {
+        for title in ["朋友圈", "杠铃和片", "语音", "身体数据", "月报与年报", "Apple 健康", "间歇计时", "动作视频分析", "账号与备份", "设置"] {
             // 标签栏上也有「朋友圈」，后面没有说明文字
             let format = title == "朋友圈" ? "label BEGINSWITH %@ AND label != %@" : "label == %@ OR label BEGINSWITH %@"
             let row = app.buttons.matching(NSPredicate(format: format, title, title)).firstMatch
@@ -709,16 +735,28 @@ final class GymGangUITests: XCTestCase {
         }
     }
 
-    /// 点饮食小组件，不管饮食有没有显示在「我的」里，都直接到饮食页
+    /// 滚到底时，最后一行停在话筒上面，不被挡住；点进去的页面也一样
     @MainActor
-    func testDietWidgetOpensDiet() {
-        let app = launch()
-        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait) || app.tabBars.buttons["我的"].exists)
-        app.open(URL(string: "gymgang://diet")!)
-        XCTAssertTrue(app.navigationBars["饮食"].waitForExistence(timeout: wait))
-        snap("diet-link")
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["identity"].waitForExistence(timeout: wait))
+    func testLastRowStaysAboveMic() {
+        let app = launch("-tab", "4")
+        func atBottom(_ title: String) -> XCUIElement {
+            let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch, mic = app.buttons["mic"].firstMatch
+            XCTAssertTrue(mic.waitForExistence(timeout: wait))
+            for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+            for _ in 0..<2 { app.swipeUp() }
+            snap("bottom-\(title)")
+            XCTAssertLessThanOrEqual(row.frame.maxY, mic.frame.minY, title)
+            return row
+        }
+        tap(atBottom("设置"), until: app.navigationBars["设置"])
+        XCTAssertTrue(atBottom("关于").exists)
+        app.tabBars.buttons["训练"].tap()
+        XCTAssertTrue(atBottom("管理全部模板").exists)
+        for tab in ["动作库", "朋友圈", "朋友"] {
+            app.tabBars.buttons[tab].tap()
+            for _ in 0..<3 { app.swipeUp() }
+            snap("bottom-\(tab)")
+        }
     }
 
     /// 对方申请 → 接受 → 看得到只给朋友的动态 → 权限 → 写一条选人看的 → 消息

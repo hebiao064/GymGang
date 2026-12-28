@@ -150,14 +150,16 @@ struct PlanCover: View {
 
 // MARK: - 列表零件
 
-/// 计划里的一个动作：缩略图、名称、组数说明
+/// 计划里的一个动作：缩略图、名称、组数说明。各组不一样时一组一组写出来
 struct PlannedRow: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let item: PlannedExercise
     let exercise: Exercise?
-    var showsNote = true
+    /// 下面已经展开了每一组和备注
+    var isExpanded = false
 
     var body: some View {
+        let item = item.loaded(unit, for: exercise), mode = exercise?.mode ?? .weightReps, sets = item.setsText(mode: mode, unit: unit)
         HStack(spacing: 12) {
             ExerciseThumb(exercise: exercise, size: 48)
             VStack(alignment: .leading, spacing: 3) {
@@ -165,9 +167,10 @@ struct PlannedRow: View {
                     Text(exercise?.displayName ?? tr("已删除的动作")).font(.body.weight(.medium)).multilineTextAlignment(.leading)
                     if !item.supersetID.isEmpty { SupersetBadge() }
                 }
-                Text(item.summary(mode: exercise?.mode ?? .weightReps, unit: unit, rest: true))
+                Text(sets == nil && !isExpanded ? item.summary(mode: mode, unit: unit, rest: true) : item.countText(rest: true))
                     .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                if showsNote, !item.note.isEmpty { Text(item.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                if let sets, !isExpanded { Text(sets).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Color.ink).multilineTextAlignment(.leading) }
+                if !isExpanded, !item.note.isEmpty { Text(item.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -253,74 +256,37 @@ struct WeekdayPicker: View {
 
 // MARK: - 编辑一个动作
 
-/// 组数、次数、重量等输入，模板和计划共用
+/// 每一组、休息和备注，模板和计划共用
 struct PlanItemFields: View {
-    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    let id: AnyHashable
     let exercise: Exercise?
     @Binding var item: PlannedExercise
-    private var mode: TrackingMode { exercise?.mode ?? .weightReps }
+    let focus: FocusState<SetCell?>.Binding
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        Stepper(value: $item.workSets, in: 1...20) { LabeledContent(tr("组数"), value: tr("\(item.workSets) 组")) }
-        if mode != .cardio {
-            Stepper(value: $item.warmupSets, in: 0...10) { LabeledContent(tr("热身组", "plural"), value: item.warmupSets == 0 ? tr("无") : tr("\(item.warmupSets) 组")) }
-        }
-        if item.isUniform {
-            if mode.usesReps {
-                Stepper(value: $item.reps, in: 1...100) { LabeledContent(tr("每组次数"), value: tr("\(item.reps) 次", "reps")) }
-            } else {
-                Stepper(value: $item.durationSeconds, in: mode == .cardio ? 0...86400 : 5...7200, step: mode == .cardio || item.durationSeconds >= 300 ? 60 : 5) {
-                    LabeledContent(tr("每组时长"), value: PlanText.seconds(item.durationSeconds))
-                }
-            }
-            if mode == .cardio {
-                field(tr("距离（km）")) { DecimalField(title: tr("距离，单位千米"), value: kilometers, fraction: 2) }
-            } else {
-                field(weightTitle) { WeightField(kg: $item.weightKg) }
-            }
-        } else {
-            // 每组重量或次数不同（如力量周期），逐组修改
-            ForEach(Array(item.sets.enumerated()), id: \.offset) { i, set in
-                HStack(spacing: 8) {
-                    Text(set.kind == .normal ? tr("第 \(i + 1 - item.warmupSets) 组") : set.kind.title).foregroundStyle(.secondary)
-                    Spacer()
-                    WeightField(kg: Binding(get: { item.sets.indices.contains(i) ? item.sets[i].weightKg : 0 }, set: { if item.sets.indices.contains(i) { item.sets[i].weightKg = $0 } })).frame(width: 80)
-                    Text("\(unit.label) ×").foregroundStyle(.secondary)
-                    RepsField(reps: Binding(get: { item.sets.indices.contains(i) ? item.sets[i].reps : 0 }, set: { if item.sets.indices.contains(i) { item.sets[i].reps = $0 } })).frame(width: 60)
+        VStack(alignment: .leading, spacing: 8) {
+            SetTable(id: id, exercise: exercise, item: $item, focus: focus)
+            let recommended = exercise?.recommendedRest
+            if exercise?.mode != .cardio || recommended != nil {
+                // 字很大时一行放不下，分两行
+                let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+                row {
+                    Text(tr("组间休息")).frame(maxWidth: .infinity, alignment: .leading)
+                    Picker(tr("组间休息"), selection: $item.restSeconds) {
+                        Text(tr("不计时")).tag(0)
+                        ForEach(RestAdvice.options(RestPicker.choices, including: item.restSeconds, recommended), id: \.self) {
+                            Text(RestAdvice.label(PlanText.seconds($0), $0, recommended: recommended)).tag($0)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
                 }
                 .frame(minHeight: 44)
             }
+            TextField(tr("备注，训练时会显示"), text: $item.note, axis: .vertical).padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44).well(radius: 12)
         }
-        let recommended = exercise?.recommendedRest
-        if mode != .cardio || recommended != nil {
-            Picker(tr("休息"), selection: $item.restSeconds) {
-                Text(tr("不计时")).tag(0)
-                ForEach(RestAdvice.options(RestPicker.choices, including: item.restSeconds, recommended), id: \.self) {
-                    Text(RestAdvice.label(PlanText.seconds($0), $0, recommended: recommended)).tag($0)
-                }
-            }
-            .frame(minHeight: 44)
-        }
-        TextField(tr("备注，训练时会显示"), text: $item.note, axis: .vertical).frame(minHeight: 44)
-    }
-
-    private var weightTitle: String {
-        switch mode {
-        case .assisted: tr("辅助重量（\(unit.label)）")
-        case .bodyweight, .duration: tr("额外负重（\(unit.label)）")
-        default: tr("重量（\(unit.label)）")
-        }
-    }
-    private var kilometers: Binding<Double> {
-        Binding { item.distanceMeters / 1000 } set: { item.distanceMeters = $0 * 1000 }
-    }
-    private func field(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            content().frame(width: 96)
-        }
-        .frame(minHeight: 44)
+        .font(.callout)
     }
 }
 

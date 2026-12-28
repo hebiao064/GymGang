@@ -91,7 +91,7 @@ private struct TrainingHome: View {
         let state = state
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageTitle(tr("训练", "tab")) { addMenu }.padding(.leading, 6)
+                PageTitle(tr("训练", "tab")).padding(.leading, 6)
                 week(state).padding(.top, 4)
                 if running.isEmpty, let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost).tray().padding(.top, 16) }
                 Group {
@@ -117,6 +117,8 @@ private struct TrainingHome: View {
             .padding(.bottom, 20)
         }
         .pageBackground()
+        // 和右下角的话筒对称，同一条底线
+        .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
         .startsTraining($request)
         .problemAlert($problem)
         .navigationDestination(isPresented: $building) { PlanBuilderView() }
@@ -147,8 +149,10 @@ private struct TrainingHome: View {
             Button(tr("新建模板"), systemImage: "square.and.pencil", action: create)
             Button(tr("智能定制计划"), systemImage: "wand.and.stars") { building = true }
             Button(tr("从文件导入模板"), systemImage: "square.and.arrow.down") { importing = true }
-        } label: { SquareKey(symbol: "plus") }
+        } label: { FloatingKey(symbol: "plus", color: .ink) }
+            .menuOrder(.fixed)
             .accessibilityLabel(tr("新建"))
+            .accessibilityIdentifier("new")
     }
 
     private func create() {

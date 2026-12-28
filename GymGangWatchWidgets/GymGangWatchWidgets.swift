@@ -5,7 +5,6 @@ import WidgetKit
 struct GymGangWatchWidgetBundle: WidgetBundle {
     var body: some Widget {
         WeekWidget()
-        FastingWidget()
         IconWidget()
     }
 }
@@ -15,7 +14,7 @@ struct GlanceEntry: TimelineEntry {
     let glance: WatchGlance
 }
 
-/// 数据由手表 App 收到后主动刷新；这里只安排跨天和断食达标这两个会自己变化的时刻
+/// 数据由手表 App 收到后主动刷新；这里只安排跨天
 struct GlanceProvider: TimelineProvider {
     func placeholder(in context: Context) -> GlanceEntry {
         AppLanguage.reload()
@@ -31,9 +30,8 @@ struct GlanceProvider: TimelineProvider {
         AppLanguage.reload()
         let now = Date(), glance = WatchGlance.load(), calendar = WatchWire.calendar
         let today = calendar.startOfDay(for: now)
-        var dates = [now] + (1...3).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-        if let end = glance.fasting?.end, end > now { dates.append(end) }
-        completion(Timeline(entries: dates.sorted().map { GlanceEntry(date: $0, glance: glance) }, policy: .atEnd))
+        let dates = [now] + (1...3).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+        completion(Timeline(entries: dates.map { GlanceEntry(date: $0, glance: glance) }, policy: .atEnd))
     }
 }
 
@@ -43,7 +41,7 @@ private extension WatchGlance {
         let calendar = WatchWire.calendar
         let monday = calendar.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
         let days = [0, 1, 3].compactMap { calendar.date(byAdding: .day, value: $0, to: monday) }
-        return WatchGlance(trained: days.map { WatchDay(date: $0, minutes: 55) }, fasting: WatchFasting(start: .now.addingTimeInterval(-10 * 3600), targetHours: 16))
+        return WatchGlance(trained: days.map { WatchDay(date: $0, minutes: 55) })
     }
 }
 

@@ -83,7 +83,6 @@ struct HomeView: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if let fasting = store.library.fasting { FastingRow(fasting: fasting, now: now) }
             if !store.outbox.isEmpty {
                 Label(tr("\(store.outbox.count) 次训练等待同步到手机"), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
             }
@@ -133,26 +132,6 @@ private struct WeekDots: View {
             }
         }
         .accessibilityHidden(true)
-    }
-}
-
-private struct FastingRow: View {
-    let fasting: WatchFasting
-    let now: Date
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(now < fasting.end ? tr("断食中，还剩") : tr("断食已达标")).font(.footnote).foregroundStyle(.secondary)
-            Group {
-                if now < fasting.end, fasting.start < fasting.end {
-                    Text(timerInterval: fasting.start...fasting.end, countsDown: true)
-                } else {
-                    Text(fasting.start, style: .timer)
-                }
-            }
-            .font(.title3.weight(.semibold).monospacedDigit())
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

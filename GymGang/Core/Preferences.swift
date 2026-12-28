@@ -19,14 +19,7 @@ enum Pref {
     static let restCountUp = "restCountUp"         // Bool，休息用正计时
     static let countUpAlert = "countUpAlert"       // Int 秒，正计时提醒；0 关闭
     static let healthSync = "healthSync"           // Bool，与 Apple 健康同步
-    static let cycleEnabled = "cycleEnabled"       // Bool，经期功能
-    static let coachEnabled = "coachEnabled"       // Bool，教练模式
-    static let dietEnabled = "dietEnabled"         // Bool，在「我的」里显示饮食
     static let appearance = "appearance"           // system / light / dark
-    static let coachLowLessons = "coachLowLessons" // Int，默认 3
-    static let kcalGoal = "kcalGoal"               // Double，0 表示未设置
-    static let proteinGoal = "proteinGoal"
-    static let carbsGoal = "carbsGoal"
-    static let fatGoal = "fatGoal"
-    static let waterGoalMl = "waterGoalMl"         // Double，默认 2000
+    // 0.9.0 去掉的经期、饮食和教练功能，只为了备份和同步不丢旧数据
+    static let retired: Set<String> = ["cycleEnabled", "coachEnabled", "coachLowLessons", "kcalGoal", "proteinGoal", "carbsGoal", "fatGoal", "waterGoalMl", "fastingHours"]
 }

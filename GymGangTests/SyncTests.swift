@@ -116,11 +116,6 @@ private final class Device {
             let e = Exercise(name: item.name, muscle: item.muscle, equipment: item.equipment, seedKey: item.key)
             container.mainContext.insert(e)
         }
-        for key in ["rice", "egg"] {
-            let f = FoodItem(name: key)
-            (f.seedKey, f.kcal) = (key, 100)
-            container.mainContext.insert(f)
-        }
         try container.mainContext.save()
     }
 
@@ -151,7 +146,7 @@ private final class Device {
         func all<T: PersistentModel>(_ type: T.Type) throws { held += try context.fetch(FetchDescriptor<T>()) }
         held = []
         try all(Workout.self); try all(WorkoutEntry.self); try all(SetEntry.self); try all(Exercise.self); try all(Routine.self); try all(RoutineItem.self)
-        try all(Program.self); try all(ProgramDay.self); try all(FoodItem.self); try all(FoodLog.self); try all(ProgressPhoto.self); try all(Client.self)
+        try all(Program.self); try all(ProgramDay.self); try all(BodyMetric.self); try all(ProgressPhoto.self)
     }
     /// 像用户在界面上那样改一条已有的数据
     func edit<T: PersistentModel>(_ type: T.Type, _ change: (T) throws -> Void) throws {
@@ -198,23 +193,8 @@ private final class Device {
             day.program = program
         }
         for i in 0..<3 { try addWorkout("训练 \(i)", day: i) }
-        let rice = try XCTUnwrap(context.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.seedKey == "rice" })).first)
-        (rice.useCount, rice.lastUsedAt) = (3, clock)
-        let food = FoodItem(name: "自制沙拉")
-        (food.kcal, food.imageData) = (80, Data("salad".utf8))
-        context.insert(food)
-        for f in [rice, food] { let log = FoodLog(date: clock, meal: "lunch", name: f.name); (log.foodID, log.grams) = (f.id, 150); context.insert(log) }
-        context.insert(WaterLog(date: clock, ml: 250))
-        context.insert(FastingSession(startedAt: clock, targetHours: 16))
         context.insert(BodyMetric(date: clock, kind: .weight, value: 71.35))
         context.insert(ProgressPhoto(date: clock, pose: "front", imageData: Data("body".utf8)))
-        context.insert(CycleDay(date: clock, flow: 2))
-        let client = Client(name: "学员")
-        context.insert(client)
-        let package = ClientPackage(date: clock, lessons: 10, price: 3000), lesson = ClientLesson(date: clock, content: "深蹲")
-        context.insert(package)
-        context.insert(lesson)
-        (package.client, lesson.client) = (client, client)
         preferences = ["unit": Data("lb".utf8)]
         try context.save()
     }
@@ -268,7 +248,7 @@ final class SyncTests: XCTestCase {
         try a.fill()
         try await a.sync(cloud)
         let result = try await b.sync(cloud)
-        XCTAssertGreaterThan(result.received, 14)
+        XCTAssertGreaterThan(result.received, 8)
         same(try a.contents(), try b.contents())
         try await settle(a, b)
 
@@ -278,10 +258,6 @@ final class SyncTests: XCTestCase {
         let workout = try XCTUnwrap(b.all(Workout.self).first)
         XCTAssertEqual(workout.sortedEntries.map(\.sortedSets.count), [3, 3])
         XCTAssertNotNil(workout.sortedEntries.first?.exercise)
-        // 内置食物两台手机上 id 不同，记录要指向本机的那个
-        let rice = try XCTUnwrap(b.all(FoodItem.self).first { $0.seedKey == "rice" })
-        XCTAssertEqual(rice.useCount, 3)
-        XCTAssertEqual(try b.all(FoodLog.self).first { $0.name == "rice" }?.foodID, rice.id)
         XCTAssertEqual(b.preferences["unit"], Data("lb".utf8))
         XCTAssertEqual(b.backups, 0, "新手机上没有数据，不用备份")
     }
@@ -402,7 +378,7 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try b.all(Program.self).first?.sortedDays.map(\.status), [.done, .done, .skipped])
     }
 
-    func testOnlyOneActiveProgramFastAndCycleDay() async throws {
+    func testOnlyOneActiveProgram() async throws {
         let a = try Device(), b = try Device()
         try await setOptional(Set(SyncKind.optional))
         b.clock += 60
@@ -412,9 +388,6 @@ final class SyncTests: XCTestCase {
         try b.edit(Program.self) { $0.name = "新计划" }
         try await settle(a, b)
         XCTAssertEqual(try a.all(Program.self).filter(\.isActive).map(\.name), ["新计划"])
-        XCTAssertEqual(try a.all(FastingSession.self).filter { $0.endedAt == nil }.map(\.startedAt), [b.clock])
-        XCTAssertEqual(try a.all(FastingSession.self).count, 2)
-        XCTAssertEqual(try a.all(CycleDay.self).count, 1)
     }
 
     func testHealthDataStaysOnThePhone() async throws {
@@ -456,18 +429,54 @@ final class SyncTests: XCTestCase {
         try a.fill()
         try await settle(a, b, ignoringPrivate: true)
         XCTAssertTrue(try b.all(ProgressPhoto.self).isEmpty)
-        XCTAssertTrue(try b.all(CycleDay.self).isEmpty)
         try await setOptional([.photo, .cycle])
         try await settle(a, b, ignoringPrivate: true)
         XCTAssertEqual(try b.all(ProgressPhoto.self).count, 1)
-        XCTAssertTrue(try b.all(Client.self).isEmpty)
         try await setOptional([.cycle])
         try await settle(a, b, ignoringPrivate: true)
         for d in [a, b] { XCTAssertEqual(try d.all(ProgressPhoto.self).count, 1, "只从云端删，手机上的都在") }
         let c = try Device()
         try await c.sync(cloud)
         XCTAssertTrue(try c.all(ProgressPhoto.self).isEmpty)
-        XCTAssertEqual(try c.all(CycleDay.self).count, 1)
+    }
+
+    /// 旧版 App 传上去的饮食、经期和学员：新手机照样收下来；本机的不上传，本机没有的也不通知云端删
+    func testRetiredKindsStayInTheCloud() async throws {
+        let day = Date(timeIntervalSince1970: 1_700_000_000), a = try Device(), b = try Device()
+        let rice = SyncCoding.stableID("rice"), log = UUID(), cycle = UUID(), client = UUID()
+        let old: [SyncRecord] = [
+            .init(key: .init(kind: .food, id: "rice"), body: #"{"row":{"barcode":"","brand":"","carbs":0,"category":"","fat":0,"fiber":0,"id":"\#(rice)","isArchived":false,"isFavorite":true,"kcal":0,"name":"","protein":0,"seedKey":"rice","servingGrams":0,"servingName":"","sodiumMg":0,"useCount":3}}"#, hash: ""),
+            .make(BackupFile.FoodLogRow(id: log, date: day, meal: "lunch", foodID: rice, name: "米饭", grams: 150, kcal: 174, protein: 4, carbs: 39, fat: 0, healthKitID: "")),
+            .make(BackupFile.WaterRow(id: UUID(), date: day, ml: 250, healthKitID: "")),
+            .make(BackupFile.FastingRow(id: UUID(), startedAt: day, targetHours: 16, endedAt: nil)),
+            .make(BackupFile.CycleRow(id: cycle, date: day, flow: 2, symptoms: "", note: "")),
+            .make(BackupFile.ClientRow(id: client, name: "学员", phone: "", goal: "", note: "", createdAt: day, isArchived: false, packages: [], lessons: [])),
+        ]
+        try await setOptional(Set(SyncKind.optional))
+        let sent = try await cloud.push(old.map { SyncChange(kind: $0.key.kind.rawValue, id: $0.key.id, base: 0, at: 1, body: $0.body, blobs: []) })
+        XCTAssertEqual(Set(sent.map(\.status)), ["ok"])
+        func inCloud() async throws -> [String: String] {
+            Dictionary(uniqueKeysWithValues: try await cloud.pull(since: 0).records.filter { r in SyncKind(rawValue: r.kind).map(SyncKind.retired.contains) == true }.compactMap { r in r.body.map { ("\(r.kind)/\(r.id)", $0) } })
+        }
+        let before = try await inCloud()
+        XCTAssertEqual(before.count, 6)
+
+        // 这台上原来就有自己的，还没传过
+        a.context.insert(WaterLog(date: day, ml: 100))
+        a.context.insert(CycleDay(date: day.addingTimeInterval(86400 * 9), flow: 1))
+        for d in [a, b, a] { try await d.sync(cloud) }
+        XCTAssertEqual(try b.all(FoodLog.self).map(\.foodID), [try XCTUnwrap(b.all(FoodItem.self).first).id])
+        XCTAssertEqual(try [b.all(WaterLog.self).count, b.all(FastingSession.self).count, b.all(CycleDay.self).count, b.all(Client.self).count], [1, 1, 1, 1])
+        XCTAssertEqual(try [a.all(WaterLog.self).count, a.all(CycleDay.self).count], [2, 2], "本机的都在")
+
+        // 本机改了、删了，云端的都不动
+        try b.edit(CycleDay.self) { $0.flow = 3 }
+        try b.edit(FoodLog.self) { b.context.delete($0) }
+        try b.edit(Client.self) { b.context.delete($0) }
+        let result = try await b.sync(cloud)
+        XCTAssertEqual(result.sent, 0)
+        let after = try await inCloud()
+        same(after, before)
     }
     private func settle(_ a: Device, _ b: Device, ignoringPrivate: Bool) async throws {
         for _ in 0..<2 { for d in [a, b] { try await d.sync(cloud) } }
@@ -782,7 +791,6 @@ final class SyncTests: XCTestCase {
         try await a.sync(cloud)
         try await b.sync(cloud)
         XCTAssertEqual(try b.all(ProgressPhoto.self).count, 1)
-        XCTAssertEqual(try b.all(CycleDay.self).count, 1)
         // 训练中只传不收时，刚关掉的分类不影响其他内容
         try await setOptional([.cycle])
         a.context.insert(ProgressPhoto(date: a.clock, pose: "side", imageData: Data("new".utf8)))
@@ -971,7 +979,7 @@ final class SyncTests: XCTestCase {
         for d in [a, b] { d.clock += 8 * 86400 }
         try await a.sync(cloud)
         let count = await fake.blobCount
-        XCTAssertEqual(count, 3)
+        XCTAssertEqual(count, 2, "照片和动作配图；食物不再上传")
         try await b.sync(cloud)
         XCTAssertEqual(try b.all(ProgressPhoto.self).first?.imageData, Data("body".utf8))
         XCTAssertEqual(try b.all(Exercise.self).first { $0.isCustom }?.imageData, Data("picture".utf8))
@@ -1019,7 +1027,7 @@ final class SyncTests: XCTestCase {
                 case 4: if let e = try pick(WorkoutEntry.self), (e.workout?.entries?.count ?? 0) > 1 { context.delete(e) }
                 case 5: if let w = try pick(Workout.self), !kept.contains(w.id) { context.delete(w) }
                 case 6: if let e = try pick(Exercise.self) { e.note = Bool.random(using: &random) ? "" : "备注 \(step)" }
-                case 7: if let l = try pick(FoodLog.self) { l.grams += 1 } else { context.insert(WaterLog(date: d.clock, ml: 100)) }
+                case 7: if let m = try pick(BodyMetric.self), Bool.random(using: &random) { m.value += 1 } else { context.insert(BodyMetric(date: d.clock, kind: .waist, value: 80)) }
                 case 8: if let day = try pick(ProgramDay.self) { day.status = .done }
                 case 9: if let r = try pick(Routine.self) { context.delete(r) } else { context.insert(Routine(name: "模板 \(step)")) }
                 case 10, 11:
@@ -1067,16 +1075,15 @@ final class SyncTests: XCTestCase {
     func testPreferencesRoundTrip() throws {
         let name = "sync-test-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name)), other = try XCTUnwrap(UserDefaults(suiteName: name + "b"))
         defer { defaults.removePersistentDomain(forName: name); other.removePersistentDomain(forName: name + "b") }
-        defaults.set(2200.5, forKey: Pref.kcalGoal)
-        defaults.set(true, forKey: Pref.cycleEnabled)
+        defaults.set(2200.5, forKey: "training.test")
+        defaults.set(true, forKey: "cycleEnabled")
         defaults.set("secret", forKey: "somethingElse")
-        var values = SyncPreferences.export(optional: [], from: defaults)
-        XCTAssertNil(values[Pref.cycleEnabled], "没同意上传经期时，连开关也不传")
+        var values = SyncPreferences.export(optional: Set(SyncKind.optional), from: defaults)
+        XCTAssertNil(values["cycleEnabled"], "有没有开过经期不再上传")
         XCTAssertNil(values["somethingElse"])
-        XCTAssertNotNil(SyncPreferences.export(optional: [.cycle], from: defaults)[Pref.cycleEnabled])
-        values["somethingElse"] = values[Pref.kcalGoal]
+        values["somethingElse"] = values["training.test"]
         SyncPreferences.apply(values, to: other)
-        XCTAssertEqual(other.double(forKey: Pref.kcalGoal), 2200.5)
+        XCTAssertEqual(other.double(forKey: "training.test"), 2200.5)
         XCTAssertNil(other.persistentDomain(forName: name + "b")?["somethingElse"], "云端不能写任意设置")
     }
 }
