@@ -23,7 +23,7 @@ struct EntrySettingsView: View {
         let entries = workout.sortedEntries
         let position = entries.firstIndex { $0 === entry } ?? 0
         NavigationStack {
-            Form {
+            PageForm {
                 Section(tr("组间休息")) {
                     ScrollViewReader { proxy in
                         ChipPicker(options: [(0, tr("不休息"))] + RestAdvice.options([30, 45, 60, 90, 120, 150, 180, 240, 300], including: entry.restSeconds, recommendedRest).map {
@@ -171,7 +171,7 @@ private struct SupersetPicker: View {
     @State private var selected: Set<PersistentIdentifier> = []
 
     var body: some View {
-        List {
+        PageList {
             Section(tr("和「\(entry.title)」一起做")) {
                 ForEach(workout.sortedEntries.filter { $0 !== entry }) { other in
                     let on = selected.contains(other.persistentModelID)
@@ -220,7 +220,7 @@ private struct ReplaceExerciseView: View {
 
     var body: some View {
         let candidates = WorkoutService.replacements(for: exercise, in: exercises, excluding: used)
-        List {
+        PageList {
             Section {
                 Button(tr("从动作库选"), systemImage: "books.vertical") { browsing = true }
             }
@@ -258,7 +258,7 @@ struct ReorderView<Item: Identifiable>: View {
     let title: (Item) -> String
 
     var body: some View {
-        List {
+        PageList {
             ForEach(items) { Text(title($0)) }
                 .onMove { items.move(fromOffsets: $0, toOffset: $1) }
         }

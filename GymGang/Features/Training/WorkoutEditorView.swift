@@ -24,7 +24,7 @@ struct WorkoutEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 basics
                 ForEach(draft.entries) { entrySection($0) }
                 Section {

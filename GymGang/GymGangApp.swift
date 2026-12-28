@@ -50,20 +50,22 @@ struct GymGangApp: App {
     }
 }
 
-enum AppTab: Int { case today, library, moments, history, profile }
+enum AppTab: Int { case training, library, moments, friends, profile }
+/// 从小组件、链接或语音打开「我的」里的一页
+enum ProfileRoute { case diet, history }
 
 /// 全局导航状态
 @MainActor @Observable
 final class Session {
-    var tab = AppTab.today
+    var tab = AppTab.training
     /// 当前打开的训练页；设为 nil 即最小化
     var presented: Workout?
     /// 等训练页关闭后再删除，避免界面读取已删除的数据
     var pendingDiscard: Workout?
     /// 从链接或通知点进来，朋友圈页打开后去这里
     var momentRoute: MomentRoute?
-    /// 从饮食小组件点进来，「我的」打开后去饮食页
-    var opensDiet = false
+    /// 「我的」打开后去这一页
+    var profileRoute: ProfileRoute?
     /// 写评论时收起话筒，免得挡住输入框
     var isCommenting = false
 }
@@ -92,11 +94,11 @@ struct RootView: View {
     private var main: some View {
         @Bindable var session = session
         return TabView(selection: $session.tab) {
-            Tab(tr("今天"), systemImage: "bolt.fill", value: .today) { NavigationStack { TodayView() }.rebuildsAfterRestore().talks() }
-            Tab(tr("训练库"), systemImage: "dumbbell.fill", value: .library) { NavigationStack { LibraryView() }.rebuildsAfterRestore().talks() }
-            Tab(tr("朋友圈"), systemImage: "person.2.fill", value: .moments) { MomentsView().talks(!session.isCommenting) }.badge(MomentStore.shared.unread)
-            Tab(tr("记录", "tab"), systemImage: "calendar", value: .history) { NavigationStack { HistoryView() }.rebuildsAfterRestore().talks() }
-            Tab(tr("我的"), systemImage: "person.fill", value: .profile) { ProfileView().talks() }
+            Tab(tr("训练", "tab"), image: "TabTraining", value: .training) { NavigationStack { TrainingHomeView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("动作库"), systemImage: "dumbbell.fill", value: .library) { NavigationStack { LibraryView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("朋友圈"), systemImage: "camera.aperture", value: .moments) { MomentsView().talks(!session.isCommenting) }.badge(MomentStore.shared.unread)
+            Tab(tr("朋友"), systemImage: "person.2.fill", value: .friends) { FriendsView().talks(!session.isCommenting) }.badge(MomentStore.shared.me?.requests ?? 0)
+            Tab(tr("我的"), systemImage: "person.crop.square.fill", value: .profile) { ProfileView().talks() }
         }
         .tint(Color.link)
         .id(language)
@@ -133,7 +135,7 @@ struct RootView: View {
         #if DEBUG
         .task {
             guard DemoData.isEnabled else { return }
-            session.tab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "tab")) ?? .today
+            session.tab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "tab")) ?? .training
             if UserDefaults.standard.bool(forKey: "openWorkout") { openWorkout() }
         }
         #endif
@@ -160,12 +162,11 @@ struct RootView: View {
     /// 小组件和实时活动点进来
     private func open(_ url: URL) {
         switch url.host {
-        case "history", "stats": session.tab = .history
-        case "today": session.tab = .today
+        case "history", "stats": (session.tab, session.profileRoute) = (.profile, .history)
+        case "today": session.tab = .training
         case "diet":
             session.presented = nil
-            session.tab = .profile
-            session.opensDiet = true
+            (session.tab, session.profileRoute) = (.profile, .diet)
         case "workout": openWorkout()
         case "friend", "post":
             guard let id = url.pathComponents.last, id != "/" else { return }
@@ -199,7 +200,7 @@ struct RootView: View {
     private func run(_ command: HomeCommand) {
         switch command {
         case .start(let request): session.start(request, in: context)
-        case .open(let tab): session.tab = tab
+        case .open(let tab, let route): (session.tab, session.profileRoute) = (tab, route)
         case .answer: break
         }
     }

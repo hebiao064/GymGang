@@ -81,8 +81,13 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         snap("done")
 
-        app.tabBars.buttons["训练库"].tap()
-        app.buttons["开始推日"].tap()
+        // 模板先看一眼再开始
+        let push = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '推日' AND label CONTAINS '个动作'")).firstMatch
+        for _ in 0..<4 where !(push.waitForExistence(timeout: 2) && push.isHittable) { app.swipeUp() }
+        push.tap()
+        XCTAssertTrue(app.buttons["开始推日"].firstMatch.waitForExistence(timeout: wait))
+        snap("template")
+        app.buttons["开始推日"].firstMatch.tap()
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
         XCTAssertTrue(title.waitForExistence(timeout: wait))
@@ -260,7 +265,42 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
         confirm.tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
-        XCTAssertTrue(app.buttons["回到训练"].waitForNonExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["继续：推日"].waitForNonExistence(timeout: wait))
+    }
+
+    /// 不按顺序练：点一下换动作，两个动作各做一组后可以轮着做
+    @MainActor
+    func testSwitchAndAlternateExercises() {
+        let app = launch("-openWorkout", "YES")
+        let title = app.staticTexts["setTitle"], chips = app.buttons.matching(identifier: "entryChip"), pair = app.buttons["pairEntries"], skip = app.buttons["跳过休息"]
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        let first = chips.element(boundBy: 0), second = chips.element(boundBy: 1)
+        XCTAssertTrue(first.isSelected)
+        // 卧推做一组，休息时直接点第二个动作
+        app.buttons["完成这一组"].tap()
+        XCTAssertTrue(skip.waitForExistence(timeout: wait))
+        XCTAssertFalse(pair.exists, "只做了一个动作，还谈不上轮着做")
+        second.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == YES"), evaluatedWith: second)], timeout: wait), .completed)
+        snap("switched-resting")
+        skip.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        XCTAssertTrue(second.isSelected)
+        XCTAssertTrue(title.label.hasPrefix("第 1 组"), title.label)
+        snap("switched")
+        app.buttons["完成这一组"].tap()
+        XCTAssertTrue(pair.waitForExistence(timeout: wait))
+        snap("offer")
+        pair.tap()
+        XCTAssertTrue(pair.waitForNonExistence(timeout: wait))
+        snap("paired")
+        // 之后自动轮到另一个
+        skip.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        XCTAssertTrue(first.isSelected)
+        app.buttons["完成这一组"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == YES"), evaluatedWith: second)], timeout: wait), .completed)
+        snap("alternated")
     }
 
     /// 没在训练时按话筒问一句、再说开始
@@ -277,11 +317,13 @@ final class GymGangUITests: XCTestCase {
 
     @MainActor
     func testEditRoutine() {
-        let app = launch("-tab", "1")
-        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: wait))
+        let app = launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '个动作'")).firstMatch
+        for _ in 0..<4 where !(row.waitForExistence(timeout: 2) && row.isHittable) { app.swipeUp() }
         row.tap()
-        XCTAssertTrue(app.navigationBars["编辑计划"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: wait))
+        app.buttons["编辑"].tap()
+        XCTAssertTrue(app.navigationBars["编辑模板"].waitForExistence(timeout: wait))
         snap("editor")
         let add = app.buttons["添加动作"]
         for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp() }
@@ -301,12 +343,17 @@ final class GymGangUITests: XCTestCase {
     @MainActor
     func testExerciseDetail() {
         let app = launch("-tab", "1")
-        let chest = app.buttons.matching(NSPredicate(format: "label CONTAINS '看胸的'")).firstMatch
-        XCTAssertTrue(chest.waitForExistence(timeout: wait))
-        chest.tap()
-        let row = app.staticTexts["杠铃卧推"]
+        // 胸里练得最多的在最上面
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '杠铃卧推'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: wait))
-        row.tap()
+        snap("library")
+        let all = app.buttons["allExercises"]
+        for _ in 0..<5 where !(all.exists && all.isHittable) { app.swipeUp() }
+        all.tap()
+        let listed = app.staticTexts["杠铃卧推"]
+        XCTAssertTrue(app.navigationBars["动作"].waitForExistence(timeout: wait))
+        XCTAssertTrue(listed.waitForExistence(timeout: wait))
+        listed.tap()
         XCTAssertTrue(app.buttons["图表"].waitForExistence(timeout: wait))
         app.buttons["图表"].tap()
         XCTAssertTrue(app.staticTexts["个人纪录"].waitForExistence(timeout: wait))
@@ -317,9 +364,9 @@ final class GymGangUITests: XCTestCase {
     /// 内置计划 → 启用 → 替换正在进行的计划 → 进入新计划
     @MainActor
     func testActivatePlan() {
-        let app = launch("-tab", "1")
-        let library = app.buttons["看别的计划"]
-        for _ in 0..<6 where !(library.waitForExistence(timeout: 2) && library.isHittable) { app.swipeUp() }
+        let app = launch()
+        let library = app.buttons["官方"]
+        for _ in 0..<4 where !(library.waitForExistence(timeout: 2) && library.isHittable) { app.swipeUp() }
         library.tap()
         let cover = app.buttons.matching(NSPredicate(format: "label CONTAINS '全身三练'")).firstMatch
         for _ in 0..<8 where !(cover.waitForExistence(timeout: 2) && cover.isHittable) { app.swipeUp() }
@@ -385,7 +432,7 @@ final class GymGangUITests: XCTestCase {
         app.buttons["存为模板"].tap()
         XCTAssertTrue(app.alerts.buttons["保存"].waitForExistence(timeout: wait))
         app.alerts.buttons["保存"].tap()
-        XCTAssertTrue(app.alerts["已存为模板，可以在「训练库」找到"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.alerts["已存为模板，在「训练」里能找到"].waitForExistence(timeout: wait))
         app.alerts.buttons["好"].tap()
         app.buttons["再练一次"].tap()
         XCTAssertTrue(app.alerts.buttons["打开当前训练"].waitForExistence(timeout: wait))
@@ -467,11 +514,11 @@ final class GymGangUITests: XCTestCase {
         if app.tabBars.buttons["Profile"].waitForExistence(timeout: 5) { choose("简体中文", settings: "Settings") }
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: wait))
         choose("English", settings: "设置")
-        XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: wait))
-        XCTAssertFalse(app.tabBars.buttons["记录"].exists)
+        XCTAssertTrue(app.tabBars.buttons["Friends"].waitForExistence(timeout: wait))
+        XCTAssertFalse(app.tabBars.buttons["朋友"].exists)
         snap("english")
         choose("简体中文", settings: "Settings")
-        XCTAssertTrue(app.tabBars.buttons["记录"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.tabBars.buttons["朋友"].waitForExistence(timeout: wait))
     }
 
     /// 英文界面走一遍：开始训练、打勾、完成
@@ -489,10 +536,10 @@ final class GymGangUITests: XCTestCase {
         app.buttons["Finish workout"].firstMatch.tap()
         XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
         snap("summary-en")
-        XCTAssertEqual(app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label), [])
+        XCTAssertEqual(app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label).filter { !own.contains($0) }, [])
         app.buttons["finishWorkout"].tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
-        for (index, name) in ["today", "library", "moments", "history", "me"].enumerated() {
+        for (index, name) in ["training", "library", "moments", "friends", "me"].enumerated() {
             let tab = app.tabBars.buttons.element(boundBy: index)
             tab.tap()
             XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == YES"), evaluatedWith: tab)], timeout: wait), .completed, name)
@@ -570,13 +617,11 @@ final class GymGangUITests: XCTestCase {
         try await other.call("PUT", "/v1/moments/friends/\(me.id)")
         try await other.post("只给朋友看 \(id)", "friends")
 
-        let app = launch("-tab", "4", "-server", Self.server, "-devLogin", login, "-moments.tab", "friends")
-        let friends = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '朋友, ' OR label BEGINSWITH '朋友，' OR label CONTAINS '个新请求'")).firstMatch
-        XCTAssertTrue(friends.waitForExistence(timeout: wait))
-        snap("me")
-        tap(friends, until: app.buttons["接受"])
+        let app = launch("-tab", "3", "-server", Self.server, "-devLogin", login, "-moments.tab", "friends")
+        XCTAssertTrue(app.buttons["接受"].waitForExistence(timeout: wait))
         snap("friends")
-        tap(app.buttons["接受"], until: app.staticTexts["全部朋友"])
+        tap(app.buttons["接受"], until: app.staticTexts["这一周"])
+        snap("friends-week")
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch, until: app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只给朋友看 \(id)")).firstMatch)
         snap("person")
         tap(app.buttons["朋友权限"], until: app.switches["不让 TA 看我的朋友圈"].firstMatch)
@@ -615,6 +660,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(notices.waitForNonExistence(timeout: wait), "看过就不再提醒")
 
         // 朋友说过话了，就不能再改成广场
+        tap(app.buttons["momentMore"].firstMatch, until: app.buttons["编辑"])
         tap(app.buttons["编辑"].firstMatch, until: app.buttons["scope"])
         let plaza = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '广场' AND label CONTAINS '重新发一条'")).firstMatch
         tap(app.buttons["scope"], until: plaza)
@@ -648,21 +694,18 @@ final class GymGangUITests: XCTestCase {
 
         tap(app.tabBars.buttons["朋友圈"], until: app.staticTexts[words])
         snap("plaza")
-        let actions = app.buttons["momentActions"].firstMatch, liked = app.buttons["赞"].firstMatch
-        tap(actions, until: liked)
-        liked.tap()
-        tap(actions, until: app.buttons["取消"])
-        snap("actions")
+        tap(app.buttons["赞"].firstMatch, until: app.buttons["取消赞"].firstMatch)
+        snap("liked")
         let field = app.descendants(matching: .any)["commentField"].firstMatch
         tap(app.buttons["评论"].firstMatch, until: field)
         field.typeText("自己顶一下")
         snap("commenting")
         tap(app.buttons["发送"], until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch)
         snap("commented")
+        tap(app.buttons["momentMore"].firstMatch, until: app.buttons["删除"].firstMatch)
         tap(app.buttons["删除"].firstMatch, until: app.staticTexts["删除这条动态？"])
         snap("delete")
-        // 动态下面也有一个小的「删除」，确认框里的是大的
-        app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.first { $0.frame.width > 100 }?.tap()
+        app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.staticTexts[words].waitForNonExistence(timeout: wait))
     }
 }

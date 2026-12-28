@@ -345,14 +345,14 @@ final class FlowTests: XCTestCase {
             case .start(.routine(let routine)): "模板 \(routine.name)"
             case .start(.day(let day)): "计划 \(day.title)"
             case .start(.planned(_, let items)): "动作 \(items.map(\.exerciseKey).joined(separator: ","))"
-            case .open(let tab): "打开 \(tab)"
+            case .open(let tab, let route): "打开 \(tab)" + (route.map { " \($0)" } ?? "")
             case .answer(let note): "回答 \(note.text.contains("60") ? "60" : note.text)"
             case nil: "没听懂"
             }
         }
         for (said, expected) in [
             ("自由训练", "自由"), ("开始训练", "自由"), ("start an empty workout", "自由"), ("开始拉日", "模板 拉日"), ("拉日", "模板 拉日"), ("练卧推", "动作 bench_press"),
-            ("上次卧推多少", "回答 60"), ("what did I bench press last time", "回答 60"), ("打开朋友圈", "打开 moments"), ("看看记录", "打开 history"), ("open library", "打开 library"), ("今天天气不错", "没听懂"),
+            ("上次卧推多少", "回答 60"), ("what did I bench press last time", "回答 60"), ("打开朋友圈", "打开 moments"), ("看看记录", "打开 profile history"), ("open library", "打开 library"), ("看看朋友", "打开 friends"), ("打开我的模板", "打开 training"), ("打开我的", "打开 profile"), ("今天天气不错", "没听懂"),
         ] { XCTAssertEqual(heard(said), expected, said) }
         // 点名练一个动作时，休息用这个动作的推荐值
         guard case .start(.planned(_, let items))? = VoiceHome.understand("练卧推", VoiceInterpreter(workout: nil, current: nil, context: context)) else { return XCTFail("应该开始练卧推") }

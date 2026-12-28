@@ -26,24 +26,36 @@ extension MomentCard {
     }
 }
 
-/// 动态里的灰色训练卡片
+/// 动态里的训练：主项最重的一组是大数字，人偶站在后面，一个点就是一组
 struct MomentCardView: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let card: MomentCard
+    var isCompact = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if card.tracking.usesReps {
-                let load = card.load(unit)
-                GearView(load: load, height: load.kind == .barbell ? 40 : 46).frame(maxWidth: load.kind == .barbell ? 208 : nil, alignment: .leading).padding(.bottom, 10)
+        let big = headline
+        StageCard(subject: MotionSubject(key: card.liftKey), load: card.tracking.usesReps ? card.load(unit) : nil, figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr("\(trName(card.name))，\(PlanText.seconds(max(60, card.seconds / 60 * 60)))")).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(big.value).font(.din(isCompact ? 32 : 42, relativeTo: .largeTitle)).foregroundStyle(Color.ink)
+                    Text(big.label).font(.footnote.weight(.medium)).foregroundStyle(Color.ink2).lineLimit(2)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                SetDots(groups: stride(from: 0, to: min(card.sets, 40), by: 10).map { Array(repeating: .past, count: min(10, min(card.sets, 40) - $0)) }, spacing: 4).frame(maxWidth: 112, alignment: .leading).padding(.top, 4)
             }
-            Text(trName(card.name)).font(.body.weight(.semibold)).foregroundStyle(Color.ink)
-            Text(card.line(unit)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: isCompact ? 150 : 200, alignment: .leading)
         }
-        .padding(14)
-        .frame(maxWidth: 296, alignment: .leading)
-        .background(Color.fill2, in: .rect(cornerRadius: 14))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("\(trName(card.name))，\(card.line(unit))"))
+    }
+
+    private var headline: (value: String, label: String) {
+        let name = trName(card.lift)
+        if card.weightKg > 0 { return ("\(card.tracking == .assisted ? "−" : card.tracking == .bodyweight ? "+" : "")\(unit.number(card.shownWeight(unit)))", "\(unit.label) \(name)") }
+        if card.reps > 0, !name.isEmpty { return ("\(card.reps)", tr("次", "reps") + " " + name) }
+        return ("\(card.sets)", [tr("组"), name].filter { !$0.isEmpty }.joined(separator: " "))
     }
 }
 
@@ -60,7 +72,7 @@ struct SummaryStats: View {
     private func item(_ value: String, _ unit: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                Text(value).font(.din(26, relativeTo: .title2))
                 if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(Color.ink2) }
             }
             .lineLimit(1)
@@ -87,22 +99,26 @@ struct MomentPoster: View {
     static let width: CGFloat = 300
     let card: MomentCard, person: MomentPerson, date: Date, avatar: UIImage?, link: URL?
     let unit: WeightUnit
+    /// 主项的人偶；要先画好，导出图片时等不了
+    var figure: UIImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                if let avatar { Image(uiImage: avatar).resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.circle) } else { Avatar(person: .init(id: person.id, name: person.name), size: 36) }
+                if let avatar { Image(uiImage: avatar).resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.rect(cornerRadius: 11.5)) } else { Avatar(person: .init(id: person.id, name: person.name), size: 36) }
                 Text(person.shownName).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text(date.formatted(.dateTime.month().day().locale(.app))).font(.system(size: 14)).foregroundStyle(Color.ink2)
             }
-            Text(trName(card.name)).font(.system(size: 40, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5).padding(.top, 26).padding(.bottom, 18)
-            if card.tracking.usesReps, !card.lift.isEmpty {
+            Text(trName(card.name)).font(.system(size: 34, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.5).padding(.top, 22)
+            Text(card.liftText(unit, withReps: true)).font(.system(size: 17, weight: .medium)).foregroundStyle(Color.ink2).lineLimit(2).padding(.top, 2)
+            if let figure {
+                Image(uiImage: figure).resizable().scaledToFit().frame(maxWidth: .infinity).frame(height: 190).background { BigPlate().frame(width: 220, height: 220) }.padding(.top, 14)
+            } else if card.tracking.usesReps, !card.lift.isEmpty {
                 let load = card.load(unit)
-                GearView(load: load, height: load.kind == .barbell ? 62 : 72).padding(.bottom, 12)
+                GearView(load: load, height: load.kind == .barbell ? 62 : 72).padding(.top, 20)
             }
-            Text(card.liftText(unit, withReps: true)).font(.system(size: 20, weight: .semibold)).lineLimit(2)
-            SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.top, 24)
+            SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.top, 18)
             Color.hairline.frame(height: 1).padding(.top, 26)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
@@ -167,6 +183,9 @@ struct WeChatShareView: View {
         var avatar: UIImage?
         if let sha = me.avatar, let api = AccountStore.shared.signedIn { avatar = try? await MomentImage.load(sha) { try await api.avatar(me.id, sha) } }
         let link = AccountConfig.server.map { server in publicPostID.map { server.appending(path: "w/\($0)") } ?? server }
-        image = ImageExport.render(MomentPoster(card: card, person: me, date: date, avatar: avatar, link: link, unit: unit), dark: false)
+        var light = EnvironmentValues()
+        (light.colorScheme, light.displayScale) = (.light, 3)
+        let figure = await ExerciseFigure.image(MotionSubject(key: card.liftKey), width: 220, height: 190, environment: light)
+        image = ImageExport.render(MomentPoster(card: card, person: me, date: date, avatar: avatar, link: link, unit: unit, figure: figure), dark: false)
     }
 }

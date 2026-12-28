@@ -15,7 +15,7 @@ struct WorkoutMoreView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     LabeledContent(tr("名称")) { NameField(tr("名称"), name: $workout.name).multilineTextAlignment(.trailing) }
                     TextField(tr("写点心得，只有自己看得到…"), text: $workout.note, axis: .vertical).lineLimit(1...5)
@@ -65,7 +65,7 @@ struct WorkoutMoreView: View {
         let name = templateName.trimmingCharacters(in: .whitespaces)
         do {
             let routine = try WorkoutService.saveAsRoutine(workout, name: name.isEmpty ? trKey("我的模板") : storedName(name, original: workout.name), in: context)
-            templateMessage = tr("已保存「\(routine.displayName)」，可以在「训练库」找到。")
+            templateMessage = tr("已保存「\(routine.displayName)」，在「训练」里能找到。")
         } catch {
             templateMessage = tr("没有保存成功：\(error.localizedDescription)")
         }

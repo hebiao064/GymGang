@@ -9,7 +9,7 @@ struct WorkoutSummaryView: View {
     let workout: Workout
     let onClose: () -> Void
     @State private var facts: Facts?
-    @State private var records: [WorkoutSummary.Record] = []
+    @State private var summary = WorkoutSummary()
     @State private var sharing: WeChatShareView.Place?
     @State private var signingIn = false
     @State private var isNaming = false
@@ -18,7 +18,11 @@ struct WorkoutSummaryView: View {
 
     /// 打开时一次算好，之后不再读会被删除的组
     private struct Facts {
-        var title: String, date: Date, card: MomentCard, load: GearLoad?, lift: String, canResume: Bool
+        var title: String, date: Date, card: MomentCard, muscles: [Muscle: Double], rows: [Row], canResume: Bool
+    }
+    private struct Row: Identifiable {
+        let id: Int
+        var title: String, best: String, dots: [SetDots.Dot], bestIndex: Int?
     }
 
     var body: some View {
@@ -28,7 +32,7 @@ struct WorkoutSummaryView: View {
         .pageBackground()
         .onAppear(perform: open)
         .onDisappear { VoiceLogger.shared.page = nil }
-        .task { records = await WorkoutSummary.load(workoutID: workout.id, container: context.container).records }
+        .task { summary = await WorkoutSummary.load(workoutID: workout.id, container: context.container) }
         .sheet(item: $sharing) { place in
             if let facts { WeChatShareView(place: place, card: facts.card, date: facts.date, publicPostID: flow.draft?.scope == .everyone && flow.draft?.isSettled == false ? flow.draft?.postID.uuidString.lowercased() : nil) }
         }
@@ -39,13 +43,21 @@ struct WorkoutSummaryView: View {
     private func content(_ facts: Facts, _ draft: FinishFlow.Draft) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("\(facts.title)，练完了")).font(.system(size: 40, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-                if !facts.lift.isEmpty { Text(facts.lift).foregroundStyle(Color.ink2).padding(.top, 4) }
-                if let load = facts.load { GearStage(load: load, height: 84).padding(.top, 18) }
-                SummaryStats(sets: facts.card.sets, seconds: facts.card.seconds, volumeKg: facts.card.volumeKg, unit: unit).padding(.top, 24)
-                if !records.isEmpty { recordLines.padding(.top, 18) }
-                if !draft.isSettled { note(draft).padding(.top, 24) }
-                if AccountConfig.isAvailable { share(draft).padding(.top, 18) }
+                Text(tr("\(facts.title)，练完了")).font(.title2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    if !facts.muscles.isEmpty { MuscleCallouts(sets: facts.muscles).padding(.vertical, 2).card() }
+                    totals(facts.card)
+                }
+                .tray()
+                VStack(spacing: 0) {
+                    ForEach(facts.rows) { row in
+                        if row.id > 0 { Divider() }
+                        line(row)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.top, 8)
+                if !draft.isSettled { note(draft).padding(.top, 16) }
+                if AccountConfig.isAvailable { share(draft).padding(.top, 8) }
                 HStack(spacing: 8) {
                     Button { sharing = .friend } label: { Label(tr("微信好友"), systemImage: "message") }
                     Button { sharing = .timeline } label: { Label(tr("微信朋友圈"), systemImage: "camera.aperture") }
@@ -53,7 +65,7 @@ struct WorkoutSummaryView: View {
                 .buttonStyle(.pill)
                 .padding(.top, 14)
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 14)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -71,26 +83,57 @@ struct WorkoutSummaryView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !writing {
-                VStack(spacing: 14) {
+                VStack(spacing: 0) {
                     HStack { Spacer(); MicKey() }
                     Button(draft.isSettled ? tr("完成", "finish") : draft.scope.map { tr("完成，发到\($0.title)") } ?? tr("完成", "finish")) { complete() }.buttonStyle(.main).accessibilityIdentifier("finishWorkout")
+                        .padding(.vertical, 12)
+                        .background { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
-                .background(alignment: .bottom) { Color.page.frame(height: 82).ignoresSafeArea() }
+                .padding(.horizontal, 14)
             }
         }
         .overlay(alignment: .bottom) { VoicePanel() }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private var recordLines: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(records.prefix(3)) { record in
-                Text("\(Text(tr("新纪录")).fontWeight(.semibold))   \(record.exercise) \(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").font(.subheadline).foregroundStyle(Color.ink)
+    /// 一个大数字，其余退后
+    private func totals(_ card: MomentCard) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "\(card.sets)").font(.din(38, relativeTo: .largeTitle))
+            Text(card.volumeKg > 0 ? tr("\(unit.label) 总重量") : tr("组")).font(.footnote).foregroundStyle(Color.ink2)
+            if let last = summary.last?.totals.volumeKg, last > 0, card.volumeKg > last * 1.005 {
+                let percent = Int(((card.volumeKg / last - 1) * 100).rounded())
+                Label("\(percent)%", systemImage: "arrow.up").labelStyle(TightLabel()).font(.footnote.weight(.semibold)).foregroundStyle(Color.doneInk).padding(.horizontal, 7).padding(.vertical, 3).background(Color.donePale, in: .rect(cornerRadius: 8)).accessibilityLabel(tr("比上次多 \(percent)%"))
             }
+            Spacer(minLength: 6)
+            Text(tr("\(max(1, card.seconds / 60)) 分钟，\(card.sets) 组")).font(.footnote).foregroundStyle(Color.ink2)
         }
+        .foregroundStyle(Color.ink)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ row: Row) -> some View {
+        let records = summary.records.filter { $0.exercise == row.title }
+        var dots = row.dots
+        if !records.isEmpty, let i = row.bestIndex, dots.indices.contains(i) { dots[i] = .record }
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 7) {
+                    Text(row.title).font(.subheadline).lineLimit(2)
+                    if !records.isEmpty { Text(tr("新纪录")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onGold).padding(.horizontal, 6).padding(.vertical, 2).background(Color.gold, in: .rect(cornerRadius: 6)).fixedSize() }
+                }
+                if let record = records.first { Text("\(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").font(.caption).foregroundStyle(Color.ink2) }
+            }
+            Spacer(minLength: 4)
+            SetDots(groups: [Array(dots.prefix(8))], spacing: 3).fixedSize()
+            Text(row.best).font(.din(17, relativeTo: .callout)).frame(minWidth: 64, alignment: .trailing)
+        }
+        .foregroundStyle(Color.ink)
+        .frame(minHeight: 46)
+        .accessibilityElement(children: .combine)
     }
 
     private func note(_ draft: FinishFlow.Draft) -> some View {
@@ -115,17 +158,21 @@ struct WorkoutSummaryView: View {
     }
 
     @ViewBuilder private func share(_ draft: FinishFlow.Draft) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             if draft.isSettled {
                 Text(tr("这条已经在朋友圈里改过，这里不会再动它。")).font(.subheadline).foregroundStyle(Color.ink2)
             } else if MomentStore.shared.isSignedIn {
-                SegmentPicker(title: tr("发到哪里"), options: [(MomentScope?.some(.everyone), tr("广场")), (.friends, tr("朋友")), (nil, tr("不发"))], selection: Binding(get: { flow.draft?.scope }, set: { flow.draft?.scope = $0 }))
+                HStack(spacing: 18) {
+                    Text(tr("发到")).font(.subheadline).foregroundStyle(Color.ink2).accessibilityHidden(true)
+                    TextTabs(title: tr("发到哪里"), options: [(MomentScope?.some(.everyone), tr("广场")), (.friends, tr("朋友")), (nil, tr("不发"))], selection: Binding(get: { flow.draft?.scope }, set: { flow.draft?.scope = $0 }))
+                }
                 Text(audience(draft.scope)).font(.subheadline).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
                 if let scope = draft.scope, flow.postsAlone { Text(tr("离开 10 分钟后会自动发到\(scope.title)，只有训练成绩，不带文字和照片。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true) }
             } else {
                 Button { signingIn = true } label: { Text("\(tr("只保存在训练记录里"))  \(Text(tr("登录后可以发到广场")).foregroundStyle(Color.link))").font(.subheadline).foregroundStyle(Color.ink2).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain)
             }
         }
+        .padding(.horizontal, 10)
     }
 
     /// 「所有人都能看到。以「阿远」的名字发出」
@@ -142,16 +189,14 @@ struct WorkoutSummaryView: View {
         if MomentStore.shared.isSignedIn { UserDefaults.standard.set(true, forKey: MomentPref.knowsSharing) }
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
-        let entry = MomentCard.mainEntry(workout), best = entry.flatMap(MomentCard.best)
-        var lift = ""
-        if let entry, let best {
-            lift = "\(entry.title) \(SpokenSetWriter.summary([best.values], mode: entry.mode, unit: unit))"
-            // 上次同一个动作最重的一组
-            if entry.mode == .weightReps || entry.mode == .bodyweight, let last = entry.exercise?.finishedEntries.first(where: { $0.workout !== workout }).flatMap(MomentCard.best), best.weightKg > last.weightKg + 0.01, last.weightKg > 0 {
-                lift = tr("\(lift)，比上次多 \(unit.number(best.weightKg - last.weightKg))")
-            }
+        let rows = workout.sortedEntries.enumerated().compactMap { index, entry -> Row? in
+            let done = entry.sortedSets.filter(\.isCompleted), best = MomentCard.best(entry)
+            guard !done.isEmpty else { return nil }
+            let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg))×\($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
+            return Row(id: index, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best })
         }
-        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, load: entry.flatMap { entry in entry.mode.usesReps ? best.map { GearLoad(exercise: entry.exercise, kg: $0.weightKg, unit: unit) } : nil }, lift: lift, canResume: workout.endedAt == nil)
+        let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
+        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, rows: rows, canResume: workout.endedAt == nil)
     }
 
     private func complete() {
@@ -182,4 +227,8 @@ struct WorkoutSummaryView: View {
         flow.draft?.text = String((old.isEmpty ? text : old + "\n" + text).prefix(500))
         return done(tr("写上了"))
     }
+}
+
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { HStack(spacing: 2) { configuration.icon.imageScale(.small); configuration.title } }
 }

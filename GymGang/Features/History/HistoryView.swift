@@ -10,6 +10,8 @@ final class HistoryNavigator {
     private(set) var day: Date?
     var isAdding = false
 
+    init(day: Date? = nil) { if let day { select(day) } }
+
     func shift(_ months: Int) {
         guard let next = Calendar.training.date(byAdding: .month, value: months, to: month) else { return }
         isForward = months > 0
@@ -37,12 +39,12 @@ final class HistoryNavigator {
     }
 }
 
-/// 历史页根视图
+/// 全部记录，从「我的」打开；可以直接翻到某一天
 struct HistoryView: View {
     private struct Request: Equatable { var month: Date; var version: Int }
 
     @Environment(\.modelContext) private var context
-    @State private var nav = HistoryNavigator()
+    @State private var nav: HistoryNavigator
     /// 当前月前后各两个月的训练，翻到相邻月份时可以立刻显示
     @State private var sessions: [HistorySession] = []
     @State private var loaded: DateInterval?
@@ -53,12 +55,14 @@ struct HistoryView: View {
     /// 编辑页关闭后要收尾的训练
     @State private var backfilled: Workout?
 
+    init(day: Date? = nil) { _nav = State(initialValue: HistoryNavigator(day: day)) }
+
     var body: some View {
         @Bindable var nav = nav
         HistoryMonthView(month: nav.month, sessions: sessions, isLoaded: isLoaded)
             .environment(nav)
             .navigationTitle(tr("记录"))
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationBarTitleDisplayMode(.inline)
             .task(id: Request(month: nav.month, version: version)) { await load() }
             .onDataSaved { version += 1 }
             .sheet(isPresented: $nav.isAdding, onDismiss: openEditor) {
@@ -182,7 +186,9 @@ private struct HistoryMonthPage: View {
                         guard abs(dx) > 60, abs(dx) > abs(drag.translation.height) * 2 else { return }
                         move(dx < 0 ? 1 : -1)
                     })
-                    .padding(.top, 8)
+                    .card(padding: 10)
+                    .tray()
+                    .padding(.top, 4)
                 if let day = nav.day {
                     HistoryDaySection(day: day, data: days[day] ?? HistoryDay()).padding(.top, 14)
                 } else if month <= Date() {
@@ -196,7 +202,7 @@ private struct HistoryMonthPage: View {
                     Text(plannedCount == 0 ? tr("这个月还没有安排训练") : tr("这个月安排了 \(plannedCount) 次训练")).font(.subheadline).foregroundStyle(Color.ink2).padding(.top, 22)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 14)
             .padding(.bottom, 20)
         }
         .pageBackground()
@@ -238,7 +244,7 @@ private struct HistoryMonthPage: View {
     private func stat(_ value: String, _ unit: String, _ label: String, _ now: Double, _ before: Double) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                Text(value).font(.din(26, relativeTo: .title2))
                 if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(Color.ink2) }
             }
             .lineLimit(1)

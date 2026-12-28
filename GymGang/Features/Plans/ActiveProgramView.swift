@@ -23,7 +23,7 @@ struct ActiveProgramView: View {
         let days = program.sortedDays
         let weeks = Array(Set(days.map(\.week))).sorted()
         let shown = week ?? program.currentWeek
-        return List {
+        return PageList {
             Section { header(progress, days) }
             if program.isActive, progress.isFinished { finished(progress) }
             if program.isActive, !program.autoPostpone { overdue(days) }
@@ -179,7 +179,7 @@ struct ProgramDayRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(day.displayTitle).font(.headline)
-                    if isNext { Text(tr("下一次")).font(.caption2.bold()).fixedSize().foregroundStyle(.white).padding(.horizontal, 6).padding(.vertical, 2).background(Color.accentColor, in: .capsule) }
+                    if isNext { Text(tr("下一次")).font(.caption2.bold()).fixedSize().foregroundStyle(Color.onBrand).padding(.horizontal, 6).padding(.vertical, 2).background(Color.brand, in: .rect(cornerRadius: 6)) }
                 }
                 Text(tr("\(day.date.relativePlanText) · \(items.count) 个动作 · 约 \(PlanMath.minutes(items)) 分钟")).font(.subheadline).foregroundStyle(.secondary)
                 if day.isOverdue { Text(tr("已过期")).font(.caption).foregroundStyle(.orange) }
@@ -221,7 +221,7 @@ private struct RescheduleView: View {
     var body: some View {
         let count = program.progress.pending
         NavigationStack {
-            Form {
+            PageForm {
                 Section { DatePicker(tr("从哪天开始"), selection: $start, in: Calendar.training.startOfDay(for: Date())..., displayedComponents: .date) }
                 Section(tr("每周训练日")) { WeekdayPicker(selection: $weekdays).listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)) }
                 Section {
@@ -262,7 +262,7 @@ private struct NextCycleView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     Picker(tr("整体加重"), selection: $increase) {
                         Text(tr("不加重")).tag(0.0)

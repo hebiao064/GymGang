@@ -4,7 +4,7 @@ import SwiftData
 /// 没在训练时说一句话能做的事
 enum HomeCommand {
     case start(StartRequest)
-    case open(AppTab)
+    case open(AppTab, ProfileRoute? = nil)
     case answer(VoiceLogger.Note)
 }
 
@@ -19,9 +19,10 @@ enum VoiceHome {
         static let next = #"(今天|明天|下次|下一次|接下来).*(练什么|练啥|什么)|\bwhat('?s| is| do).*(today|next|train)"#
         static let ask = #"上次|上回|最好|最多|最重|纪录|多少|多重|\blast\b|\bbest\b|\brecord\b|\bpr\b|\bmax\b"#
         static let best = #"最好|最多|最高|最重|最大|纪录|\bbest\b|\bmax\b|\brecord\b|\bpr\b"#
-        static let tabs: [(String, AppTab)] = [
-            (#"朋友圈|广场|\bmoments\b|\bplaza\b|\bfriends\b"#, .moments), (#"训练库|动作库|模板|\blibrary\b|\broutines?\b|\btemplates?\b"#, .library),
-            (#"记录|历史|日历|\bhistory\b|\blog\b|\bcalendar\b"#, .history), (#"我的|设置|\bprofile\b|\bsettings\b"#, .profile), (#"今天|\btoday\b"#, .today),
+        static let tabs: [(String, AppTab, ProfileRoute?)] = [
+            (#"朋友圈|广场|\bmoments\b|\bplaza\b|\bfeed\b"#, .moments, nil), (#"朋友|好友|\bfriends?\b"#, .friends, nil), (#"动作库|\bexercises?\b|\blibrary\b"#, .library, nil),
+            (#"记录|历史|日历|\bhistory\b|\blog\b|\bcalendar\b"#, .profile, .history), (#"我的模[板版]"#, .training, nil), (#"我的|设置|\bprofile\b|\bsettings\b"#, .profile, nil),
+            (#"今天|训练|模[板版]|计划|\btoday\b|\btraining\b|\broutines?\b|\btemplates?\b|\bplans?\b"#, .training, nil),
         ]
         static let later = #"以后|今后|往后|每周|每个?星期|长期|\b(from now on|for good|every week|going forward)\b"#
         static let open = #"^\s*(打开|看看|看一下|看|去|回到)|\b(open|show|go to)\b"#
@@ -37,7 +38,7 @@ enum VoiceHome {
         if says(Say.next) { return .answer(day.map(note) ?? .init(exercise: "", detail: tr("还没有计划，可以说「自由训练」"))) }
         let named = interpreter.mention(in: text)?.exercise
         if says(Say.ask), let named { return .answer(VoiceActionRunner.history(named, best: says(Say.best))) }
-        if says(Say.open), let tab = Say.tabs.first(where: { says($0.0) })?.1 { return .open(tab) }
+        if says(Say.open), let page = Say.tabs.first(where: { says($0.0) }) { return .open(page.1, page.2) }
         if says(Say.free) { return .start(.free) }
         // 光说「推日」也算；动作名里可能碰巧有模板名，所以先比名字
         let spoken = ExerciseNames.key(text)

@@ -31,7 +31,7 @@ struct BackupView: View {
     @State private var deleting: BackupStore.Item?
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 Toggle(tr("包含照片"), isOn: $includesImages)
                 Button(tr("导出备份"), systemImage: "square.and.arrow.up") {

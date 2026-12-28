@@ -31,7 +31,7 @@ struct BarcodeScanView: View {
                     manualInput
                 }
                 .padding()
-                .background(Color(.systemGroupedBackground))
+                .background(Color.page)
             }
             .navigationTitle(tr("扫条码"))
             .navigationBarTitleDisplayMode(.inline)
@@ -75,9 +75,9 @@ struct BarcodeScanView: View {
                     .keyboardType(.numberPad)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 10))
+                    .surface(radius: 10)
                 Button { handle(manual) } label: { Text(tr("查找")).frame(minHeight: 32) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.key)
                     .disabled(Barcode.clean(manual).count < Barcode.minLength)
             }
             if Barcode.isChecksumValid(Barcode.clean(manual)) == false {
@@ -94,7 +94,7 @@ struct BarcodeScanView: View {
             HStack {
                 Button { missing = nil } label: { Text(tr("重新扫")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
                 if let onCreate {
-                    Button { onCreate(code) } label: { Text(tr("新建食物")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.borderedProminent)
+                    Button { onCreate(code) } label: { Text(tr("新建食物")).frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.key)
                 }
             }
         }

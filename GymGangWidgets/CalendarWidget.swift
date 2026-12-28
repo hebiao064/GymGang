@@ -156,15 +156,15 @@ private struct MonthGrid: View {
             VStack(spacing: 1) {
                 Text("\(calendar.component(.day, from: day))")
                     .font(.system(size: max(7, diameter * 0.56), weight: trained != nil || isToday ? .bold : .regular).monospacedDigit())
-                    .foregroundStyle(trained != nil && mode == .fullColor ? Color.white : day > date ? .secondary : .primary)
+                    .foregroundStyle(trained != nil && mode == .fullColor ? Color.onTrained : day > date ? .secondary : .primary)
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: diameter, height: diameter)
                     .background {
                         // 着色模式只保留透明度，实心圆会盖住数字，所以调淡
-                        if trained != nil { Circle().fill(Color.brand.opacity(mode == .fullColor ? 1 : 0.35)).widgetAccentable() }
+                        if trained != nil { RoundedRectangle(cornerRadius: diameter * 0.3).fill(Color.trained.opacity(mode == .fullColor ? 1 : 0.35)).widgetAccentable() }
                     }
-                    .overlay { if isToday { Circle().strokeBorder(.primary, lineWidth: 1.5) } }
+                    .overlay { if isToday { RoundedRectangle(cornerRadius: diameter * 0.3).strokeBorder(.primary, lineWidth: 1.5) } }
                 if showsTitles {
                     // 一天多次训练时只写第一次的名字
                     Text(trained?.title.components(separatedBy: WidgetSnapshot.titleSeparator).first ?? "")

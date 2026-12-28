@@ -27,10 +27,10 @@ struct BodyMetricDetailView: View {
                 } description: {
                     Text(tr("记录两次以上就能看到变化趋势"))
                 } actions: {
-                    Button(tr("添加记录")) { isAdding = true }.buttonStyle(.borderedProminent)
+                    Button(tr("添加记录")) { isAdding = true }.buttonStyle(.key)
                 }
             } else {
-                List {
+                PageList {
                     Section { BodyTrendSection(kind: kind, unit: unit, metrics: metrics) }
                     Section(tr("历史记录（\(metrics.count)）")) {
                         ForEach(metrics) { m in

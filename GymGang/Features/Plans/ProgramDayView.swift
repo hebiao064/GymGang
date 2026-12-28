@@ -36,7 +36,7 @@ struct ProgramDayView: View {
 
     private var content: some View {
         let byKey = Dictionary(exercises.map { ($0.refKey, $0) }, uniquingKeysWith: { a, _ in a })
-        return List {
+        return PageList {
             Section {
                 LabeledContent(tr("日期"), value: day.date.formatted(.dateTime.year().month().day().weekday().locale(.app)))
                 LabeledContent(tr("计划"), value: tr("第 \(day.week) 周"))
@@ -154,7 +154,7 @@ private struct ChangeDateView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 DatePicker(tr("日期"), selection: $date, in: Calendar.training.startOfDay(for: Date())..., displayedComponents: .date).datePickerStyle(.graphical)
                 Section {
                     Toggle(tr("后面的训练一起移动"), isOn: $moveFollowing)

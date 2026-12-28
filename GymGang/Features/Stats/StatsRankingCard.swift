@@ -48,7 +48,7 @@ struct StatsRankingView: View {
         let shown = query.isEmpty ? all : all.filter {
             $0.element.name.localizedCaseInsensitiveContains(query) || ($0.element.muscle?.title.contains(query) ?? false)
         }
-        List {
+        PageList {
             Section {
                 ForEach(shown, id: \.element.id) { i, stat in
                     StatsExerciseLink(id: data.exercises[stat.id]?.id) {

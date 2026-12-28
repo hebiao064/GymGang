@@ -7,7 +7,7 @@ struct AccountRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.footnote).foregroundStyle(.white).frame(width: 28, height: 28).background(isFailed ? Color.orange : .accentColor, in: .rect(cornerRadius: 7))
+            Image(systemName: icon).font(.footnote).foregroundStyle(isFailed ? Color.onTrained : .onBrand).frame(width: 28, height: 28).background(isFailed ? Color.trained : .brand, in: .rect(cornerRadius: 9))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(tr("账号与同步"))
@@ -48,7 +48,7 @@ struct AccountView: View {
     private let store = AccountStore.shared
 
     var body: some View {
-        Form {
+        PageForm {
             if let profile = store.profile { signedIn(profile) } else { signedOut }
         }
         .navigationTitle(tr("账号与同步"))

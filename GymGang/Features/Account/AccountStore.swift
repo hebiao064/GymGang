@@ -33,10 +33,13 @@ final class AccountStore {
     /// retry：断网之类的，过一阵再试就行；stopped：取消了，或再试也没用
     enum Outcome { case done, retry, stopped }
 
-    private init() {}
+    /// 平时用 shared，测试里另建一个来模拟重启 App
+    init() {}
 
     /// 登录着，或者还没启动完、暂时不知道
     var mayBeSignedIn: Bool { profile != nil || container == nil && AccountConfig.isAvailable }
+    /// 现在没登录，但这台手机的数据和云端同步过
+    var isSignedOut: Bool { profile == nil && AccountFiles.exists(AccountFiles.sync) }
 
     private var api: AccountAPI? { AccountConfig.server.map { AccountAPI(server: $0, token: token) } }
     /// 朋友圈也用同一个登录；没登录时为空
@@ -99,6 +102,8 @@ final class AccountStore {
     func signIn(_ credential: AccountAPI.Credential) async throws {
         let reply = try await connected().signIn(credential, device: UIDevice.current.model)
         if !credential.name.isEmpty, (UserDefaults.standard.string(forKey: Pref.nickname) ?? "").isEmpty { UserDefaults.standard.set(String(credential.name.prefix(20)), forKey: Pref.nickname) }
+        // 可能正在替换数据，或者上次退出时的同步还没停下，等它们结束再看进度
+        _ = await running?.value
         let previous = AccountFiles.read(SyncState.self, AccountFiles.sync)?.userID ?? ""
         if !previous.isEmpty, previous != reply.user.id { awaitingMerge = reply } else { try finish(reply) }
     }
@@ -110,6 +115,8 @@ final class AccountStore {
     }
 
     private func finish(_ reply: AccountAPI.SignIn) throws {
+        // 旧版本留下的进度，看不出退出后有没有替换过数据，当成替换过
+        if AccountFiles.read(SyncState.self, AccountFiles.sync)?.tracksReplace == nil, !forgetProgress() { throw AccountError(code: "keychain") }
         guard AccountKeychain.write(reply.token) else { throw AccountError(code: "keychain") }
         token = reply.token
         save(reply.user)
@@ -260,6 +267,36 @@ final class AccountStore {
         }
         running = task
         return task
+    }
+
+    /// 没登录时整份替换本机数据。备份里没有的不是用户删的，所以先清掉同步进度，下次登录时从头合并，不会去删云端的。
+    /// 和同步一起排队：替换完之前就算登录成功了，也不会开始同步
+    /// work 抛错时，数据必须还是原样
+    func replaceLocally<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        let previous = running
+        let task = Task {
+            _ = await previous?.value
+            let old = AccountFiles.read(SyncState.self, AccountFiles.sync)
+            guard forgetProgress() else { throw BackupActions.ActionError.safetyCopyFailed }
+            do { return try await work() } catch {
+                // 没替换成，数据没变，进度也放回去，退出期间的修改和删除才能接着传。App 中途被杀时分不清写没写成，就让它清着
+                if let old { AccountFiles.write(old, AccountFiles.sync) }
+                throw error
+            }
+        }
+        // 取消同步时不会连它一起取消
+        running = Task {
+            _ = await task.result
+            return .done
+        }
+        return try await task.value
+    }
+
+    /// 还记得属于哪个账号，换账号登录时照样会问。没写成时返回 false，旧进度还在，不能接着往下做
+    private func forgetProgress() -> Bool {
+        guard var state = AccountFiles.read(SyncState.self, AccountFiles.sync) else { return true }
+        state.restart()
+        return AccountFiles.write(state, AccountFiles.sync)
     }
 
     // MARK: 没练完的训练

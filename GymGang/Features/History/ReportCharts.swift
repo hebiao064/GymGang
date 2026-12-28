@@ -25,7 +25,7 @@ struct ReportSpanChart: View {
     @State private var metric: Metric
     @State private var selection: String?
     /// 用不透明的浅色，避免网格线从柱子里透出来
-    private static let dimmed = Color.accentColor.mix(with: Color(.secondarySystemGroupedBackground), by: 0.65)
+    private static let dimmed = Color.accentColor.mix(with: Color.fill2, by: 0.65)
 
     init(spans: [ReportSpan], axisName: String, highlighted: String? = nil, isInteractive: Bool = true) {
         self.spans = spans

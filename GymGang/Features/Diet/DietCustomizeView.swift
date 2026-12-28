@@ -20,7 +20,7 @@ struct DietCustomizeView: View {
     private var cups: [Double] { DietPref.cups(cupsRaw) }
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 ForEach(rings) { choice in
                     // 至少留一项，否则首页会空掉

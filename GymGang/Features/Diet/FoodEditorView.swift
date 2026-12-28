@@ -60,7 +60,7 @@ struct FoodEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField(tr("名称（必填）"), text: $name)
                     TextField(tr("品牌（可不填）"), text: $brand)
@@ -240,7 +240,7 @@ struct MyFoodsView: View {
     @State private var deleting: FoodItem?
 
     var body: some View {
-        List {
+        PageList {
             ForEach(foods) { food in
                 Button { editing = food } label: { FoodRow(food: food) }
                     .buttonStyle(.plain)
@@ -256,7 +256,7 @@ struct MyFoodsView: View {
                 } description: {
                     Text(tr("照着包装上的营养成分表填一次，以后直接选"))
                 } actions: {
-                    Button(tr("新建食物")) { creating = true }.buttonStyle(.borderedProminent)
+                    Button(tr("新建食物")) { creating = true }.buttonStyle(.key)
                 }
             }
         }

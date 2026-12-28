@@ -131,7 +131,7 @@ private struct LiftPlayhead: View {
             if let point, let y = proxy.position(forY: point.v) {
                 Circle()
                     .fill(Color.accentColor)
-                    .stroke(Color(.secondarySystemGroupedBackground), lineWidth: 2)
+                    .stroke(Color.fill2, lineWidth: 2)
                     .frame(width: 11, height: 11)
                     .position(x: frame.minX + x, y: frame.minY + y)
             }

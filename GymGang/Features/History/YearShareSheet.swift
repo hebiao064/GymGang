@@ -95,12 +95,12 @@ private struct YearPoster: View {
             ForEach(pages) { page in
                 YearPageContent(report: report, page: page, isInteractive: false)
                     .padding(20)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+                    .surface(radius: 22)
             }
             Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "")
                 .font(.footnote.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .padding(16)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.page)
     }
 }

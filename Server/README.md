@@ -183,4 +183,4 @@ Everything except sign-in and the web pages needs `Authorization: Bearer <token>
 npm install && npm run check && npm test
 ```
 
-The app's sync tests can also run against a real server: start `npm run dev`, set the environment variable `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787` for the test process, and run `SyncTests`.
+The app's sync tests can also run against a real server: start `npm run dev`, set the environment variable `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787` for the test process, and run `SyncTests` and `SignedOutRestoreTests`.

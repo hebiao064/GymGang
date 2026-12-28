@@ -87,7 +87,7 @@ struct LiftExportSheet: View {
     }
 
     private var form: some View {
-        Form {
+        PageForm {
             Section(tr("叠加内容")) {
                 Toggle(tr("杠铃轨迹"), isOn: $options.overlay.path)
                 Toggle(tr("实时速度"), isOn: $options.overlay.speed)
@@ -132,7 +132,7 @@ struct LiftExportSheet: View {
                     Label(saving == .saved ? tr("已存到相册") : saving == .running ? tr("正在保存") : tr("存到相册"), systemImage: saving == .saved ? "checkmark" : "square.and.arrow.down")
                         .frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
                 .disabled(saving != .none)
                 ShareLink(item: url) { Label(tr("分享"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32) }
                     .buttonStyle(.bordered)

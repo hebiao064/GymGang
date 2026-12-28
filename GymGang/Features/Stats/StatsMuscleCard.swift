@@ -104,7 +104,7 @@ struct StatsMuscleView: View {
 
     var body: some View {
         let primary = load.contributions.filter(\.isPrimary).reduce(0) { $0 + $1.sets }
-        List {
+        PageList {
             Section {
                 HStack {
                     StatTile(value: StatsFormat.sets(load.weekly), label: tr("每周平均组数"))

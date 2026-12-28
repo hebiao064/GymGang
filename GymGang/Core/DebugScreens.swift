@@ -15,12 +15,12 @@ struct DebugScreen: View {
                         "voice", "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat"]
 
     var body: some View {
-        if name == "profile" { ProfileView() } else { stack }
+        Group { if name == "profile" { ProfileView() } else { stack } }.tint(Color.link)
     }
     private var stack: some View {
         NavigationStack {
             switch name {
-            case "today": TodayView()
+            case "today": TrainingHomeView()
             case "stats": StatsView()
             case "reports": ReportsView()
             case "exercise": if let e = exercises.first(where: { $0.seedKey == UserDefaults.standard.string(forKey: "key") ?? "bench_press" }) { ExerciseDetailView(exercise: e) }
@@ -68,7 +68,7 @@ struct DebugScreen: View {
             case "account": AccountView()
             case "lostWorkout":
                 if let w = workouts.first {
-                    ScrollView { LostWorkoutCard(lost: LostWorkout(id: "", row: .init(w, entries: []), sets: w.completedSets.count)).padding() }.background(Color(.systemGroupedBackground))
+                    ScrollView { LostWorkoutCard(lost: LostWorkout(id: "", row: .init(w, entries: []), sets: w.completedSets.count)).padding() }.background(Color.page)
                 }
             case "voice": VoiceSettingsView()
             case "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat": DebugMoments(name: name, workout: workouts.first)
@@ -88,7 +88,7 @@ private struct DebugMoments: View {
     var body: some View {
         if MomentStore.shared.isSignedIn {
             switch name {
-            case "friends": MomentFriendsView { _ in }
+            case "friends": FriendsView()
             case "notices": MomentNoticesView { _ in }
             case "momentSettings": MomentSettingsView()
             case "compose":

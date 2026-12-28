@@ -23,7 +23,7 @@ struct DietGoalView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 bodySection
                 planSection
                 targetSection

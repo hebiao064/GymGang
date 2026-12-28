@@ -94,10 +94,10 @@ struct StopwatchButton: View {
         } label: {
             Label(running ? tr("停止") : tr("开始"), systemImage: running ? "stop.fill" : "play.fill")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(running ? Color.white : Color.accentColor)
+                .foregroundStyle(running ? Color.white : .onPale)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(running ? Color.red : Color.accentColor.opacity(0.14), in: .rect(cornerRadius: 10))
+                .background(running ? Color(hex: 0xB3261E) : .pale, in: .rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(running ? tr("停止计时") : tr("开始计时"))

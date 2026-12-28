@@ -9,7 +9,7 @@ struct PlanBuilderView: View {
     private static var presets: [(String, Set<Equipment>, Bool)] { [(tr("健身房"), PlanRequest.gym, true), (tr("家里有哑铃"), PlanRequest.home, false), (tr("只用自重"), [.bodyweight], false)] }
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 Picker(tr("目标"), selection: $request.goal) { ForEach(PlanRequest.Goal.allCases) { Text($0.shortTitle).tag($0) } }.pickerStyle(.segmented)
             } header: { Text(tr("目标")) } footer: { Text(request.goal.detail) }
@@ -83,7 +83,7 @@ private struct MusclePicker: View {
     /// 同一个部位不能既是重点又不练
     @Binding var conflict: Set<Muscle>
     var body: some View {
-        List {
+        PageList {
             Section {
                 ForEach(PlanRequest.focusOptions) { m in
                     CheckRow(title: m.title, isOn: selection.contains(m)) {
@@ -104,7 +104,7 @@ private struct ExcludedExercises: View {
     @State private var picking = false
     var body: some View {
         let shown = exercises.filter { keys.contains($0.refKey) }
-        List {
+        PageList {
             Section {
                 ForEach(shown) { Text($0.displayName) }
                     .onDelete { offsets in for i in offsets { keys.remove(shown[i].refKey) } }

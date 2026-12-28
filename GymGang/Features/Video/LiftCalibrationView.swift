@@ -46,13 +46,13 @@ struct LiftCalibrationView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .frame(maxHeight: typeSize.isAccessibilitySize ? 360 : 300)
-            .background(Color(.systemGroupedBackground))
+            .background(Color.page)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(action: onStart) {
                 Text(isResuming ? tr("从这里继续追踪") : tr("开始分析")).font(.headline).frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.key)
             .disabled(frame == nil || !isPlateValid || end - calibration.start < 0.5)
             .padding(.horizontal)
             .padding(.vertical, 10)

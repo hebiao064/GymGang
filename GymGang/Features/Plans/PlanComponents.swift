@@ -74,10 +74,10 @@ struct RunningWorkoutCard: View {
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.up").font(.headline).accessibilityHidden(true)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onBrand)
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 64)
-            .background(Color.accentColor, in: .rect(cornerRadius: 18))
+            .background { KeyCap(fill: .brand, edge: .brandEdge, radius: 18) }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -99,11 +99,10 @@ struct LostWorkoutCard: View {
                 Text(tr("\(momentText(lost.row.startedAt)) 开始，已完成 \(lost.sets) 组。来自其他设备的自动备份。")).font(.subheadline).foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: 12) {
-                Button { resume() } label: { Text(tr("接着练")).frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
-                Button { confirmsDrop = true } label: { Text(tr("不要了")).frame(maxWidth: .infinity) }.buttonStyle(.bordered)
+            HStack(spacing: 10) {
+                Button(tr("接着练")) { resume() }.buttonStyle(MainButtonStyle(height: 46))
+                Button(tr("不要了")) { confirmsDrop = true }.buttonStyle(MainButtonStyle(.quiet, height: 46))
             }
-            .controlSize(.large)
             .disabled(isBusy)
         }
         .card()
@@ -124,17 +123,11 @@ struct LostWorkoutCard: View {
 // MARK: - 计划卡片
 
 extension PlanTemplate {
-    /// 固定的深色渐变，深浅色模式下白字都清楚
-    var colors: [Color] {
-        let hue: Double = switch categories.first ?? .beginner {
-        case .muscleMale: 0.61
-        case .muscleFemale: 0.90
-        case .fatLoss: 0.05
-        case .focus: 0.48
-        case .strength: 0.72
-        case .beginner: 0.38
-        }
-        return [Color(hue: hue, saturation: 0.62, brightness: 0.55), Color(hue: hue, saturation: 0.75, brightness: 0.20)]
+    /// 封面上的动作。很多计划第一天都是卧推，按名字错开挑一天
+    @MainActor var cover: MotionSubject? {
+        guard !days.isEmpty else { return nil }
+        let start = Int(key.unicodeScalars.reduce(0) { $0 + $1.value }) % days.count
+        return (days[start...] + days[..<start]).lazy.flatMap(\.items).compactMap { MotionSubject(key: $0.exerciseKey) }.first
     }
     var weeklySets: [Muscle: Double] {
         PlanMath.muscleSets(days.flatMap(\.items).compactMap { item in
@@ -143,43 +136,10 @@ extension PlanTemplate {
     }
 }
 
-/// 大字 + 渐变 + 肌群图
 struct PlanCover: View {
     let template: PlanTemplate
     var isActive = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(trName(template.glyph, "glyph"))
-                // 英文是两个字母，字号小一点才不会压到人体图
-                .font(.system(size: AppLanguage.current == .zh ? 52 : 40, weight: .heavy, design: .rounded))
-                .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.45)], startPoint: .top, endPoint: .bottom))
-                .accessibilityHidden(true)
-            Spacer(minLength: 12)
-            if isActive {
-                Text(tr("使用中")).font(.caption2.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(.white.opacity(0.25), in: .capsule)
-            }
-            Text(template.displayName).font(.headline).multilineTextAlignment(.leading)
-            Text(trName(template.tagline)).font(.caption).opacity(0.85).multilineTextAlignment(.leading)
-        }
-        .foregroundStyle(.white)
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 190, maxHeight: .infinity, alignment: .leading)
-        .background(alignment: .topTrailing) {
-            MuscleMapView(intensity: PlanMath.intensity(template.weeklySets))
-                // 375pt 宽的屏幕上卡片约 165pt，再宽会盖住大字
-                .frame(width: 92, height: 110)
-                .opacity(0.55)
-                .padding(.top, 10)
-                .padding(.trailing, 4)
-                .accessibilityHidden(true)
-        }
-        .background(LinearGradient(colors: template.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-        .environment(\.colorScheme, .dark)
-        .clipShape(.rect(cornerRadius: 18))
-        .contentShape(.rect)
-        .accessibilityElement(children: .combine)
-    }
+    var body: some View { FigureTile(title: template.displayName, detail: tr("每周 \(template.sessionsPerWeek) 次，") + trName(template.tagline), badge: isActive ? tr("使用中") : "", subject: template.cover) }
 }
 
 // MARK: - 列表零件
@@ -272,9 +232,9 @@ struct WeekdayPicker: View {
                 } label: {
                     Text(WeekdayText.letter(day))
                         .font(.body.weight(on ? .bold : .regular))
-                        .foregroundStyle(on ? Color.white : .primary)
+                        .foregroundStyle(on ? Color.onBrand : .ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Color.accentColor : Color(.tertiarySystemFill), in: .rect(cornerRadius: 12))
+                        .background(on ? Color.brand : .well, in: .rect(cornerRadius: 12))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

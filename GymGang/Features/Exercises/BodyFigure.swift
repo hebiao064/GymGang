@@ -219,10 +219,10 @@ enum BodyFigure {
         let skin, muscle, backing, accent: CGColor
         init(_ environment: EnvironmentValues) {
             let dark = environment.colorScheme == .dark
-            skin = CGColor(gray: dark ? 0.24 : 0.90, alpha: 1)
-            muscle = CGColor(gray: dark ? 0.36 : 0.79, alpha: 1)
-            backing = CGColor(gray: dark ? 0.16 : 1, alpha: 1)
-            accent = Color.accentColor.resolve(in: environment).cgColor
+            skin = CGColor(red: dark ? 0.23 : 0.85, green: dark ? 0.20 : 0.84, blue: dark ? 0.31 : 0.89, alpha: 1)
+            muscle = CGColor(red: dark ? 0.30 : 0.775, green: dark ? 0.275 : 0.76, blue: dark ? 0.39 : 0.835, alpha: 1)
+            backing = CGColor(red: dark ? 0.15 : 1, green: dark ? 0.13 : 1, blue: dark ? 0.2 : 1, alpha: 1)
+            accent = Color.brand.resolve(in: environment).cgColor
         }
     }
 }

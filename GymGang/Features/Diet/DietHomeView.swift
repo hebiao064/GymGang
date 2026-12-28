@@ -146,7 +146,7 @@ private struct DietDayList: View {
     var body: some View {
         let byMeal = Dictionary(grouping: logs, by: \.meal)
         let drinkIDs = Set(drinks.map(\.id))
-        List {
+        PageList {
             Section {
                 VStack(spacing: 12) { dateBar; searchBar }.plainRow()
             }
@@ -218,7 +218,7 @@ private struct DietDayList: View {
             .buttonStyle(.borderless)
             .accessibilityLabel(tr("扫码找食物"))
         }
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+        .surface(radius: 14)
     }
 
     @ViewBuilder private var shortcuts: some View {
@@ -233,7 +233,7 @@ private struct DietDayList: View {
                                 Text(item.title).font(.caption).lineLimit(1).minimumScaleFactor(0.6)
                             }
                             .frame(maxWidth: .infinity, minHeight: 64)
-                            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+                            .surface(radius: 14)
                         }
                         .buttonStyle(.plain)
                     }

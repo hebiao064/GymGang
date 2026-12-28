@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 /// 个人模板列表，按文件夹分组
 struct RoutineListView: View {
     @Environment(\.modelContext) private var context
-    @Query(filter: #Predicate<Workout> { $0.endedAt == nil }) private var running: [Workout]
-    @Query(filter: #Predicate<Program> { $0.isActive }, sort: \Program.createdAt, order: .reverse) private var programs: [Program]
     let routines: [Routine]
     @Binding var editing: Routine?
     @Binding var sorting: Bool
@@ -28,20 +26,7 @@ struct RoutineListView: View {
     private var folders: [String] { groups.map(\.folder).filter { !$0.isEmpty } }
 
     var body: some View {
-        List {
-            Section {
-                if let workout = running.first {
-                    RunningWorkoutCard(workout: workout)
-                } else {
-                    if let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost) }
-                    Button(tr("开始自由训练")) { request = .free }.buttonStyle(.main)
-                }
-                if let program = programs.first { ActiveProgramCard(program: program) }
-            }
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-
+        PageList {
             if routines.isEmpty {
                 Section {
                     VStack(spacing: 12) {
@@ -49,7 +34,7 @@ struct RoutineListView: View {
                         Text(tr("还没有模板")).font(.headline)
                         Text(tr("把常练的动作存成模板，下次一点就能开始。也可以从内置计划里存一天过来。"))
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        Button(tr("新建模板"), action: create).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                        Button(tr("新建模板"), action: create).buttonStyle(.main)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 20)
@@ -115,9 +100,8 @@ struct RoutineListView: View {
             .accessibilityLabel(tr("\(routine.displayName)，\(names.isEmpty ? tr("还没有动作") : tr("练\(muscleNames)，\(names.joined(separator: tr("、")))"))"))
             .accessibilityHint(tr("编辑模板"))
             if !sorting {
-                Button { request = .routine(routine) } label: { Text(tr("开始")).frame(minHeight: 30) }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+                Button(tr("开始")) { request = .routine(routine) }
+                    .buttonStyle(MainButtonStyle(height: 38))
                     .fixedSize()
                     .disabled(names.isEmpty)
             }

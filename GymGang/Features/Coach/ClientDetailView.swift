@@ -51,14 +51,14 @@ struct ClientDetailView: View {
 
     var body: some View {
         if client.isDeleted || client.modelContext == nil {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color.page.ignoresSafeArea()
         } else {
             content
         }
     }
 
     private var content: some View {
-        List {
+        PageList {
             Section { balance }
             if !client.phone.isEmpty || !client.goal.isEmpty || !client.note.isEmpty { Section(tr("资料")) { profile } }
             Section { NavigationLink { CoachStatsView(client: client) } label: { Label(tr("上课统计"), systemImage: "chart.bar") } }
@@ -115,7 +115,7 @@ struct ClientDetailView: View {
             }
             .accessibilityElement(children: .combine)
             HStack(spacing: 12) {
-                Button { sheet = .lesson(nil) } label: { Label(tr("上课扣课"), systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.borderedProminent)
+                Button { sheet = .lesson(nil) } label: { Label(tr("上课扣课"), systemImage: "checkmark.circle").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.key)
                 Button { sheet = .package(nil) } label: { Label(tr("登记购课"), systemImage: "plus.circle").frame(maxWidth: .infinity, minHeight: 32) }.buttonStyle(.bordered)
             }
             .lineLimit(1)

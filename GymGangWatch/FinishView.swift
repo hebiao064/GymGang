@@ -38,7 +38,7 @@ struct FinishView: View {
                 Button { save(end) } label: {
                     Text(workout.isFromPhone ? tr("结束并保存到手机") : tr("保存")).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrand)
                 .listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.brand))
                 if let resume { Button(tr("继续训练"), action: resume).frame(maxWidth: .infinity, minHeight: 36) }
                 if !workout.isFromPhone { Button(tr("放弃"), role: .destructive) { confirmDiscard = true }.frame(maxWidth: .infinity, minHeight: 36) }

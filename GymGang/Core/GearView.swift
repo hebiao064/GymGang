@@ -110,7 +110,7 @@ struct GearStage: View {
 
     var body: some View {
         GearView(load: load, height: height)
-            .frame(maxWidth: .infinity, alignment: load.kind == .barbell ? .center : .leading)
+            .frame(maxWidth: .infinity)
             .overlay {
                 if load.kind == .barbell, !load.caption.isEmpty {
                     GeometryReader { geo in

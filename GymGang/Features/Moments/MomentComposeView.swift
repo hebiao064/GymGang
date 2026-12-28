@@ -62,7 +62,7 @@ struct MomentComposeView: View {
                 .padding(.top, 12)
                 VStack(spacing: 0) {
                     NavigationLink { ScopePage(compose: $compose) } label: { row(tr("谁可以看"), "eye", scope) }.accessibilityIdentifier("scope")
-                    Color.hairline.frame(height: 1).padding(.leading, 58)
+                    Color.hairline.frame(height: 1).padding(.leading, 54)
                     NavigationLink { FriendPicker(title: tr("提醒谁看"), limit: 10, selection: Binding { compose.mentions.map(\.id) } set: { _ in }) { compose.mentions = $0 } } label: { row(tr("提醒谁看"), "at", compose.mentions.map(\.shownName).joined(separator: tr("、"))) }
                 }
                 .buttonStyle(.plain)
@@ -133,7 +133,7 @@ private struct ScopePage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            RowGroup {
                 ForEach(MomentScope.allCases) { scope in
                     let isLocked = scope == .everyone && compose.staysPrivate
                     RadioRow(title: scope.title, detail: isLocked ? tr("有朋友赞过或评论过，想公开请重新发一条") : scope.explanation, isOn: compose.scope == scope) {
@@ -146,7 +146,7 @@ private struct ScopePage: View {
                     if !scope.isOpen, compose.scope == scope { chosen(scope) }
                 }
             }
-            .padding(.vertical, 12)
+            .padding(14)
         }
         .pageBackground()
         .navigationTitle(tr("谁可以看"))
@@ -161,8 +161,8 @@ private struct ScopePage: View {
                 ForEach(friends.filter { compose.people.contains($0.id) }) { Avatar(person: $0.person, size: 40).accessibilityLabel($0.person.shownName) }
                 Button { picking = scope } label: { Image(systemName: "plus").font(.body.weight(.medium)).foregroundStyle(Color.ink).frame(width: 40, height: 40).background(Color.fill, in: .circle).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("选朋友"))
             }
-            .padding(.leading, 58)
-            .padding(.trailing, 20)
+            .padding(.leading, 54)
+            .padding(.trailing, 16)
         }
         .scrollIndicators(.hidden)
         .padding(.bottom, 12)

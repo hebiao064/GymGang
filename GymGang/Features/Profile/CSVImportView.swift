@@ -62,7 +62,7 @@ struct CSVImportView: View {
     }
 
     private func form(_ preview: WorkoutCSVStore.Preview) -> some View {
-        Form {
+        PageForm {
             Section {
                 LabeledContent(tr("来源"), value: preview.file.source.title)
                 LabeledContent(tr("将导入"), value: tr("\(preview.new.count) 次训练，\(preview.setCount) 组"))

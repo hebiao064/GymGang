@@ -13,7 +13,7 @@ struct HistoryDay {
     var plans: [HistoryPlan] = []
 }
 
-/// 月历：练过的日子是浅蓝圆，今天有蓝圈，安排了训练的下面有个点
+/// 月历：练过的日子是橙色方块，写着练了什么；今天有蓝圈，安排了训练的下面有个点
 struct HistoryCalendar: View {
     let month: Date
     let days: [Date: HistoryDay]
@@ -28,24 +28,25 @@ struct HistoryCalendar: View {
                 ForEach(Array(WeekdayText.letters(firstWeekday: 2).enumerated()), id: \.offset) { Text($0.element).font(.footnote).foregroundStyle(Color.ink2).frame(maxWidth: .infinity) }
             }
             .accessibilityHidden(true)
-            LazyVGrid(columns: columns, spacing: 6) { ForEach(HistoryMath.grid(for: month), id: \.self) { cell($0) } }
+            LazyVGrid(columns: columns, spacing: 4) { ForEach(HistoryMath.grid(for: month), id: \.self) { cell($0) } }
         }
         // 七列小格子放不下特大字号
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .padding(.horizontal, -6)
+        .dynamicTypeSize(...DynamicTypeSize.large)
     }
 
     // 用点按手势而不是 Button：左右滑动切换月份时不会误触到某一天
     private func cell(_ day: Date) -> some View {
         let data = days[day] ?? HistoryDay()
         let isToday = cal.isDateInToday(day), isSelected = selected == day, isTrained = !data.sessions.isEmpty
-        return ZStack {
-            if isSelected { Circle().fill(Color.brand) } else if isTrained { Circle().fill(Color.pale) }
-            if isToday, !isSelected { Circle().strokeBorder(Color.brand, lineWidth: 2) }
-            Text("\(cal.component(.day, from: day))").font(.callout.monospacedDigit().weight(isTrained || isToday ? .semibold : .regular)).foregroundStyle(isSelected ? Color.white : isTrained ? .onPale : .ink)
-            if !data.plans.isEmpty, !isTrained { Circle().fill(isSelected ? Color.white : .link).frame(width: 5, height: 5).offset(y: 14) }
+        let name = data.sessions.last?.name ?? ""
+        return VStack(spacing: -1) {
+            Text("\(cal.component(.day, from: day))").font(.din(16, relativeTo: .callout))
+            if isTrained { Text(name.prefix(1)).font(.system(size: 10, weight: .semibold)) } else if !data.plans.isEmpty { Circle().fill(isSelected ? Color.onBrand : .link).frame(width: 5, height: 5).padding(.top, 3) }
         }
-        .frame(width: 42, height: 42)
+        .foregroundStyle(isSelected ? Color.onBrand : isTrained ? .onTrained : isToday ? .ink : .ink2)
+        .frame(width: 40, height: 38)
+        .background(isSelected ? Color.brand : isTrained ? .trained : .clear, in: .rect(cornerRadius: 11))
+        .overlay { if isToday, !isSelected { RoundedRectangle(cornerRadius: isTrained ? 13 : 11).strokeBorder(Color.brand, lineWidth: 2).padding(isTrained ? -3 : 0) } }
         .frame(maxWidth: .infinity, minHeight: 44)
         .opacity(cal.isDate(day, equalTo: month, toGranularity: .month) ? 1 : 0.35)
         .contentShape(.rect)

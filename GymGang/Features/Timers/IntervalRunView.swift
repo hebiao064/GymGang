@@ -209,7 +209,7 @@ private struct IntervalResultView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
                 .disabled(recorded || engine.activeSeconds < 1)
                 Button { recorded = false; engine.restart() } label: { Text(tr("再来一次")).frame(maxWidth: .infinity, minHeight: 32) }
                     .buttonStyle(.bordered)

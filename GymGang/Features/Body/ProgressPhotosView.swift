@@ -109,7 +109,7 @@ struct ProgressPhotosView: View {
                 } description: {
                     Text(tr("在相同的光线、距离和姿势下拍摄，对比会更准。\n照片只保存在这台设备上，不会上传。"))
                 } actions: {
-                    if ProgressPhotoCamera.isAvailable { Button(tr("拍照"), action: openCamera).buttonStyle(.borderedProminent) }
+                    if ProgressPhotoCamera.isAvailable { Button(tr("拍照"), action: openCamera).buttonStyle(.key) }
                     Button(tr("从相册选择")) { showsPicker = true }
                 }
             } else {
@@ -275,7 +275,7 @@ private struct ProgressPhotoSaveSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     ForEach($drafts) { $draft in
                         HStack(spacing: 12) {
@@ -407,7 +407,7 @@ private struct ProgressPhotoEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Picker(tr("姿势"), selection: $photo.pose) {
                     ForEach(ProgressPhotoPose.allCases) { Text($0.title).tag($0.rawValue) }
                 }

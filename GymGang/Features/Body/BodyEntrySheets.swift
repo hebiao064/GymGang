@@ -55,7 +55,7 @@ struct BodyQuickEntrySheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 DatePicker(tr("时间"), selection: $date, in: ...Date())
                 Section(tr("基础")) { rows([.weight, .bodyFat, .muscleMass]) }
                 Section(tr("围度")) { rows(BodyMetricKind.girths(for: gender)) }
@@ -120,7 +120,7 @@ struct BodyMetricEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     BodyValueRow(kind: kind, unit: unit, value: $value)
                     DatePicker(tr("时间"), selection: $date, in: ...max(Date(), metric?.date ?? .distantPast))
@@ -173,7 +173,7 @@ struct BodyProfileSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     Picker(tr("性别"), selection: $gender) {
                         ForEach(Gender.allCases) { Text($0.title).tag($0) }

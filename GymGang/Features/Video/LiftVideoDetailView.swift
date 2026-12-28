@@ -104,7 +104,7 @@ struct LiftVideoDetailView: View {
             Text(title).font(.headline)
             Text(hasFile ? message : tr("视频文件不在这台设备上，无法分析。")).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if hasFile {
-                Button(action: analyze) { Text(tr("开始分析")).frame(minWidth: 140, minHeight: 32) }.buttonStyle(.borderedProminent)
+                Button(action: analyze) { Text(tr("开始分析")).frame(minWidth: 140, minHeight: 32) }.buttonStyle(.key)
             }
         }
         .frame(maxWidth: .infinity)

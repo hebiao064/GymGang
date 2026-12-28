@@ -12,12 +12,12 @@ struct ExerciseThumb: View {
         let subject = exercise.flatMap { $0.imageData == nil ? MotionSubject($0) : nil }
         Group {
             if let subject {
-                let key = MotionThumbs.key(subject, size: size, environment: environment)
+                let square = CGSize(width: size, height: size), key = MotionThumbs.key(subject, size: square, environment: environment)
                 Group {
                     if let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key) { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
                 }
                 .task(id: key) {
-                    guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, environment: environment) else { return }
+                    guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: square, environment: environment) else { return }
                     drawn = (key, image)
                 }
             } else if let exercise, let image = ThumbCache.image(for: exercise, size: size, environment: environment) {
@@ -27,9 +27,46 @@ struct ExerciseThumb: View {
             }
         }
         .frame(width: size, height: size)
-        .background(Color(.tertiarySystemFill).opacity(0.6))
-        .clipShape(.rect(cornerRadius: size * 0.2))
+        .background(Color.well)
+        .clipShape(.rect(cornerRadius: size * 0.22))
         .accessibilityHidden(true)
+    }
+}
+
+/// 只有人偶和器械、没有底色的图，放在卡片上。没有示范的动作画器械
+struct ExerciseFigure: View {
+    let subject: MotionSubject?
+    var load: GearLoad?
+    let size: CGSize
+    @Environment(\.self) private var environment
+    @State private var drawn: (key: String, image: UIImage)?
+
+    init(_ subject: MotionSubject?, load: GearLoad? = nil, width: CGFloat, height: CGFloat) { (self.subject, self.load, size) = (subject, load, CGSize(width: width, height: height)) }
+    init(_ exercise: Exercise?, load: GearLoad? = nil, width: CGFloat, height: CGFloat) { self.init(exercise.flatMap { MotionSubject($0) }, load: load, width: width, height: height) }
+
+    var body: some View {
+        Group {
+            if let subject {
+                let key = MotionThumbs.key(subject, size: size, environment: environment)
+                Group {
+                    if let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key) { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
+                }
+                .task(id: key) {
+                    guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, environment: environment) else { return }
+                    drawn = (key, image)
+                }
+            } else if let load { GearView(load: load, height: size.height * 0.42).frame(maxWidth: size.width * 0.8) }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// 导出图片时用：先画好再排版
+    static func image(_ subject: MotionSubject?, width: CGFloat, height: CGFloat, environment: EnvironmentValues) async -> UIImage? {
+        guard let subject else { return nil }
+        let size = CGSize(width: width, height: height)
+        return await MotionThumbs.image(subject, key: MotionThumbs.key(subject, size: size, environment: environment), size: size, environment: environment)
     }
 }
 
@@ -39,21 +76,21 @@ private enum MotionThumbs {
     private static let cache = NSCache<NSString, UIImage>()
     private static let queue = DispatchQueue(label: "motion-thumbs", qos: .userInitiated)
 
-    static func key(_ subject: MotionSubject, size: CGFloat, environment: EnvironmentValues) -> String {
-        "\(subject.key)-\(size)-\(environment.displayScale)-\(environment.colorScheme)-\(Color.accentColor.resolve(in: environment).hashValue)"
+    static func key(_ subject: MotionSubject, size: CGSize, environment: EnvironmentValues) -> String {
+        "\(subject.key)-\(size.width)x\(size.height)-\(environment.displayScale)-\(environment.colorScheme)"
     }
     static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 
-    static func image(_ subject: MotionSubject, key: String, size: CGFloat, environment: EnvironmentValues) async -> UIImage? {
+    static func image(_ subject: MotionSubject, key: String, size: CGSize, environment: EnvironmentValues) async -> UIImage? {
         if let hit = cached(key) { return hit }
-        let scale = environment.displayScale, colors = MotionColors(environment), pixels = Int(size * scale)
+        let scale = environment.displayScale, colors = MotionColors(environment), width = Int(size.width * scale), height = Int(size.height * scale)
         let cancelled = CancelFlag()
         let image: CGImage? = await withTaskCancellationHandler {
             await withCheckedContinuation { done in
                 queue.async {
                     guard !cancelled.isSet, let renderer = subject.renderer(still: true) else { return done.resume(returning: nil) }
                     let m = renderer.motion
-                    done.resume(returning: renderer.image(width: pixels, height: pixels, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors))
+                    done.resume(returning: renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors))
                 }
             }
         } onCancel: { cancelled.set() }
@@ -85,8 +122,7 @@ private enum ThumbCache {
     }
 
     private static func muscleImage(for exercise: Exercise, size: CGFloat, environment: EnvironmentValues) -> UIImage? {
-        let accent = Color.accentColor.resolve(in: environment)
-        return cached("\(exercise.muscleRaw)-\(exercise.subMuscleRaw)-\(exercise.secondaryRaw)-\(size)-\(environment.colorScheme)-\(accent.hashValue)") {
+        cached("\(exercise.muscleRaw)-\(exercise.subMuscleRaw)-\(exercise.secondaryRaw)-\(size)-\(environment.colorScheme)") {
             let shading = MuscleShading(exercise: exercise)
             let (side, crop) = BodyFigure.closeUp(exercise.muscle, exercise.subMuscle)
             let format = UIGraphicsImageRendererFormat()

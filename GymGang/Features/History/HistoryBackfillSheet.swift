@@ -24,7 +24,7 @@ struct HistoryBackfillSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField(tr("训练名称（可不填）"), text: $name)
                     DatePicker(tr("开始时间"), selection: $start, in: ...latestStart)

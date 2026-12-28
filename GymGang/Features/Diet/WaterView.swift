@@ -46,7 +46,7 @@ struct WaterView: View {
     private var total: Double { logs.reduce(0) { $0 + $1.ml } }
 
     var body: some View {
-        List {
+        PageList {
             Section {
                 VStack(spacing: 12) {
                     ProgressRing(progress: goal > 0 ? min(1, total / goal) : 0, lineWidth: 16) {
@@ -118,7 +118,7 @@ private struct WaterGoalView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     NumberRow(title: tr("每日目标"), unit: tr("毫升"), value: $draft, fraction: 0)
                     ChipPicker(options: [1500.0, 2000, 2500, 3000].map { ($0, DietText.int($0)) }, selection: Binding(get: { draft }, set: { dietEndEditing(); draft = $0 }))

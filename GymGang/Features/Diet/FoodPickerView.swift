@@ -86,7 +86,7 @@ struct FoodPickerView: View {
                 if trimmedQuery.isEmpty { filters }
                 list
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color.page)
             .navigationTitle(tr("添加食物"))
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("食物名称或拼音首字母"))
@@ -118,7 +118,7 @@ struct FoodPickerView: View {
 
     private var list: some View {
         let items = trimmedQuery.isEmpty ? browse(currentTab) : search(trimmedQuery)
-        return List {
+        return PageList {
             if !items.isEmpty {
                 Section {
                     ForEach(items) { row($0) }
@@ -211,7 +211,7 @@ struct FoodPickerView: View {
             } description: {
                 Text(tr("换个说法试试，或者新建一个自定义食物"))
             } actions: {
-                Button(tr("新建自定义食物")) { route = .newFood(name: trimmedQuery, barcode: "") }.buttonStyle(.borderedProminent)
+                Button(tr("新建自定义食物")) { route = .newFood(name: trimmedQuery, barcode: "") }.buttonStyle(.key)
             }
         } else {
             switch currentTab {
@@ -225,7 +225,7 @@ struct FoodPickerView: View {
                 } description: {
                     Text(tr("照着包装上的营养成分表填一次，以后直接选"))
                 } actions: {
-                    Button(tr("新建自定义食物")) { route = .newFood(name: "", barcode: "") }.buttonStyle(.borderedProminent)
+                    Button(tr("新建自定义食物")) { route = .newFood(name: "", barcode: "") }.buttonStyle(.key)
                 }
             case .all:
                 ContentUnavailableView(tr("这个分类还没有食物"), systemImage: "fork.knife")
@@ -273,7 +273,7 @@ struct FoodPickerView: View {
             }
             .buttonStyle(.plain)
             Button { commit(cart) } label: { Text(tr("加到\(meal.displayName)")).lineLimit(1).frame(minHeight: 32) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
                 .disabled(!CartItem.canCommit(cart))
         }
         .padding(.horizontal)
@@ -431,7 +431,7 @@ private struct PortionView: View {
                     Button { onFinish(grams) } label: {
                         Text(otherCount == 0 ? tr("加到\(mealName)") : tr("加到\(mealName)（\(otherCount + 1) 项）")).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 32)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.key)
                 }
                 .disabled(!isValid)
                 .padding(.horizontal)
@@ -452,7 +452,7 @@ private struct CartView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageList {
                 Section { NutritionTiles(nutrition: cart.map(\.nutrition).sum()) }
                 Section {
                     ForEach(cart) { item in

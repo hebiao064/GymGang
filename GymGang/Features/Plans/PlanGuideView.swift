@@ -65,7 +65,7 @@ struct PlanGuideView: View {
 
     private func title(_ n: Int, _ text: String) -> some View {
         HStack(spacing: 10) {
-            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(.white).frame(width: 28, height: 28).background(Color.accentColor, in: .circle)
+            Text("\(n)").font(.headline.monospacedDigit()).foregroundStyle(Color.onBrand).frame(width: 28, height: 28).background(Color.brand, in: .circle)
             Text(text).font(.title3.bold())
         }
         .accessibilityElement(children: .combine)

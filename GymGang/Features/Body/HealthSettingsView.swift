@@ -56,7 +56,7 @@ struct HealthSettingsView: View {
     }
 
     private var form: some View {
-        Form {
+        PageForm {
             Section {
                 Toggle(tr("同步到 Apple 健康"), isOn: Binding { sync } set: { $0 ? enable() : (sync = false) })
             } footer: {
