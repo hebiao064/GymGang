@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// 一个点就是一组。全 App 都这样画：做完的绿，现在的蓝，以前练的橙，新纪录金，还没做的灰
+/// 一个点就是一组。全 App 都这样画：做完的绿，现在的蓝，以前练的橙（热身暗一点），新纪录金，还没做的灰
 struct SetDots: View {
-    enum Dot: Hashable { case done, now, past, record, left
+    enum Dot: Hashable { case done, now, past, warmup, record, left
         var color: Color {
             switch self {
             case .done: .done
             case .now: .brand
             case .past: .trained
+            case .warmup: .trained.opacity(0.45)
             case .record: .gold
             case .left: .ghost
             }

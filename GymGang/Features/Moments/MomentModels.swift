@@ -49,6 +49,12 @@ struct MomentExercise: Codable, Equatable, Sendable {
     var sets: [MomentSet] = []
 }
 
+/// 列表里的一个动作：做了什么，正式几组、热身几组。每组多重、几次要打开那一条才有
+struct MomentMove: Codable, Equatable, Sendable {
+    var key = "", name = "", equipment = "", mode = ""
+    var sets = 0, warmupSets = 0
+}
+
 /// 动态里的训练卡片。只有这些字段会离开手机，体重、心率、位置和备注不在里面。
 /// 要加字段，先改 Server/src/moments.ts 和两处隐私说明。
 struct MomentCard: Codable, Equatable, Sendable {
@@ -63,6 +69,9 @@ struct MomentCard: Codable, Equatable, Sendable {
     /// 每个动作的每一组，按训练顺序。以前发的动态没有；列表里的也不带，只用 hasExercises 说有，打开那一条才读
     var exercises: [MomentExercise]?
     var hasExercises: Bool?
+    /// 列表带来的动作清单，动作多时只有前面一些；moveCount 是一共几个。旧服务器没有
+    var moves: [MomentMove]?
+    var moveCount: Int?
     var hasDetail: Bool { exercises != nil || hasExercises == true }
 }
 

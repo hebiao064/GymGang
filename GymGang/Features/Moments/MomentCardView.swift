@@ -29,15 +29,28 @@ extension MomentCard {
     }
 }
 
-/// 动态里的训练：主项最重的一组是大数字，人偶站在后面，一个点就是一组
+/// 动态里的训练。列表里是练了哪些动作、各做了几组；详情页，还有没带动作清单的旧动态，是主项最重的一组
 struct MomentCardView: View {
+    let card: MomentCard
+    var isCompact = false, isDetail = false
+
+    var body: some View {
+        if !isDetail, let listed = card.listed {
+            if listed.count > 1 { MomentMovesCard(card: card, moves: listed.moves, count: listed.count, isCompact: isCompact) } else { MomentLiftCard(card: card, isCompact: isCompact, only: listed.moves[0]) }
+        } else { MomentLiftCard(card: card, isCompact: isCompact) }
+    }
+}
+
+/// 一个动作的大图：人偶站在后面，一个点就是一组。大数字是主项最重的一组；只练了一个动作、又在列表里时，是做了几组
+struct MomentLiftCard: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let card: MomentCard
     var isCompact = false
+    var only: MomentMove?
 
     var body: some View {
-        let big = headline
-        StageCard(subject: MotionSubject(key: card.liftKey), load: card.tracking.usesReps ? card.load(unit) : nil, figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146) {
+        let big = headline, dots = only?.dots ?? Array(repeating: .past, count: card.sets)
+        StageCard(subject: MotionSubject(key: only?.key ?? card.liftKey), load: only?.gear ?? (card.tracking.usesReps ? card.load(unit) : nil), figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(tr("\(trName(card.name))，\(PlanText.seconds(max(60, card.seconds / 60 * 60)))")).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -46,15 +59,16 @@ struct MomentCardView: View {
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                SetDots(groups: stride(from: 0, to: min(card.sets, 40), by: 10).map { Array(repeating: .past, count: min(10, min(card.sets, 40) - $0)) }, spacing: 4).frame(maxWidth: 112, alignment: .leading).padding(.top, 4)
+                SetDots(groups: stride(from: 0, to: min(dots.count, 40), by: 10).map { Array(dots[$0..<min($0 + 10, dots.count, 40)]) }, spacing: 4).frame(maxWidth: 112, alignment: .leading).padding(.top, 4)
             }
             .frame(maxWidth: isCompact ? 150 : 200, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tr("\(trName(card.name))，\(card.line(unit))"))
+        .accessibilityLabel(only.map { card.spoken([$0], count: 1) } ?? tr("\(trName(card.name))，\(card.line(unit))"))
     }
 
     private var headline: (value: String, label: String) {
+        if let only { return ("\(only.total)", tr("\(only.total) 组").drop { $0.isNumber || $0 == " " } + " " + trName(only.name)) }
         let name = trName(card.lift)
         if card.weightKg > 0 { return ("\(card.tracking == .assisted ? "−" : card.tracking == .bodyweight ? "+" : "")\(unit.number(card.shownWeight(unit)))", "\(unit.label) \(name)") }
         if card.reps > 0, !name.isEmpty { return ("\(card.reps)", tr("次", "reps") + " " + name) }

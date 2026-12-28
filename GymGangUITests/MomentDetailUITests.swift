@@ -82,7 +82,9 @@ final class MomentDetailUITests: XCTestCase {
 
         let app = launch("me-\(id)", "-tab", "2"), page = app.navigationBars["详情"], bench = exercise(app, "杠铃卧推"), card = app.buttons.matching(identifier: "momentCard").firstMatch
         XCTAssertTrue(app.staticTexts["今天很顺 \(id)"].waitForExistence(timeout: wait))
-        XCTAssertFalse(bench.exists, "信息流里还是摘要")
+        XCTAssertFalse(bench.exists, "信息流里没有明细")
+        for text in ["推日、17 组、62 分钟", "杠铃卧推 热身 2 组 + 3 组", "阿哲自己编的绳索夹胸 3 组", "跑步机跑步 1 组"] { XCTAssertTrue(card.label.contains(text), "\(text)：\(card.label)") }
+        XCTAssertFalse(card.label.contains("kg"), "每组多重只在详情里：\(card.label)")
         snap("feed")
         tap(card, until: bench)
         XCTAssertTrue(page.exists)
@@ -115,6 +117,46 @@ final class MomentDetailUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["momentExercise"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["重试"].exists)
         snap("old")
+    }
+
+    /// 动作有多有少，卡片都不占满一屏，点哪里都进详情。大字号、小屏也跑这一条看截图
+    @MainActor
+    func testFeedCards() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "阿哲")
+        _ = try await Person("me-\(id)", name: "小满")
+        let library = [("squat", "杠铃深蹲", "barbell"), ("bench_press", "杠铃卧推", "barbell"), ("incline_db_bench", "上斜哑铃卧推", "dumbbell"), ("barbell_row", "杠铃划船", "barbell"), ("", "自己编的绳索夹胸", "cable"), ("db_shoulder_press", "坐姿哑铃推举", "dumbbell"),
+                       ("pull_up", "引体向上", "bodyweight"), ("bulgarian_split_squat", "保加利亚分腿蹲", "dumbbell"), ("leg_press", "倒蹬", "plateLoaded"), ("rear_delt_fly", "俯身哑铃飞鸟", "dumbbell"), ("plank", "平板支撑", "bodyweight"), ("db_row", "单臂哑铃划船", "dumbbell"), ("deadlift", "传统硬拉", "barbell")]
+        func sets(_ n: Int, warmups: Int) -> [[String: Any]] { (0..<(n + warmups)).map { ["weightKg": 60, "reps": 8, "durationSeconds": 0, "distanceMeters": 0, "isWarmup": $0 < warmups] } }
+        let counts = [1, 2, 3, 4, 5, 6, 7, 8, 13]
+        for n in counts {
+            let exercises = library.prefix(n).enumerated().map { i, item in ["key": item.0, "name": item.1, "equipment": item.2, "mode": "weightReps", "sets": sets(3 + i % 3, warmups: i < 2 ? 2 : 0)] as [String: Any] }
+            let total = exercises.reduce(0) { $0 + ($1["sets"] as? [Any] ?? []).count }
+            try await other.post("\(n) 个动作 \(id)", Self.summary.merging(["sets": total, "lift": "杠铃深蹲", "liftKey": "squat", "exercises": exercises]) { $1 })
+        }
+        let app = launch("me-\(id)", "-tab", "2", "-moments.tab", "plaza"), screen = app.windows.firstMatch.frame.height
+        let isLarge = ProcessInfo.processInfo.environment["GYMGANG_LARGE_TEXT"] != nil
+        for n in counts.reversed() {
+            let words = app.staticTexts["\(n) 个动作 \(id)"], card = app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS %@", n == 1 ? "杠铃深蹲 热身 2 组 + 3 组" : "\(library[n == 13 ? 11 : n - 1].1) ")).firstMatch
+            XCTAssertTrue(words.waitForExistence(timeout: wait) || app.wait(for: .runningForeground, timeout: 1))
+            for _ in 0..<12 where !(words.exists && words.frame.minY < screen * 0.32) { app.swipeUp(velocity: 260) }
+            XCTAssertTrue(words.exists, "\(n) 个动作")
+            if !isLarge, card.exists { XCTAssertLessThan(card.frame.height, screen * 0.52, "\(n) 个动作的卡片太高") }
+            sleep(1)
+            snap("cards-\(n)")
+        }
+        // 点格子中间也进详情
+        let two = try XCTUnwrap(app.buttons.matching(identifier: "momentCard").allElementsBoundByIndex.first { $0.isHittable })
+        tap(two, until: exercise(app, "杠铃深蹲"))
+        snap("cards-open")
+        app.navigationBars["详情"].buttons.firstMatch.tap()
+        // 个人页窄一些
+        XCTAssertTrue(two.waitForExistence(timeout: wait))
+        let author = try XCTUnwrap(app.buttons.matching(NSPredicate(format: "label == '看阿哲的朋友圈'")).allElementsBoundByIndex.first { $0.isHittable })
+        tap(author, until: app.staticTexts["13 个动作 \(id)"])
+        snap("cards-person")
+        app.swipeUp()
+        snap("cards-person-2")
     }
 
     /// 自己发的：说明会带上什么，发出去的只有做完的组，点进去看得到
@@ -157,6 +199,8 @@ final class MomentDetailUITests: XCTestCase {
         try await other.post("Felt good \(id)", Self.detailed)
         let app = launch("me-\(id)", "-tab", "2", "-appLanguage", "en", "-unit", "lb"), bench = exercise(app, "Bench Press")
         XCTAssertTrue(app.staticTexts["Felt good \(id)"].waitForExistence(timeout: wait))
+        sleep(1)
+        snap("en-feed")
         tap(app.buttons.matching(identifier: "momentCard").firstMatch, until: bench)
         XCTAssertTrue(bench.label.contains("135 lb × 10"), bench.label)
         snap("en-top")

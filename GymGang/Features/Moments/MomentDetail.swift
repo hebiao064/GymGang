@@ -24,7 +24,6 @@ extension MomentExercise {
 
     var gear: Equipment { Equipment(rawValue: equipment) ?? .other }
     var tracking: TrackingMode { TrackingMode(rawValue: mode) ?? .weightReps }
-    var warmups: Int { sets.count(where: \.isWarmup) }
 }
 
 extension MomentCard {
@@ -43,13 +42,13 @@ extension MomentCard {
     }
 }
 
-/// 列表里的训练卡片点一下进详情，详情页里的不能点
+/// 列表里的训练卡片点一下进详情。详情页里的不能点，下面就是明细，卡片上还是主要动作的重量
 struct MomentCardButton: View {
     let card: MomentCard
     var isCompact = false
     let open: (() -> Void)?
     var body: some View {
-        if let open { Button(action: open) { MomentCardView(card: card, isCompact: isCompact) }.buttonStyle(.plain).accessibilityIdentifier("momentCard") } else { MomentCardView(card: card, isCompact: isCompact) }
+        if let open { Button(action: open) { MomentCardView(card: card, isCompact: isCompact) }.buttonStyle(.plain).accessibilityIdentifier("momentCard") } else { MomentCardView(card: card, isCompact: isCompact, isDetail: !isCompact) }
     }
 }
 
@@ -92,7 +91,6 @@ struct MomentDetail: View {
 
     private func row(_ exercise: MomentExercise, canOpen: Bool) -> some View {
         let isLarge = typeSize.isAccessibilitySize, layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        let work = exercise.sets.count - exercise.warmups
         return layout {
             // 没有示范的动作画器械
             ExerciseFigure(MotionSubject(key: exercise.key), load: GearLoad(mode: exercise.tracking, equipment: exercise.gear, kg: nil, unit: unit, isStandard: true), width: 52, height: 52)
@@ -101,7 +99,7 @@ struct MomentDetail: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(trName(exercise.name)).font(.callout.weight(.semibold)).multilineTextAlignment(.leading)
-                        Text(exercise.warmups == 0 ? tr("\(work) 组") : work == 0 ? tr("热身 \(exercise.warmups) 组") : tr("热身 \(exercise.warmups) 组 + ") + tr("\(work) 组")).font(.footnote).foregroundStyle(Color.ink2)
+                        Text(MomentMove(exercise).setsText).font(.footnote).foregroundStyle(Color.ink2)
                     }
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -120,23 +118,14 @@ struct MomentDetail: View {
         let note = row.isWarmup ? row.count > 1 ? tr("热身 \(row.count) 组") : tr("热身") : row.count > 1 ? tr("\(row.count) 组") : ""
         let dots = HStack(spacing: 8) {
             if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.ink2) }
-            SetDots(groups: [Array(repeating: .past, count: min(row.count, 8))], spacing: 3).fixedSize()
+            SetDots(groups: [Array(repeating: row.isWarmup ? .warmup : .past, count: min(row.count, 8))], spacing: 3).fixedSize()
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { Text(styled(row)); Spacer(minLength: 8); dots }
             VStack(alignment: .leading, spacing: 3) { Text(styled(row)); dots }
         }
     }
-    /// 数字大，单位和字小
-    private func styled(_ row: MomentCard.SetRow) -> AttributedString {
-        row.text.reduce(into: AttributedString()) { result, character in
-            var piece = AttributedString(String(character))
-            let isNumber = character.isNumber || ".:+−×".contains(character)
-            piece.font = isNumber ? .din(20, relativeTo: .title3) : .footnote
-            piece.foregroundColor = row.isWarmup || !isNumber ? .ink2 : .ink
-            result += piece
-        }
-    }
+    private func styled(_ row: MomentCard.SetRow) -> AttributedString { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }
 }
 
 /// 发动态的地方说明会带上什么
