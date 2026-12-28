@@ -25,6 +25,8 @@ final class MomentOutbox {
     @ObservationIgnored private var running: Task<Void, Never>?
     @ObservationIgnored private var needsAnotherRound = false
     @ObservationIgnored private let file: String
+    /// 现在登录的人
+    @ObservationIgnored var userID = { AccountStore.shared.profile?.id ?? "" }
     /// 成功后更新页面
     @ObservationIgnored var published: ((MomentPost) -> Void)?
 
@@ -38,7 +40,7 @@ final class MomentOutbox {
     /// 同一条动态只留最新的样子
     func add(_ item: Item) {
         var item = item
-        if item.userID.isEmpty { item.userID = AccountStore.shared.profile?.id ?? "" }
+        if item.userID.isEmpty { item.userID = userID() }
         guard !item.userID.isEmpty else { return }
         item.failure = nil
         items.removeAll { $0.id == item.id }
@@ -54,8 +56,6 @@ final class MomentOutbox {
         old.map { dropFiles($0.photos) }
     }
 
-    /// 没发成功的，不想发了
-    func discard(_ id: UUID) { remove(id) }
     func retry(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].failure = nil
@@ -113,8 +113,8 @@ final class MomentOutbox {
                 return
             } catch {
                 if let i = items.firstIndex(of: item) {
-                    // 要删的已经不在了，也算删好了
-                    if item.isDeletion { items.remove(at: i) } else { items[i].failure = (error as? AccountError)?.code ?? "server" }
+                    // 要删的已经不在了，也算删好了；在别的设备上删掉的，这边晚到的也不用再发
+                    if item.isDeletion || (error as? AccountError)?.code == "deleted" { items.remove(at: i) } else { items[i].failure = (error as? AccountError)?.code ?? "server" }
                     save()
                 }
             }
@@ -143,7 +143,7 @@ final class MomentOutbox {
     }
 
     /// 别的还没发的动态、开着的总结页也在用的留着；发出去的转进缓存，自己看时不用再下载
-    private func dropFiles(_ photos: [MomentPhoto]) {
+    func dropFiles(_ photos: [MomentPhoto]) {
         let used = Set((items.flatMap(\.photos) + (FinishFlow.shared.draft?.photos ?? [])).flatMap { [$0.sha, $0.thumb] })
         for sha in photos.flatMap({ [$0.sha, $0.thumb] }) where !used.contains(sha) {
             guard let file = Self.photoFile(sha) else { continue }

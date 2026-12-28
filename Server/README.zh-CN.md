@@ -56,6 +56,38 @@ Server/deploy/azure.sh 名称 Google客户端ID 联系方式
 
 其他云的 Ubuntu 24.04 主机可以直接用 root 运行 `DOMAIN=域名 GOOGLE=客户端ID deploy/setup.sh`，但要自己把 `/var/backups/gymgang` 同步到别处。
 
+### 更新前的备份，以及怎么退回旧版
+
+新版启动时可能会升级数据库，**升级后旧版就打不开了**。所以更新前一定要先备份，并确认生成了新文件：
+
+```sh
+systemctl start gymgang-backup && ls -l /var/backups/gymgang/db | tail -1
+```
+
+`setup.sh` 会在换代码之前先做这一步，备份失败就停下来。
+
+加入朋友圈的这一版会把数据库从第 2 版升到第 3 版。要退回之前的版本，先停掉服务器（`systemctl stop gymgang`），再备份一次，然后用 `gymgang` 用户对 `gymgang.db` 执行下面的语句。要用到 `sqlite3` 命令，没有就先装：
+
+```sql
+BEGIN IMMEDIATE;
+DROP TABLE reports;
+DROP TABLE notices;
+DROP TABLE comments;
+DROP TABLE likes;
+DROP TABLE post_photos;
+DROP TABLE deleted_posts;
+DROP TABLE posts;
+DROP TABLE blocks;
+DROP TABLE mutes;
+DROP TABLE friend_requests;
+DROP TABLE friends;
+DROP TABLE profiles;
+PRAGMA user_version = 2;
+COMMIT;
+```
+
+最后换回旧代码，启动服务器。朋友圈的内容会全部丢掉，账号和训练数据不受影响，以后还能再升级。
+
 ### `.env` 里的设置
 
 | 名称 | 作用 |
@@ -89,8 +121,10 @@ npm run backup -- /另一块磁盘/备份
 - 进度照片、经期、学员资料要用户自己打开才上传；关闭后云端立即删除。
 - App 不上传从「Apple 健康」读来的训练、体重，也不上传心率和热量。
 - 动态按发布的人选的范围显示：公开、朋友、部分朋友、不给谁看、只有自己。公开动态的文字和训练摘要，拿到链接的人不登录也能看；照片只有登录后才能看。
-- 训练卡片只留训练名、组数、时长、总重量和主要动作的成绩，别的字段一律丢掉，体重、心率、位置不会进来。照片里的拍摄位置由 App 在上传前去掉，服务器不检查。
-- 删掉的动态马上看不到，照片一天后清理。
+- 训练卡片只留训练名、组数、时长、总重量和主要动作的成绩，别的字段一律丢掉，体重、心率、位置不会进来。App 算总重量时不计体重，免得做一次引体向上就能反推出来。照片里的拍摄位置由 App 在上传前去掉，服务器不检查。
+- 别人赞过或评论过的非公开动态不能改成公开，不然他们的话也跟着公开了。
+- 删掉的动态马上看不到，照片一天后清理。编号会留着，免得手机上没更新的草稿又把它发出来。
+- 自己举报过的动态和评论，自己不会再看到。
 - 语音记组的录音不经过服务器：由苹果的语音识别处理，手机支持时在本机完成。用户选了由 Claude 或 GPT 听懂时，App 用用户自己的 key 直接请求 Anthropic 或 OpenAI，文字和 key 都不经过这台服务器。
 - 正在进行的训练大约每分钟备份一次，存成单独的草稿，练完或放弃后删除。
 - 注销会立即删除全部数据，Apple 授权随后在后台撤销，失败会每小时重试；备份里的旧数据要等过期才删，所以 `BACKUP_DAYS` 不要超过你承诺的期限（自带的隐私政策写的是 30 天）。同步到别处的副本如果留得更久，也要算进去。

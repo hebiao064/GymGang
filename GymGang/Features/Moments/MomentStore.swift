@@ -11,6 +11,7 @@ enum MomentPref {
     static let autoPost = "moments.autoPost"       // Bool，练完自动发，默认 true
     static let autoScope = "moments.autoScope"     // MomentScope，自动发到哪里，默认广场
     static let knowsSharing = "moments.knowsSharing" // Bool，在总结页见过「发到广场」。没见过的，手表和锁屏结束训练时不替 TA 发
+    static let namedFor = "moments.namedFor"     // String，账号编号。这个账号确认过别人看到的名字，只是还没传上去
     static let tab = "moments.tab"                 // MomentTab，上次看的页
     static var isAutoPosting: Bool { UserDefaults.standard.object(forKey: autoPost) as? Bool ?? true }
     static var scope: MomentScope { UserDefaults.standard.string(forKey: autoScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
@@ -37,6 +38,7 @@ final class MomentStore {
     /// 刚才的操作没成功，弹一次说明
     var problem: String?
     let outbox = MomentOutbox()
+    private var namedFor = UserDefaults.standard.string(forKey: MomentPref.namedFor)
 
     var isSignedIn: Bool { AccountStore.shared.profile != nil }
     private var api: AccountAPI? { AccountStore.shared.signedIn }
@@ -77,13 +79,25 @@ final class MomentStore {
     func loadMe() async {
         guard let api, let loaded = try? await api.moments() else { return }
         setMe(loaded)
-        // 本机起过名字而云端还没有，就带上去
+        // 本机的昵称可能是 Apple 给的真名，用户确认过才带上去
         let nickname = (UserDefaults.standard.string(forKey: Pref.nickname) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !loaded.profile.name.isEmpty { UserDefaults.standard.set(loaded.profile.name, forKey: Pref.nickname) } else if !nickname.isEmpty { try? await setName(nickname) }
+        if !loaded.profile.name.isEmpty { UserDefaults.standard.set(loaded.profile.name, forKey: Pref.nickname) } else if hasName, !nickname.isEmpty { try? await setName(nickname) }
     }
     private func setMe(_ me: MomentMe) {
         (self.me, unread) = (me, me.unread)
         AccountFiles.write(me, Self.meFile)
+    }
+
+    /// 别人看得到的名字已经由用户自己定过。没定过的，发第一条之前先问
+    var hasName: Bool { me?.profile.name.isEmpty == false || (namedFor != nil && namedFor == AccountStore.shared.profile?.id) }
+
+    /// 断网时先记下，联网后再传
+    func confirmName(_ name: String) async throws {
+        do { try await setName(name) } catch let error as AccountError where ["offline", "server", "not_found", "rate_limited", "internal"].contains(error.code) {
+            UserDefaults.standard.set(name, forKey: Pref.nickname)
+            namedFor = AccountStore.shared.profile?.id
+            UserDefaults.standard.set(namedFor, forKey: MomentPref.namedFor)
+        }
     }
 
     func setName(_ name: String) async throws {
@@ -188,10 +202,16 @@ final class MomentStore {
         }
     }
 
-    func delete(_ post: MomentPost) {
-        guard let id = UUID(uuidString: post.id) else { return }
-        forget(post.id)
+    func delete(_ postID: String) {
+        guard let id = UUID(uuidString: postID) else { return }
+        forget(postID)
         outbox.remove(id)
+        FinishFlow.shared.postDeleted(id)
+    }
+    /// 写好的或改好的
+    func send(_ item: MomentOutbox.Item) {
+        outbox.add(item)
+        FinishFlow.shared.postEdited(item.id)
     }
     private func forget(_ id: String) {
         posts[id] = nil
@@ -203,7 +223,15 @@ final class MomentStore {
         guard let api else { return false }
         return await attempt {
             try await api.report(target, reason: reason, text: text)
-            if case .post(let id) = target { self.forget(id) }
+            switch target {
+            case .post(let id): self.forget(id)
+            case .comment(let id):
+                for post in self.posts.values where post.comments.contains(where: { $0.id == id }) {
+                    self.posts[post.id]?.comments.removeAll { $0.id == id }
+                    self.posts[post.id]?.commentCount -= 1
+                }
+            case .person: break
+            }
         }
     }
 

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { promisify } from "node:util";
 import { instanceOf, openDB } from "../src/db.ts";
 import { sha, startApp } from "./helpers.ts";
 
@@ -16,7 +17,8 @@ after(() => s.close());
 const put = (token: string, data: Buffer<ArrayBuffer>, name = sha(data), kind = "exercise") => s.call("PUT", `/v1/blobs/${name}?kind=${kind}`, { token, raw: data });
 const optional = (token: string, ...kinds: string[]) => s.call("PUT", "/v1/me/optional", { token, body: { kinds } });
 const ids = (page: { body: { records: { id: string }[] } }) => page.body.records.map((r) => r.id);
-const backup = (target: string, days = "", dataDir = s.dataDir) => execFileSync(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: dataDir, BACKUP_DAYS: days }, cwd: target, stdio: "pipe" });
+// 不能用同步的：服务器在同一个进程里，电脑忙时会卡到连接超时
+const backup = (target: string, days = "", dataDir = s.dataDir) => promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/backup.ts"), target], { env: { ...process.env, DATA_DIR: dataDir, BACKUP_DAYS: days }, cwd: target });
 const me = async (token: string) => (await s.call("GET", "/v1/me", { token })).body;
 
 /** 记账的空间要和实际占用一致 */
@@ -109,7 +111,7 @@ test("敏感分类要先同意；关掉后云端抹掉，别的设备不会收�
   assert.equal((await s.call("PUT", "/v1/me/optional", { token: t, body: { kinds: ["workout"] } })).status, 400);
 });
 
-test("旧版数据库可以原地使用和备份", (t) => {
+test("旧版数据库可以原地使用和备份", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "gymgang-upgrade-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const original = openDB(dir), instance = instanceOf(original);
@@ -120,7 +122,7 @@ test("旧版数据库可以原地使用和备份", (t) => {
   reopened.close();
   const target = join(dir, "backups");
   mkdirSync(target);
-  backup(target, "7", dir);
+  await backup(target, "7", dir);
   assert.equal(readdirSync(join(target, "db")).filter((file) => file.endsWith(".db")).length, 1);
   assert.ok(!existsSync(join(dir, "gymgang.db")));
 });
@@ -132,7 +134,7 @@ test("备份：图片齐全，换了编号，恢复后设备能发现", async ()
   const { instance, seq } = (await s.pull(t)).body;
   assert.equal(seq, 1);
   const target = mkdtempSync(join(tmpdir(), "gymgang-backup-"));
-  backup(target);
+  await backup(target);
   const folder = mkdtempSync(join(tmpdir(), "gymgang-restore-"));
   copyFileSync(join(target, "db", readdirSync(join(target, "db"))[0]!), join(folder, "gymgang.db"));
   cpSync(join(target, "blobs"), join(folder, "blobs"), { recursive: true });
@@ -156,7 +158,7 @@ test("备份：图片只存一份，删掉的留到用得到它的数据库过�
   await put(t, kept);
   await put(t, gone);
   await s.push(t, { kind: "exercise", id: "a", body: "{}", blobs: [sha(kept)] }, { kind: "exercise", id: "b", body: "{}", blobs: [sha(gone)] });
-  backup(target);
+  await backup(target);
   assert.equal(statSync(join(target, "blobs", user, sha(kept))).ino, statSync(join(s.dataDir, "blobs", user, sha(kept))).ino, "同一块磁盘上不多占空间");
   await s.push(t, { kind: "exercise", id: "b", base: 2, body: null });
   assert.equal(existsSync(join(s.dataDir, "blobs", user, sha(gone))), false);
@@ -164,22 +166,22 @@ test("备份：图片只存一份，删掉的留到用得到它的数据库过�
   writeFileSync(join(dbs, "2026-01-01T00-00-00.000Z.db.part"), "");
   writeFileSync(join(target, "blobs", user, `${sha(gone)}.part`), "");
   const [first] = readdirSync(dbs).filter((f) => f.endsWith(".db"));
-  backup(target);
+  await backup(target);
   assert.deepEqual([readdirSync(dbs).length, stored()], [2, [sha(kept), sha(gone)].sort()], "旧数据库还要用");
   const daysAgo = (n: number) => `${new Date(Date.now() - n * 86_400_000).toISOString().replaceAll(":", "-")}.db`;
   const nearly = daysAgo(6.9), expired = daysAgo(7.1);
   renameSync(join(dbs, first!), join(dbs, nearly));
-  backup(target, "7");
+  await backup(target, "7");
   assert.ok(existsSync(join(dbs, nearly)) && stored().length === 2, "还没到期");
   renameSync(join(dbs, nearly), join(dbs, expired));
-  backup(target, "7");
+  await backup(target, "7");
   assert.deepEqual([existsSync(join(dbs, expired)), stored()], [false, [sha(kept)]]);
   // 账号注销后，数据库全部过期时整个文件夹都没了
   await s.call("DELETE", "/v1/me", { token: t });
   for (const [i, f] of readdirSync(dbs).entries()) renameSync(join(dbs, f), join(dbs, daysAgo(8 + i)));
-  backup(target, "7");
+  await backup(target, "7");
   assert.deepEqual([readdirSync(dbs).length, existsSync(join(target, "blobs", user))], [1, false]);
-  assert.throws(() => backup(target, "0"));
+  await assert.rejects(backup(target, "0"));
   rmSync(target, { recursive: true, force: true });
 });
 

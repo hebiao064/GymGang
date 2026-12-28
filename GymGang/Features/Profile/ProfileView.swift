@@ -5,6 +5,7 @@ import SwiftUI
 /// 「我的」
 struct ProfileView: View {
     @Environment(\.modelContext) private var context
+    @Environment(Session.self) private var session
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(Pref.nickname) private var nickname = ""
     @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
@@ -17,6 +18,7 @@ struct ProfileView: View {
     /// 数据保存后加一，触发重新统计
     @State private var version = 0
     @State private var path = NavigationPath()
+    private enum Page: Hashable { case diet }
     private var store: MomentStore { .shared }
     private var account: AccountStore { .shared }
 
@@ -50,6 +52,12 @@ struct ProfileView: View {
             .navigationTitle(tr("我的"))
             .toolbar(.hidden, for: .navigationBar)
             .momentDestinations { path.append($0) }
+            .navigationDestination(for: Page.self) { _ in DietHomeView() }
+        }
+        .onChange(of: session.opensDiet, initial: true) {
+            guard session.opensDiet else { return }
+            session.opensDiet = false
+            path = NavigationPath([Page.diet])
         }
         .task(id: version) { await load() }
         .onDataSaved { version += 1 }
@@ -110,6 +118,7 @@ struct ProfileView: View {
     private func load() async {
         // 连续保存时只算最后一次
         if totals != nil { try? await Task.sleep(for: .milliseconds(300)) }
+        DietService.showIfUsed(in: context)
         let kind = BodyMetricKind.weight.rawValue
         var latest = FetchDescriptor<BodyMetric>(predicate: #Predicate { $0.kindRaw == kind }, sortBy: [SortDescriptor(\.date, order: .reverse)])
         latest.fetchLimit = 1
@@ -146,7 +155,7 @@ private struct NameCardView: View {
             .padding(20)
         }
         .pageBackground()
-        .bottomBar { Button(tr("保存"), action: save).disabled(isBusy || trimmed == nickname || trimmed.isEmpty && store.isSignedIn) }
+        .bottomBar { Button(tr("保存"), action: save).disabled(isBusy || isUnchanged || trimmed.isEmpty && store.isSignedIn) }
         .navigationTitle(tr("名字和头像"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { name = nickname }
@@ -159,9 +168,11 @@ private struct NameCardView: View {
     }
 
     private var trimmed: String { String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20)) }
+    /// 还没确认过公开名字时，原样保存也算确认
+    private var isUnchanged: Bool { trimmed == nickname && (!store.isSignedIn || store.hasName) }
     private func save() {
         let name = trimmed
-        guard name != nickname else { return }
+        guard !isUnchanged else { return }
         if store.isSignedIn, !name.isEmpty { run { try await store.setName(name); dismiss() } } else {
             nickname = name
             dismiss()

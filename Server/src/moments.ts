@@ -39,6 +39,8 @@ const VISIBLE = `(p.user_id = :me OR (p.state = 'ok' AND p.visible_at <= :now AN
   ${RECENT} AND ${isFriend("p.user_id")} AND ${NOT_HIDDEN_FROM_ME} AND CASE p.scope WHEN 'friends' THEN 1 WHEN 'only' THEN ${LISTED} WHEN 'except' THEN NOT ${LISTED} ELSE 0 END))))`;
 /** 非公开动态下，互相不是朋友的人看不到对方的赞和评论 */
 const shown = (x: string) => `(NOT ${blocked(x)} AND (p.scope = 'public' OR :me IN (${x}, p.user_id) OR ${x} = p.user_id OR ${isFriend(x)}))`;
+/** 自己举报过的，不再给自己看 */
+const reported = (kind: "post" | "comment", x: string) => `EXISTS (SELECT 1 FROM reports WHERE reporter_id = :me AND ${kind}_id = ${x})`;
 /** 翻朋友页和主页时才管的：多久以前、不让 TA 看 */
 const BROWSABLE = `(p.user_id = :me OR (${RECENT} AND ${NOT_HIDDEN_FROM_ME}))`;
 
@@ -47,7 +49,7 @@ const person = (a: string) => `${a}.user_id AS id, ${a}.name, ${a}.avatar, CASE 
   WHEN EXISTS (SELECT 1 FROM friend_requests WHERE from_id = ${a}.user_id AND to_id = :me) THEN 'received' ELSE 'none' END AS relation`;
 const POSTS = "posts p JOIN profiles a ON a.user_id = p.user_id";
 const NOTICES = `notices n JOIN profiles w ON w.user_id = n.actor_id LEFT JOIN posts p ON p.id = n.post_id LEFT JOIN profiles a ON a.user_id = p.user_id LEFT JOIN comments c ON c.id = n.comment_id
-  WHERE n.user_id = :me AND NOT ${blocked("n.actor_id")} AND (n.post_id IS NULL OR (${VISIBLE} AND ${shown("n.actor_id")}))`;
+  WHERE n.user_id = :me AND NOT ${blocked("n.actor_id")} AND (n.post_id IS NULL OR (${VISIBLE} AND ${shown("n.actor_id")})) AND NOT ${reported("post", "n.post_id")} AND NOT ${reported("comment", "n.comment_id")}`;
 
 const toPerson = ({ id, name, avatar, relation }: Person): Person => ({ id, name, avatar, relation });
 const notFound = () => new HttpError(404, "not_found");
@@ -132,7 +134,7 @@ export class Moments {
 
   private page(me: string, where: string, { before, limit }: Page, params: Params = {}) {
     // 多取一条，才知道后面还有没有
-    const posts = this.posts(me, `${where} AND p.at < :before`, { ...params, before, limit: limit + 1 }), more = posts.length > limit;
+    const posts = this.posts(me, `${where} AND NOT ${reported("post", "p.id")} AND p.at < :before`, { ...params, before, limit: limit + 1 }), more = posts.length > limit;
     if (more) posts.pop();
     return { posts, next: more ? posts.at(-1)!.at : null };
   }
@@ -146,7 +148,7 @@ export class Moments {
     const ids = JSON.stringify(rows.map((r) => r.post_id)), IN = "IN (SELECT value FROM json_each(:ids))";
     const photos = group(this.all<Photo & { post_id: string }>(`SELECT post_id, sha, thumb, w, h FROM post_photos WHERE post_id ${IN} ORDER BY post_id, idx`, me, { ids }));
     const likes = this.likes(me, ids);
-    const comments = group(this.all<CommentRow>(`SELECT * FROM (${COMMENTS} WHERE c.post_id ${IN} AND ${shown("c.user_id")}) WHERE i <= ${SHOWN_COMMENTS} ORDER BY i DESC`, me, { ids }));
+    const comments = group(this.all<CommentRow>(`SELECT * FROM (${COMMENTS} WHERE c.post_id ${IN} AND ${shown("c.user_id")} AND NOT ${reported("comment", "c.id")}) WHERE i <= ${SHOWN_COMMENTS} ORDER BY i DESC`, me, { ids }));
     const mentioned = JSON.stringify(rows.flatMap((r) => r.relation === "self" ? JSON.parse(r.mentions) as string[] : r.mentions.includes(me) ? [me] : []));
     const names = new Map(this.all<Name>("SELECT user_id AS id, name FROM profiles WHERE user_id IN (SELECT value FROM json_each(:mentioned))", me, { mentioned }).map((n) => [n.id, n]));
     return rows.map((r): Post => {
@@ -192,8 +194,11 @@ export class Moments {
     if (this.one("SELECT 1 FROM profiles WHERE user_id = :me AND banned = 1", me)) throw new HttpError(403, "banned");
     if (scope === "public" && this.filter.blocks(text, card?.name ?? "", card?.lift ?? "")) throw new HttpError(422, "blocked_words");
     transaction(this.db, () => {
-      const old = this.one<{ user_id: string; visible_at: number }>("SELECT user_id, visible_at FROM posts WHERE id = :id", me, { id });
+      const old = this.one<{ user_id: string; visible_at: number; scope: Scope }>("SELECT user_id, visible_at, scope FROM posts WHERE id = :id", me, { id });
       if (old && old.user_id !== me) throw new HttpError(409, "conflict");
+      if (this.one("SELECT 1 FROM deleted_posts WHERE user_id = :me AND id = :id", me, { id })) throw new HttpError(410, "deleted");
+      // 朋友当时是在朋友之间说的，不能跟着一起公开
+      if (old && old.scope !== "public" && scope === "public" && this.hasOthers(me, id)) throw new HttpError(409, "has_replies");
       this.needBlobs(me, shas);
       const friends = new Set(this.all<{ friend_id: string }>("SELECT friend_id FROM friends WHERE user_id = :me", me).map((f) => f.friend_id));
       const mentions = draft.mentions.filter((x) => friends.has(x)), people = scope === "only" || scope === "except" ? draft.people.filter((x) => friends.has(x)) : [];
@@ -215,6 +220,11 @@ export class Moments {
     return this.post(me, id);
   }
 
+  /** 有别人的赞、评论，或自己的回复里带着别人的名字 */
+  private hasOthers(me: string, id: string): boolean {
+    return Boolean(this.one("SELECT 1 FROM likes WHERE post_id = :id AND user_id <> :me UNION ALL SELECT 1 FROM comments WHERE post_id = :id AND (user_id <> :me OR reply_user <> :me)", me, { id }));
+  }
+
   private setPhotos(me: string, id: string, photos: Photo[]): void {
     this.release(me, this.all<Photo>("SELECT sha, thumb FROM post_photos WHERE post_id = :id", me, { id }).flatMap((p) => [p.sha, p.thumb]));
     this.run("DELETE FROM post_photos WHERE post_id = :id", me, { id });
@@ -225,8 +235,10 @@ export class Moments {
   remove(me: string, id: string): void {
     transaction(this.db, () => {
       const owner = this.one<{ user_id: string }>("SELECT user_id FROM posts WHERE id = :id", me, { id })?.user_id;
+      if (owner && owner !== me) throw notFound();
+      // 还没传上来的也记下，免得排在后面的又把它建出来
+      this.run("INSERT OR IGNORE INTO deleted_posts VALUES (:me, :id)", me, { id });
       if (!owner) return;
-      if (owner !== me) throw notFound();
       this.setPhotos(me, id, []);
       this.run("DELETE FROM posts WHERE id = :id", me, { id });
     });

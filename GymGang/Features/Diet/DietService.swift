@@ -54,6 +54,16 @@ extension FoodLog {
 /// 饮食、饮水、断食的数据操作。写入后统一保存、同步健康、刷新小组件。
 @MainActor
 enum DietService {
+    /// 以前饮食一直有入口，后来改成默认不显示。记过饮食、饮水或断食、自己没设过开关的，照旧显示
+    static func showIfUsed(in context: ModelContext, defaults: UserDefaults = .standard) {
+        #if DEBUG
+        if DemoData.isEnabled { return }
+        #endif
+        guard defaults.object(forKey: Pref.dietEnabled) == nil else { return }
+        func has<T: PersistentModel>(_ type: T.Type) -> Bool { ((try? context.fetchCount(FetchDescriptor<T>())) ?? 0) > 0 }
+        if has(FoodLog.self) || has(WaterLog.self) || has(FastingSession.self) { defaults.set(true, forKey: Pref.dietEnabled) }
+    }
+
     // MARK: 时间
 
     /// 今天用当前时刻；补记其他日期时用该餐次的常见钟点

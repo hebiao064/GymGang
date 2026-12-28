@@ -176,6 +176,7 @@ struct MomentPermissionsView: View {
                 .padding(.vertical, 14)
                 if let settings {
                     toggle(tr("不让 TA 看我的朋友圈"), settings.hidesMine) { $0.hidesMine = $1 }
+                    Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
                     toggle(tr("不看 TA 的朋友圈"), settings.mutes) { $0.mutes = $1 }
                 }
                 VStack(alignment: .leading, spacing: 0) {

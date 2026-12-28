@@ -18,7 +18,7 @@ struct WorkoutMoreView: View {
             Form {
                 Section {
                     LabeledContent(tr("名称")) { NameField(tr("名称"), name: $workout.name).multilineTextAlignment(.trailing) }
-                    TextField(tr("写点心得…"), text: $workout.note, axis: .vertical).lineLimit(1...5)
+                    TextField(tr("写点心得，只有自己看得到…"), text: $workout.note, axis: .vertical).lineLimit(1...5)
                 }
                 Section(tr("训练感受")) {
                     FeelingPicker(feeling: $workout.feeling).listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))

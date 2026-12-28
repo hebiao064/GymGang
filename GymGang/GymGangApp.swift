@@ -62,6 +62,8 @@ final class Session {
     var pendingDiscard: Workout?
     /// 从链接或通知点进来，朋友圈页打开后去这里
     var momentRoute: MomentRoute?
+    /// 从饮食小组件点进来，「我的」打开后去饮食页
+    var opensDiet = false
     /// 写评论时收起话筒，免得挡住输入框
     var isCommenting = false
 }
@@ -108,6 +110,7 @@ struct RootView: View {
         .task {
             startAccount()
             VoiceLogger.shared.home = run
+            FinishFlow.shared.show = showSummary
             finishOrResume()
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in if opensWorkout { openWorkout() } }
@@ -159,7 +162,10 @@ struct RootView: View {
         switch url.host {
         case "history", "stats": session.tab = .history
         case "today": session.tab = .today
-        case "diet": session.tab = .profile
+        case "diet":
+            session.presented = nil
+            session.tab = .profile
+            session.opensDiet = true
         case "workout": openWorkout()
         case "friend", "post":
             guard let id = url.pathComponents.last, id != "/" else { return }
@@ -180,6 +186,13 @@ struct RootView: View {
     private func finishOrResume() {
         guard let id = FinishFlow.shared.draft?.workoutID else { return }
         if let workout = FinishFlow.shared.restore(in: context) { if session.presented == nil { session.presented = workout } } else if session.presented?.id == id { session.presented = nil }
+    }
+
+    /// 手机开着别的页面时，从手表或用语音结束了训练
+    private func showSummary(_ workout: Workout) -> Bool {
+        guard workout.modelContext === context else { return false }
+        session.presented = workout
+        return true
     }
 
     /// 没在训练时说的话

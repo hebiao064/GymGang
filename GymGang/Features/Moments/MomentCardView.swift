@@ -161,7 +161,9 @@ struct WeChatShareView: View {
     }
 
     private func render() async {
-        let me = MomentStore.shared.me?.person ?? .init(id: "", name: nickname)
+        var me = MomentStore.shared.me?.person ?? .init(id: "", name: nickname)
+        // 还没确认公开名字的先用本机昵称，发之前自己看得到这张图
+        if me.name.isEmpty { me.name = nickname }
         var avatar: UIImage?
         if let sha = me.avatar, let api = AccountStore.shared.signedIn { avatar = try? await MomentImage.load(sha) { try await api.avatar(me.id, sha) } }
         let link = AccountConfig.server.map { server in publicPostID.map { server.appending(path: "w/\($0)") } ?? server }

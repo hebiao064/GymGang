@@ -96,6 +96,10 @@ const migrations = [
   ) STRICT;
   CREATE INDEX posts_scope ON posts(scope, at);
   CREATE INDEX posts_user ON posts(user_id, at);
+  CREATE TABLE deleted_posts (                    -- 删掉的编号。手机上没更新的草稿再发过来时，不能又公开出去
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL, PRIMARY KEY (user_id, id)
+  ) STRICT;
   CREATE TABLE post_photos (
     post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,   -- 图片在谁的 blobs 里

@@ -9,12 +9,16 @@ struct MomentCompose: Identifiable {
     var isEditing = false
     /// 点相机进来的，先打开相册
     var picksPhotos = false
+    /// 朋友在下面说过话，改成广场会把他们的话也公开
+    var staysPrivate = false
 
     init(picksPhotos: Bool = false) { self.picksPhotos = picksPhotos }
     init(_ post: MomentPost) {
         (id, text, card, photos) = (UUID(uuidString: post.id) ?? UUID(), post.text, post.card, post.photos)
         (scope, people, mentions, at, isEditing) = (post.scope, post.people, post.mentions, post.date, true)
         publishAt = post.publishesAt.map { Date(ms: $0) }
+        let others = post.comments.contains { $0.author.id != post.author.id || $0.replyTo.map { $0.id != post.author.id } ?? false }
+        staysPrivate = post.scope != .everyone && (post.likes.count > (post.likes.mine ? 1 : 0) || others || post.commentCount > post.comments.count)
     }
     init(_ item: MomentOutbox.Item) {
         (id, text, card, photos) = (item.id, item.text, item.card, item.photos)
@@ -30,6 +34,7 @@ struct MomentComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State var compose: MomentCompose
     @State private var isLeaving = false
+    @State private var isNaming = false
     @FocusState private var writing: Bool
     private let limit = 500
 
@@ -79,6 +84,7 @@ struct MomentComposeView: View {
         }
         .tint(Color.link)
         .interactiveDismissDisabled(!compose.isEmpty)
+        .asksPublicName($isNaming, then: send)
         .task { if !compose.picksPhotos, !compose.isEditing { writing = true } }
     }
 
@@ -109,7 +115,8 @@ struct MomentComposeView: View {
 
     private func send() {
         guard !compose.isEmpty, !compose.needsPeople else { return }
-        MomentStore.shared.outbox.add(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date(), publishAt: compose.publishAt))
+        guard MomentStore.shared.hasName else { return isNaming = true }
+        MomentStore.shared.send(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date(), publishAt: compose.publishAt))
         dismiss()
     }
 }
@@ -128,11 +135,14 @@ private struct ScopePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(MomentScope.allCases) { scope in
-                    RadioRow(title: scope.title, detail: scope.explanation, isOn: compose.scope == scope) {
+                    let isLocked = scope == .everyone && compose.staysPrivate
+                    RadioRow(title: scope.title, detail: isLocked ? tr("有朋友赞过或评论过，想公开请重新发一条") : scope.explanation, isOn: compose.scope == scope) {
                         if compose.scope.isOpen || scope.isOpen { if compose.scope != scope, !scope.isOpen { compose.people = [] } }
                         compose.scope = scope
                         if !scope.isOpen, compose.people.isEmpty { picking = scope }
                     }
+                    .disabled(isLocked)
+                    .opacity(isLocked ? 0.55 : 1)
                     if !scope.isOpen, compose.scope == scope { chosen(scope) }
                 }
             }
@@ -207,4 +217,41 @@ private struct FriendPicker: View {
             isLoaded = true
         }
     }
+}
+
+// MARK: 确认名字
+
+extension View {
+    /// 发第一条之前问一次：别人会看到什么名字。昵称可能是 Apple 登录时带来的真名，不能直接拿去公开
+    func asksPublicName(_ isAsking: Binding<Bool>, then action: @escaping () -> Void) -> some View { modifier(PublicNameAlert(isAsking: isAsking, action: action)) }
+}
+
+private struct PublicNameAlert: ViewModifier {
+    @AppStorage(Pref.nickname) private var nickname = ""
+    @Binding var isAsking: Bool
+    let action: () -> Void
+    @State private var name = ""
+    @State private var failure: String?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isAsking) { if isAsking, failure == nil { name = nickname } }
+            .alert(tr("用什么名字发？"), isPresented: $isAsking) {
+                TextField(tr("昵称"), text: $name).accessibilityIdentifier("publicName")
+                Button(tr("用这个名字"), action: save)
+                Button(tr("取消"), role: .cancel) { failure = nil }
+            } message: { Text(failure ?? tr("能看到这条动态的人都会看到这个名字。以后可以在「我的」里改。")) }
+    }
+    private func save() {
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
+        Task {
+            // 等提示框收起，再做下一步或重新问
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !name.isEmpty else { return ask(tr("名字不能空着。")) }
+            do { try await MomentStore.shared.confirmName(name) } catch { return ask(error.localizedDescription) }
+            failure = nil
+            if MomentStore.shared.hasName { action() }
+        }
+    }
+    private func ask(_ message: String) { (failure, isAsking) = (message, true) }
 }

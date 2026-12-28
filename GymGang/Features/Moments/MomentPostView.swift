@@ -50,7 +50,7 @@ struct MomentPostView: View {
                 Button(tr("编辑")) { composing = MomentCompose(post) }.padding(.leading, 6).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 Button(tr("删除")) { isDeleting = true }.frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                     .confirmationDialog(tr("删除这条动态？"), isPresented: $isDeleting, titleVisibility: .visible) {
-                        Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post) } }
+                        Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post.id) } }
                         Button(tr("取消"), role: .cancel) {}
                     } message: { if post.card != nil { Text(tr("训练记录还在，只删掉朋友圈里的这条。")) } }
             }
@@ -284,6 +284,7 @@ private struct MomentReportView: View {
     @State private var text = ""
     @State private var isBusy = false
     @State private var isDone = false
+    private var isPerson: Bool { if case .person = report.target { true } else { false } }
     private static var reasons: [(String, String)] { [("spam", tr("广告或骗人")), ("abuse", tr("骂人或骚扰")), ("sexual", tr("色情")), ("violence", tr("暴力或危险")), ("other", tr("其他", "report"))] }
 
     var body: some View {
@@ -292,7 +293,7 @@ private struct MomentReportView: View {
                 if isDone {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(tr("收到了")).font(.title2.bold())
-                        Text(tr("我们会尽快查看。你不会再看到这条内容。")).foregroundStyle(Color.ink2)
+                        Text(isPerson ? tr("我们会尽快查看。不想再看到 TA，可以加入黑名单。") : tr("我们会尽快查看。你不会再看到这条内容。")).foregroundStyle(Color.ink2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
@@ -416,7 +417,7 @@ struct MomentWaitingView: View {
                     Spacer(minLength: 4)
                     if item.failure != nil { Button(tr("重试")) { store.outbox.retry(item.id) }.frame(minWidth: 44, minHeight: 44) }
                     Button(tr("编辑")) { composing = MomentCompose(item) }.frame(minWidth: 44, minHeight: 44)
-                    Button(tr("删除")) { withAnimation { store.outbox.discard(item.id) } }.frame(minWidth: 44, minHeight: 44)
+                    Button(tr("删除")) { withAnimation { store.delete(item.postID) } }.frame(minWidth: 44, minHeight: 44)
                 }
                 .font(.footnote)
                 .buttonStyle(.plain)

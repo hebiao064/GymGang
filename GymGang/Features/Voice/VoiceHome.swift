@@ -47,7 +47,7 @@ enum VoiceHome {
         let routines = (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)]))) ?? []
         if let routine = routines.filter({ isSaid($0.name) && !$0.sortedItems.isEmpty }).max(by: { $0.name.count < $1.name.count }) { return .start(.routine(routine)) }
         guard says(Say.start) else { return nil }
-        if let named { return .start(.planned(trKey("自由训练"), [PlannedExercise(named.refKey, 3, 10)])) }
+        if let named { return .start(.planned(trKey("自由训练"), [PlannedExercise(default: named)])) }
         guard says(Say.workout) else { return nil }
         return .start(day.map { .day($0) } ?? .free)
     }

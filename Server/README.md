@@ -56,6 +56,38 @@ This creates an Ubuntu server (2 cores, 4 GB of memory, 64 GB disk) and a backup
 
 On an Ubuntu 24.04 server from another provider, run `DOMAIN=your.domain GOOGLE=client-id deploy/setup.sh` as root. You then need to sync `/var/backups/gymgang` elsewhere yourself.
 
+### Before you update, and going back
+
+A new version may upgrade the database when it starts. **An older version cannot open an upgraded database**, so always back up first and check that a new file is there:
+
+```sh
+systemctl start gymgang-backup && ls -l /var/backups/gymgang/db | tail -1
+```
+
+`setup.sh` does this for you before it replaces the code, and stops if the backup fails.
+
+The version that adds Moments upgrades the database from 2 to 3. To go back to the version before it, stop the server (`systemctl stop gymgang`), make another backup, then run this against `gymgang.db` as the `gymgang` user. It uses the `sqlite3` command, which you may need to install:
+
+```sql
+BEGIN IMMEDIATE;
+DROP TABLE reports;
+DROP TABLE notices;
+DROP TABLE comments;
+DROP TABLE likes;
+DROP TABLE post_photos;
+DROP TABLE deleted_posts;
+DROP TABLE posts;
+DROP TABLE blocks;
+DROP TABLE mutes;
+DROP TABLE friend_requests;
+DROP TABLE friends;
+DROP TABLE profiles;
+PRAGMA user_version = 2;
+COMMIT;
+```
+
+Then check out the older code and start the server. Everything in Moments is lost; accounts and training data are not affected. You can upgrade again later.
+
 ### Settings in `.env`
 
 | Name | Meaning |
@@ -89,8 +121,10 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 - Progress photos, cycle tracking and coaching clients are uploaded only if the user turns them on. Turning them off deletes them from the cloud immediately.
 - The app does not upload workouts or weight read from Apple Health, and never uploads heart rate or calories.
 - Posts are shown only to the audience the author picks: everyone, friends, some friends, all friends except some, or only themselves. Anyone with the link can read the text and workout summary of a public post without signing in. Photos always need a signed-in account.
-- A workout card keeps only the workout name, number of sets, duration, total weight and main lift. Every other field is dropped, so body weight, heart rate and location cannot get in. The app removes the location from photos before uploading. The server does not check this.
-- Deleted posts disappear immediately and their photos are cleaned up a day later.
+- A workout card keeps only the workout name, number of sets, duration, total weight and main lift. Every other field is dropped, so body weight, heart rate and location cannot get in. The app leaves body weight out of the total, so it cannot be worked out from pull-ups. The app removes the location from photos before uploading. The server does not check this.
+- A post that others have liked or commented on cannot be changed from friends-only to public, because their words would become public too.
+- Deleted posts disappear immediately and their photos are cleaned up a day later. The ID is kept, so that a phone with an old draft cannot post it again.
+- People no longer see posts and comments they have reported.
 - Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported. If a user picks Claude or GPT to understand requests, the app calls Anthropic or OpenAI directly with the user's own key; neither the text nor the key reaches this server.
 - A workout in progress is backed up about once a minute as a separate draft. The draft is deleted when the workout is finished or discarded.
 - Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Backups still contain the old data until they expire, so do not set `BACKUP_DAYS` longer than the period you promise your users (30 days in the bundled privacy policy). If synced copies are kept longer elsewhere, count that time too.

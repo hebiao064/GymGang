@@ -17,6 +17,22 @@ final class DietTests: XCTestCase {
         try XCTUnwrap(context.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.seedKey == key })).first)
     }
 
+    // MARK: 入口
+
+    /// 记过的人升级后还找得到；自己关掉的不再打开
+    func testShowsUpForThoseWhoUsedIt() throws {
+        let name = "diet-\(UUID().uuidString)", defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        DietService.showIfUsed(in: context, defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: Pref.dietEnabled), "没记过的不显示")
+        context.insert(WaterLog(date: Date(), ml: 250))
+        DietService.showIfUsed(in: context, defaults: defaults)
+        XCTAssertTrue(defaults.bool(forKey: Pref.dietEnabled))
+        defaults.set(false, forKey: Pref.dietEnabled)
+        DietService.showIfUsed(in: context, defaults: defaults)
+        XCTAssertFalse(defaults.bool(forKey: Pref.dietEnabled))
+    }
+
     // MARK: 食物表
 
     func testCatalogIsConsistent() {

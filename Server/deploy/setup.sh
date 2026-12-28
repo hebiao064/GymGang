@@ -26,6 +26,13 @@ apt-get update -q
 apt-get install -yq nodejs caddy ${STORE:+azcopy}
 id gymgang >/dev/null 2>&1 || useradd --system --home-dir /var/lib/gymgang --shell /usr/sbin/nologin gymgang
 install -d -o gymgang -g gymgang -m 700 /var/lib/gymgang /var/backups/gymgang
+# 新程序启动时可能会升级数据库，旧程序之后就打不开了。所以换代码之前先用旧代码备份，失败就停
+if [ -f /etc/systemd/system/gymgang-backup.service ] && ls /var/lib/gymgang/*.db >/dev/null 2>&1; then
+  systemctl start gymgang-backup || { journalctl -u gymgang-backup -n 30 --no-pager; exit 1; }
+  SAVED=$(find /var/backups/gymgang/db -name '*.db' -size +0 -mmin -5 | sort | tail -n 1)
+  [ -n "$SAVED" ] || { echo "没有生成新的备份，先不更新"; exit 1; }
+  echo "更新前的备份：$SAVED"
+fi
 if [ -d /opt/gymgang/.git ]; then git -C /opt/gymgang fetch -q --depth 1 origin main && git -C /opt/gymgang reset -q --hard origin/main
 else git clone -q --depth 1 "$REPO" /opt/gymgang; fi
 

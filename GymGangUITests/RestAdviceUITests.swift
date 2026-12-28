@@ -11,11 +11,11 @@ final class RestAdviceUITests: XCTestCase {
 
     private struct Words {
         let language: String, squat: String, raise: String, squatRest: String, raiseRest: String, mark: String, byExercise: String
-        let discard: String, confirmDiscard: String, start: String, add: String, done: String, skip: String, settings: (String) -> String
+        let title: String, discard: String, confirmDiscard: String, more: String, close: String, start: String, add: String, done: String, resting: String, adjust: String, settings: (String) -> String
         static let zh = Words(language: "zh", squat: "杠铃深蹲", raise: "哑铃侧平举", squatRest: "3 分钟（推荐）", raiseRest: "1:00（推荐）", mark: "（推荐）", byExercise: "按动作推荐",
-                              discard: "放弃本次训练", confirmDiscard: "放弃训练", start: "开始自由训练", add: "添加动作", done: "完成这一组", skip: "跳过", settings: { "\($0)设置" })
+                              title: "推日，训练时长", discard: "放弃本次训练", confirmDiscard: "放弃训练", more: "换一个练", close: "好", start: "自由训练", add: "添加动作", done: "完成这一组", resting: "跳过休息", adjust: "动作设置", settings: { "\($0)设置" })
         static let en = Words(language: "en", squat: "Barbell Squat", raise: "Dumbbell Lateral Raise", squatRest: "3 min (recommended)", raiseRest: "1:00 (recommended)", mark: "(recommended)", byExercise: "Recommended",
-                              discard: "Discard workout", confirmDiscard: "Discard workout", start: "Start free workout", add: "Add exercise", done: "Complete set", skip: "Skip", settings: { "\($0) settings" })
+                              title: "Push day, workout time", discard: "Discard workout", confirmDiscard: "Discard workout", more: "Train something else", close: "Done", start: "Free workout", add: "Add exercise", done: "Complete set", resting: "Skip rest", adjust: "Exercise settings", settings: { "\($0) settings" })
     }
 
     @MainActor
@@ -70,36 +70,50 @@ final class RestAdviceUITests: XCTestCase {
         snap("routine")
 
         // 训练：深蹲倒数 3 分钟，侧平举 1 分钟
-        launch("-openWorkout", "YES")
-        reach(app.buttons[w.discard])
-        app.buttons[w.discard].tap()
-        // 英文里两个按钮同名，弹出来的那个排在后面
-        usleep(1_000_000)
-        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", w.confirmDiscard))
-        confirm.element(boundBy: confirm.count - 1).tap()
-        reach(app.buttons[w.start])
-        app.buttons[w.start].tap()
-        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
         for (name, prefix) in [(w.squat, "2:5"), (w.raise, "0:5")] {
-            app.buttons[w.add].firstMatch.tap()
-            let search = app.searchFields.firstMatch
+            launch("-openWorkout", "YES")
+            let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", w.title)).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: wait))
+            title.tap()
+            let discard = app.buttons[w.discard]
+            reach(discard)
+            discard.tap()
+            // 英文里两个按钮同名，弹出来的那个排在后面
+            usleep(1_000_000)
+            let confirm = app.buttons.matching(NSPredicate(format: "label == %@", w.confirmDiscard))
+            confirm.element(boundBy: confirm.count - 1).tap()
+            XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+            app.buttons[w.more].firstMatch.tap()
+            let start = app.buttons[w.start].firstMatch
+            XCTAssertTrue(start.waitForExistence(timeout: wait))
+            start.tap()
+            let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+            if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
+            let add = app.buttons[w.add].firstMatch, search = app.searchFields.firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: wait))
+            add.tap()
             // 电脑很忙时第一下可能没点上
-            if !search.waitForExistence(timeout: 8) { app.buttons[w.add].firstMatch.tap() }
+            if !search.waitForExistence(timeout: 8) { add.tap() }
             XCTAssertTrue(search.waitForExistence(timeout: wait))
             search.tap()
             search.typeText(name)
             app.staticTexts[name].firstMatch.tap()
             let settings = app.buttons[w.settings(name)]
             XCTAssertTrue(settings.waitForExistence(timeout: wait))
-            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", w.done))
-            buttons.element(boundBy: name == w.squat ? 0 : buttons.count - 1).tap()
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", prefix, name)).firstMatch.waitForExistence(timeout: 20), name)
+            if name == w.raise {
+                settings.tap()
+                app.buttons[w.adjust].tap()
+                XCTAssertTrue(app.buttons[w.raiseRest].waitForExistence(timeout: wait))
+                snap("training-chips")
+                app.navigationBars.buttons[w.close].tap()
+                XCTAssertTrue(app.buttons[w.raiseRest].waitForNonExistence(timeout: wait))
+            }
+            let done = app.buttons[w.done]
+            XCTAssertTrue(done.waitForExistence(timeout: wait))
+            done.tap()
+            XCTAssertTrue(app.buttons[w.resting].waitForExistence(timeout: wait))
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", prefix)).firstMatch.waitForExistence(timeout: 20), name)
             snap(name == w.squat ? "countdown-squat" : "countdown-raise")
-            app.buttons[w.skip].tap()
         }
-        app.buttons[w.settings(w.raise)].tap()
-        XCTAssertTrue(app.buttons[w.raiseRest].waitForExistence(timeout: wait))
-        snap("training-chips")
     }
 }

@@ -538,6 +538,18 @@ final class GymGangUITests: XCTestCase {
         }
     }
 
+    /// 点饮食小组件，不管饮食有没有显示在「我的」里，都直接到饮食页
+    @MainActor
+    func testDietWidgetOpensDiet() {
+        let app = launch()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait) || app.tabBars.buttons["我的"].exists)
+        app.open(URL(string: "gymgang://diet")!)
+        XCTAssertTrue(app.navigationBars["饮食"].waitForExistence(timeout: wait))
+        snap("diet-link")
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["identity"].waitForExistence(timeout: wait))
+    }
+
     /// 对方申请 → 接受 → 看得到只给朋友的动态 → 权限 → 写一条选人看的 → 消息
     @MainActor
     func testFriends() async throws {
@@ -619,8 +631,15 @@ final class GymGangUITests: XCTestCase {
         caption.tap()
         caption.typeText(words)
         app.buttons["收起键盘"].tap()
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '10 分钟'")).firstMatch.exists, "名字没确认过，不会自动发")
         snap("summary-post")
         finish.tap()
+        // 昵称可能是登录时带来的真名，第一次发之前要确认
+        let named = app.alerts["用什么名字发？"]
+        XCTAssertTrue(named.waitForExistence(timeout: wait))
+        XCTAssertEqual(named.textFields.firstMatch.value as? String, "测试员")
+        snap("name")
+        named.buttons["用这个名字"].tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
 
         app.tabBars.buttons["朋友圈"].tap()

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { promisify } from "node:util";
 import { openDB } from "../src/db.ts";
 import { WordFilter } from "../src/filter.ts";
 import { sha, startApp } from "./helpers.ts";
@@ -36,7 +37,8 @@ async function befriend(a: User, b: User) {
   assert.deepEqual(await b.ok("POST", `friends/${a.id}/accept`), { relation: "friend" });
 }
 const db = <T>(work: (db: DatabaseSync) => T): T => { const d = new DatabaseSync(join(s.dataDir, "gymgang.db")); try { return work(d); } finally { d.close(); } };
-const moderate = (...args: string[]) => execFileSync(process.execPath, [join(import.meta.dirname, "../src/moderate.ts"), ...args], { env: { ...process.env, DATA_DIR: s.dataDir }, cwd: s.dataDir, stdio: "pipe" }).toString();
+// 不能用同步的：服务器在同一个进程里，电脑忙时会卡到连接超时
+const moderate = async (...args: string[]) => (await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/moderate.ts"), ...args], { env: { ...process.env, DATA_DIR: s.dataDir }, cwd: s.dataDir })).stdout;
 const file = (user: User, name: string) => existsSync(join(s.dataDir, "blobs", user.id, name));
 
 test("资料：第一次访问就有，名字和头像要合规", async () => {
@@ -292,32 +294,77 @@ test("举报：3 个不同的人举报后公开动态隐藏，命令行可以处
   assert.ok(await c.sees(id), "同一个人反复举报只算一次");
   await report(c);
   assert.deepEqual([await c.sees(id), (await c.feed("plaza")).includes(id), await me.sees(id), (await s.call("GET", `/w/${id}`)).body.toString().includes("一条动态")], [false, false, true, false]);
-  assert.match(moderate("list"), new RegExp(`spam：广告  共 3 人举报\n  动态 ${id}（已隐藏），来自 我`));
-  moderate("restore", id);
+  assert.match(await moderate("list"), new RegExp(`spam：广告  共 3 人举报\n  动态 ${id}（已隐藏），来自 我`));
+  await moderate("restore", id);
   assert.ok(await c.sees(id));
   await report(a);
   assert.ok(await c.sees(id), "恢复后重新计数");
-  moderate("hide", id);
+  await moderate("hide", id);
   assert.equal(await c.sees(id), false);
 
   const said = randomUUID(), other = await a.post();
   await me.ok("PUT", `posts/${other}/comments/${said}`, { text: "骂人的话" });
   await report(b, { comment: said });
   await report(b, { person: me.id });
-  assert.match(moderate(), /骂人的话/);
-  moderate("delete", said);
+  assert.match(await moderate(), /骂人的话/);
+  await moderate("delete", said);
   assert.equal((await a.ok("GET", `posts/${other}`)).commentCount, 0);
-  moderate("ban", me.id);
-  assert.equal(moderate().includes(me.id), false);
+  await moderate("ban", me.id);
+  assert.equal((await moderate()).includes(me.id), false);
   assert.equal((await me.call("PUT", `posts/${randomUUID()}`, { text: "a", scope: "public" })).body.error.code, "banned");
   assert.equal((await me.call("PUT", `posts/${other}/comments/${randomUUID()}`, { text: "a" })).body.error.code, "banned");
-  moderate("unban", me.id);
+  await moderate("unban", me.id);
   await me.post();
-  moderate("delete", id);
+  await moderate("delete", id);
   assert.equal(await me.sees(id), false);
-  assert.throws(() => moderate("hide", "nope"));
+  await assert.rejects(moderate("hide", "nope"));
   assert.equal((await a.call("POST", "reports", { reason: "spam", post: id })).status, 404);
   for (const body of [{ reason: "spam" }, { reason: "x", person: me.id }, { reason: "spam", person: me.id, post: other }]) assert.equal((await a.call("POST", "reports", body)).status, 400);
+});
+
+test("删掉的动态，晚到的草稿不能再把它发出来；别人的编号不受影响", async () => {
+  const [me, other] = [await person("我"), await person("别人")], id = await me.post(), waiting = randomUUID();
+  assert.equal((await other.call("DELETE", `posts/${id}`)).status, 404);
+  await me.ok("DELETE", `posts/${id}`);
+  await me.ok("DELETE", `posts/${id}`);
+  await me.ok("DELETE", `posts/${waiting}`);
+  for (const gone of [id, waiting]) assert.deepEqual((({ status, body }) => [status, body.error.code])(await me.call("PUT", `posts/${gone}`, { text: "又来了", scope: "public" })), [410, "deleted"]);
+  assert.equal(await other.sees(id), false);
+  await other.post({}, waiting);
+});
+
+test("有别人说过话的非公开动态不能改成公开；没有的可以", async () => {
+  const [me, friend, too] = [await person("我"), await person("友"), await person("另一个")];
+  await befriend(me, friend);
+  const widen = async (id: string, scope = "public", who = me) => { const r = await who.call("PUT", `posts/${id}`, { text: "改了", scope }); return r.status === 200 ? r.body.scope : r.body.error.code; };
+  const liked = await me.post({ scope: "friends" }), said = await me.post({ scope: "only", people: [friend.id] }), quiet = await me.post({ scope: "friends" }), open = await too.post(), words = randomUUID();
+  await friend.ok("PUT", `posts/${liked}/like`);
+  await friend.ok("PUT", `posts/${said}/comments/${words}`, { text: "只跟你说" });
+  await me.ok("PUT", `posts/${quiet}/like`);
+  await me.ok("PUT", `posts/${quiet}/comments/${randomUUID()}`, { text: "自己说的" });
+  await friend.ok("PUT", `posts/${open}/like`);
+  assert.deepEqual([await widen(liked), await widen(said), await widen(quiet), await widen(open, "public", too)], ["has_replies", "has_replies", "public", "public"]);
+  assert.equal((await me.ok("GET", `posts/${liked}`)).text, "练完了", "没改成的一个字也不动");
+  assert.equal(await widen(said, "friends"), "friends", "在朋友之间改不受影响");
+  // 对方删了评论，我的回复里还带着 TA 的名字
+  await me.ok("PUT", `posts/${said}/comments/${randomUUID()}`, { text: "好", replyTo: words });
+  await friend.ok("DELETE", `posts/${said}/comments/${words}`);
+  assert.equal(await widen(said), "has_replies");
+  assert.equal(await widen(open, "friends", too), "friends");
+  assert.equal(await widen(open, "public", too), "has_replies", "改窄之后也不能带着旧评论再放开");
+});
+
+test("举报过的动态和评论自己不再看到，别人照常", async () => {
+  const [me, a, b] = [await person("我"), await person("甲"), await person("乙")], id = await me.post(), other = await me.post(), said = randomUUID();
+  await b.ok("PUT", `posts/${other}/comments/${said}`, { text: "难听的话" });
+  await a.ok("PUT", `posts/${other}/like`);
+  await a.ok("POST", "reports", { reason: "spam", post: id });
+  await a.ok("POST", "reports", { reason: "abuse", comment: said });
+  await me.ok("POST", "reports", { reason: "abuse", comment: said });
+  assert.deepEqual([(await a.feed("plaza")).includes(id), await a.wall(me), (await b.feed("plaza")).includes(id), (await me.feed("friends")).includes(id)], [false, [other], true, true]);
+  const count = async (u: User) => { const p = await u.ok("GET", `posts/${other}`); return [p.comments.length, p.commentCount]; };
+  assert.deepEqual([await count(a), await count(b)], [[0, 0], [1, 1]]);
+  assert.deepEqual((await me.notices()).map((n) => n.kind), ["like"], "通知里也不再出现");
 });
 
 test("照片和头像：看得到动态才拿得到，删掉一天后清理，和训练共用的不误删", async () => {
@@ -440,7 +487,7 @@ test("注销后，动态、赞、评论、朋友、通知、图片都没了", as
   assert.deepEqual([left.likes.count, left.commentCount, left.mentions], [0, 1, []]);
   assert.deepEqual([await friend.sees(mine), (await friend.ok("GET", "friends")).friends, await friend.notices(), file(me, pic)], [false, [], [], false]);
   db((d) => {
-    for (const table of ["profiles", "friends", "friend_requests", "mutes", "blocks", "posts", "post_photos", "likes", "comments", "notices"]) assert.equal((d.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id = ?`.replace("friend_requests WHERE user_id", "friend_requests WHERE from_id")).get(me.id) as { n: number }).n, 0, table);
+    for (const table of ["profiles", "friends", "friend_requests", "mutes", "blocks", "posts", "deleted_posts", "post_photos", "likes", "comments", "notices"]) assert.equal((d.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id = ?`.replace("friend_requests WHERE user_id", "friend_requests WHERE from_id")).get(me.id) as { n: number }).n, 0, table);
     assert.equal((d.prepare("SELECT count(*) AS n FROM reports WHERE person_id = ?").get(me.id) as { n: number }).n, 0);
   });
 });
@@ -450,7 +497,8 @@ test("旧版本的数据库直接升级，原来的内容都在", async () => {
   await p.push(token, { id: "a", body: "{}" });
   await p.app.close();
   const path = join(p.dataDir, "gymgang.db"), old = new DatabaseSync(path);
-  for (const table of ["reports", "notices", "comments", "likes", "post_photos", "posts", "blocks", "mutes", "friend_requests", "friends", "profiles"]) old.exec(`DROP TABLE ${table}`);
+  // 和 README 里退回旧版的步骤一样
+  for (const table of ["reports", "notices", "comments", "likes", "post_photos", "deleted_posts", "posts", "blocks", "mutes", "friend_requests", "friends", "profiles"]) old.exec(`DROP TABLE ${table}`);
   old.exec("PRAGMA user_version = 2");
   old.close();
   const upgraded = openDB(p.dataDir);

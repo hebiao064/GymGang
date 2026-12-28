@@ -13,8 +13,27 @@ final class FlowTests: XCTestCase {
         container = try ModelContainer(for: AppSchema.schema, configurations: ModelConfiguration(UUID().uuidString, isStoredInMemoryOnly: true))
         try Seed.run(context)
         flow.draft = nil
+        real = (flow.outbox, flow.isSignedIn, flow.hasName, flow.isInFront, flow.show)
+        knewSharing = UserDefaults.standard.bool(forKey: MomentPref.knowsSharing)
     }
-    override func tearDown() async throws { flow.draft = nil }
+    override func tearDown() async throws {
+        flow.draft = nil
+        if flow.outbox !== real.0 { flow.outbox.clear() }
+        (flow.outbox, flow.isSignedIn, flow.hasName, flow.isInFront, flow.show) = real
+        UserDefaults.standard.set(knewSharing, forKey: MomentPref.knowsSharing)
+    }
+    private var real: (MomentOutbox, () -> Bool, () -> Bool, () -> Bool, ((Workout) -> Bool)?)!
+    private var knewSharing = false
+    private let photo = MomentPhoto(sha: "a", thumb: "b", w: 1, h: 1)
+
+    /// 登录了、起过名字、见过总结页，手机没开着
+    private func signIn() -> MomentOutbox {
+        let outbox = MomentOutbox(file: "test-outbox-\(UUID().uuidString).json")
+        outbox.userID = { "nobody" }
+        (flow.outbox, flow.isSignedIn, flow.hasName, flow.isInFront) = (outbox, { true }, { true }, { false })
+        UserDefaults.standard.set(true, forKey: MomentPref.knowsSharing)
+        return outbox
+    }
 
     private func workout(_ keys: String..., sets: Int = 3) throws -> Workout {
         let workout = Workout(name: "推日", startedAt: Date().addingTimeInterval(-3000))
@@ -144,6 +163,164 @@ final class FlowTests: XCTestCase {
         XCTAssertNil(flow.draft)
     }
 
+    // MARK: 自动发
+
+    /// 手表、锁屏、语音结束的，只发训练卡片；心得只留在训练记录里
+    func testPostingAloneLeavesNotesPrivate() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        workout.note = "膝盖有点疼"
+        WorkoutService.finish(workout, in: context, at: Date())
+        flow.finishedElsewhere(workout)
+        let item = try XCTUnwrap(outbox.items.first)
+        XCTAssertEqual([item.text, "\(item.photos.count)", item.scope.rawValue], ["", "0", "public"])
+        XCTAssertNotNil(item.card)
+        XCTAssertNotNil(item.publishAt)
+        XCTAssertNil(flow.restore(in: context, now: Date().addingTimeInterval(FinishFlow.grace + 5)))
+        XCTAssertEqual(workout.note, "膝盖有点疼")
+    }
+
+    /// 没点「完成」就离开，写的字和照片不发；点了才发
+    func testOnlyConfirmedWordsArePosted() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        workout.note = "膝盖有点疼"
+        flow.begin(workout, at: Date())
+        XCTAssertEqual(flow.draft?.text, "", "心得不自动带进来")
+        flow.draft?.text = "今天很顺"
+        flow.draft?.photos = [photo]
+        flow.suspend()
+        XCTAssertEqual(outbox.items.map(\.text), [""])
+        XCTAssertEqual(outbox.items.map(\.photos.count), [0])
+        XCTAssertTrue(flow.restore(in: context) === workout)
+        XCTAssertEqual(flow.draft?.text, "今天很顺", "回来还能接着写")
+        XCTAssertEqual(outbox.items.map(\.text), [""])
+        flow.complete(workout, in: context)
+        XCTAssertEqual(outbox.items.map(\.text), ["今天很顺"])
+        XCTAssertEqual(outbox.items.map(\.photos), [[photo]])
+        XCTAssertNil(outbox.items[0].publishAt)
+        XCTAssertEqual(workout.note, "膝盖有点疼\n今天很顺")
+    }
+
+    /// 总结还开着就开始下一次训练，也不算点过「完成」
+    func testStartingAnotherWorkoutPostsOnlyTheCard() throws {
+        let outbox = signIn()
+        for hasName in [false, true] {
+            let workout = try workout("bench_press")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            flow.hasName = { hasName }
+            flow.begin(workout, at: Date())
+            flow.draft?.text = "写了一半"
+            flow.draft?.photos = [photo]
+            flow.complete(workout, in: context, isConfirmed: false)
+            XCTAssertEqual(outbox.items.map(\.text), hasName ? [""] : [], "没确认过名字的不发")
+            XCTAssertEqual(outbox.items.flatMap(\.photos), [])
+            XCTAssertEqual(workout.note, "写了一半", "写的留在训练记录里")
+            XCTAssertNotNil(workout.endedAt)
+        }
+    }
+
+    /// 在总结页删掉文字，不会动训练里的心得
+    func testClearingPostTextKeepsNotes() throws {
+        for (text, note) in [("", "膝盖有点疼"), ("膝盖有点疼", "膝盖有点疼"), ("膝盖有点疼，下次轻一点", "膝盖有点疼，下次轻一点"), ("膝盖", "膝盖有点疼")] {
+            let workout = try workout("bench_press")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            workout.note = "膝盖有点疼"
+            flow.begin(workout, at: Date())
+            flow.draft?.text = "先写一点"
+            flow.draft?.text = text
+            flow.draft?.scope = nil
+            flow.complete(workout, in: context)
+            XCTAssertEqual(workout.note, note, text)
+        }
+    }
+
+    /// 在朋友圈删掉以后，离开 App 不会又发一次；还想发就是新的一条
+    func testDeletedPostStaysDeleted() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        WorkoutService.finish(workout, in: context, at: Date())
+        flow.finishedElsewhere(workout)
+        let id = try XCTUnwrap(outbox.items.first?.id)
+        XCTAssertTrue(flow.restore(in: context) === workout)
+        outbox.remove(id)
+        flow.postDeleted(id)
+        flow.suspend()
+        XCTAssertEqual(outbox.items.map(\.isDeletion), [true])
+        XCTAssertNil(flow.draft?.scope)
+        flow.draft?.scope = .everyone
+        flow.complete(workout, in: context)
+        XCTAssertEqual(outbox.items.map(\.isDeletion), [true, false])
+        XCTAssertNotEqual(outbox.items[1].id, id, "服务器不再收删掉的编号")
+    }
+
+    /// 在朋友圈改过的，总结页不能再盖回去
+    func testEditedPostIsLeftAlone() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        flow.begin(workout, at: Date())
+        flow.suspend()
+        var item = try XCTUnwrap(outbox.items.first)
+        (item.scope, item.text) = (.friends, "只给朋友")
+        outbox.add(item)
+        flow.postEdited(item.id)
+        flow.suspend()
+        XCTAssertTrue(flow.restore(in: context) === workout)
+        flow.complete(workout, in: context)
+        XCTAssertEqual(outbox.items.map(\.text), ["只给朋友"])
+        XCTAssertEqual(outbox.items.map(\.scope), [.friends])
+        XCTAssertNotNil(workout.endedAt)
+    }
+
+    /// 改成不发，再改回来，用新的编号
+    func testChangingMindTwice() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        flow.begin(workout, at: Date())
+        flow.suspend()
+        let first = try XCTUnwrap(outbox.items.first?.id)
+        flow.draft?.scope = nil
+        flow.suspend()
+        XCTAssertEqual(outbox.items.map(\.isDeletion), [true])
+        flow.draft?.scope = .friends
+        flow.complete(workout, in: context)
+        XCTAssertEqual(outbox.items.map(\.isDeletion), [true, false])
+        XCTAssertNotEqual(outbox.items[1].id, first)
+    }
+
+    /// 手机正开着时，从手表或用语音结束的，打开总结页让人自己选
+    func testFinishingInFrontOpensSummary() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        WorkoutService.finish(workout, in: context, at: Date())
+        var shown: Workout?
+        (flow.isInFront, flow.show) = ({ true }, { shown = $0; return true })
+        flow.finishedElsewhere(workout)
+        XCTAssertTrue(shown === workout)
+        XCTAssertTrue(flow.isFinishing(workout))
+        XCTAssertTrue(outbox.items.isEmpty, "还没选，先不排队")
+    }
+
+    /// 名字没确认过，就不替人发，回来时也不会补发
+    func testNeverPostsAloneWithoutName() throws {
+        let outbox = signIn(), workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        flow.hasName = { false }
+        flow.begin(workout, at: Date())
+        XCTAssertEqual(flow.draft?.scope, .everyone)
+        flow.suspend()
+        XCTAssertTrue(flow.restore(in: context) === workout)
+        flow.suspend()
+        XCTAssertNil(flow.restore(in: context, now: Date().addingTimeInterval(FinishFlow.grace + 5)))
+        XCTAssertNotNil(workout.endedAt)
+        XCTAssertTrue(outbox.items.isEmpty)
+        let other = try self.workout("squat")
+        other.sortedEntries[0].sortedSets[0].isCompleted = true
+        WorkoutService.finish(other, in: context, at: Date())
+        flow.finishedElsewhere(other)
+        XCTAssertTrue(outbox.items.isEmpty)
+    }
+
     // MARK: 没在训练时说话
 
     func testVoiceWithoutWorkout() throws {
@@ -171,6 +348,9 @@ final class FlowTests: XCTestCase {
             ("自由训练", "自由"), ("开始训练", "自由"), ("start an empty workout", "自由"), ("开始拉日", "模板 拉日"), ("拉日", "模板 拉日"), ("练卧推", "动作 bench_press"),
             ("上次卧推多少", "回答 60"), ("what did I bench press last time", "回答 60"), ("打开朋友圈", "打开 moments"), ("看看记录", "打开 history"), ("open library", "打开 library"), ("今天天气不错", "没听懂"),
         ] { XCTAssertEqual(heard(said), expected, said) }
+        // 点名练一个动作时，休息用这个动作的推荐值
+        guard case .start(.planned(_, let items))? = VoiceHome.understand("练卧推", VoiceInterpreter(workout: nil, current: nil, context: context)) else { return XCTFail("应该开始练卧推") }
+        XCTAssertEqual(items.map(\.restSeconds), [180])
         // 「以后」说的是长期计划，不能当成现在开始练
         for said in ["以后卧推都做6组", "每周一练深蹲", "do six sets of bench from now on"] { XCTAssertTrue(VoiceHome.isAboutLater(said), said) }
         XCTAssertFalse(VoiceHome.isAboutLater("练卧推"))

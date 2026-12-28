@@ -629,7 +629,7 @@
 "圆圈中心在横向 %@%、纵向 %@% 处" = "Circle center at %@% across, %@% down";
 "圆圈大小" = "Circle size";
 "在 %@ 之后找不到杠铃片了" = "Lost the plate after %@";
-"在「账号与同步」里可以随时注销账号，云端数据会立即删除。" = "You can delete your account at any time in “Account & sync”. Your cloud data is deleted immediately.";
+"在「我的 → 账号与备份 → 账号与同步」里可以随时注销账号，云端数据会立即删除。" = "You can delete your account at any time in Profile → Account and backup → Account & sync. Your cloud data is deleted immediately.";
 "在动作详情右上角的菜单里可以隐藏用不到的动作，隐藏后会出现在这里" = "To hide an exercise you don’t use, open its details and tap the menu in the top right. Hidden exercises appear here.";
 "在参考区间内" = "Within the reference range";
 "在家练，没有器材" = "At home, no equipment";
@@ -2363,7 +2363,7 @@
 "改好了" = "Save changes";
 "停" = "Stop";
 "%@记上了，%@" = "%@ logged, %@";
-"10 分钟后发到%@。点开可以改，也可以不发。" = "Posting to %@ in 10 minutes. Open to edit it or not post.";
+"10 分钟后发到%@，只有训练成绩。点开可以改，也可以不发。" = "Posting your results to %@ in 10 minutes. Open to edit or skip the post.";
 "有哪些片" = "Available plates";
 "杠铃杆" = "Barbell";
 "你的健身房有哪些片" = "Plates at your gym";
@@ -2428,7 +2428,7 @@
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
 "再来一组" = "One more set";
 "取消##unlike" = "Unlike";
-"登录后，练完默认会发到朋友圈的广场，所有人都能看到。发出去的只有训练名称、组数、时长、总重量、一个主要动作，以及你写的文字和选的照片；体重、心率和位置不会发，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成只给朋友看或不自动发，也可以随时删除。" = "Once you sign in, finished workouts are posted publicly in Moments by default, where everyone can see them. A post contains only the workout name, sets, time, volume, one main exercise, and the text and photos you add. Your weight, heart rate and location are never posted, and the location is removed from photos first. In Profile → Moments you can post only to friends or turn this off, and you can delete posts at any time.";
+"登录后，练完默认会发到朋友圈的广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。发出去的只有训练名称、组数、时长、总重量、一个主要动作，以及你在总结页写的文字和选的照片；没点「完成」就离开时只发训练成绩。训练里写的心得、体重、心率和位置不会发，总重量不算体重，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成只给朋友看或不自动发，也可以随时删除。" = "Once you sign in, finished workouts are posted publicly in Moments by default, where everyone can see them. Anyone with the link can also see your name, text and results on the web. A post contains only the workout name, sets, time, volume, one main exercise, and the text and photos you add on the summary page. If you leave without tapping Finish, only your results are posted. Workout notes, body weight, heart rate and location are never posted, volume does not count body weight, and the location is removed from photos first. In Profile → Moments you can post only to friends or turn this off, and you can delete posts at any time.";
 "服务器版本太旧，还没有朋友圈。更新服务器后就能用。" = "This server is too old for Moments. It will work once the server is updated.";
 /* 由谁听懂：Apple 本机、Claude、GPT */
 "由谁听懂" = "Understood by";
@@ -2519,3 +2519,16 @@
 "如果你在语音设置里改由 Claude 或 GPT 听懂，转好的文字、正在练的训练、长期计划和动作名会从手机直接发给 Anthropic 或 OpenAI，不经过我们的服务器。你填的 key 只存在这台手机的钥匙串里。默认不开启。" = "If you choose Claude or GPT in the voice settings, the text of what you say, your current workout, your plan and exercise names go straight from your phone to Anthropic or OpenAI, not through our server. Your key stays in this phone’s keychain. This is off by default.";
 "免费" = "free";
 "默认" = "Default";
+"已经有朋友赞过或评论过，不能改成广场。想公开，请重新发一条。" = "Friends have already liked or commented, so this can’t be made public. To share it publicly, create a new post.";
+"有朋友赞过或评论过，想公开请重新发一条" = "Friends liked or commented. Create a new post to go public";
+"用什么名字发？" = "What name should others see?";
+"用这个名字" = "Use this name";
+"能看到这条动态的人都会看到这个名字。以后可以在「我的」里改。" = "Everyone who can see the post will see this name. You can change it later in Profile.";
+"名字不能空着。" = "Enter a name.";
+"发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。" = "They can still see your public posts. To hide everything, block them.";
+"我们会尽快查看。不想再看到 TA，可以加入黑名单。" = "We’ll look into it soon. Block them if you don’t want to see them again.";
+"写点心得，只有自己看得到…" = "Add notes, only visible to you…";
+"用上训练里写的心得" = "Use my workout notes";
+"这条已经在朋友圈里改过，这里不会再动它。" = "You already edited this post in Moments, so nothing here will change it.";
+"离开 10 分钟后会自动发到%@，只有训练成绩，不带文字和照片。" = "If you leave, your results are posted to %@ after 10 minutes, without text or photos.";
+"%@。以「%@」的名字发出" = "%@. Posted as “%@”";
