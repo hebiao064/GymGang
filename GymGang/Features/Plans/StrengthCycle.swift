@@ -101,10 +101,10 @@ enum StrengthCycle {
         let kg = weight(max, s.percent, step: step)
         let warmups = [(0.4, 5), (0.55, 3)].map { PlannedSet(reps: $0.1, weightKg: warmup(max, $0.0, work: kg, step: step), kind: .warmup) }
         let work = Array(repeating: PlannedSet(reps: s.reps, weightKg: kg), count: s.sets)
-        return PlannedExercise(key, sets: warmups + work, rest: 180, note: tr("1RM 的 \(percentText(s.percent))"))
+        return PlannedExercise(key, sets: warmups + work, rest: 180, note: PlanNote.percent(percentText(s.percent)))
     }
     private static func volume(_ key: String, _ max: Double, _ s: Scheme, _ step: Double) -> PlannedExercise {
-        PlannedExercise(key, sets: Array(repeating: PlannedSet(reps: s.reps, weightKg: weight(max, s.percent, step: step)), count: s.sets), rest: 120, note: tr("1RM 的 \(percentText(s.percent))，动作放稳"))
+        PlannedExercise(key, sets: Array(repeating: PlannedSet(reps: s.reps, weightKg: weight(max, s.percent, step: step)), count: s.sets), rest: 120, note: PlanNote.steady(percentText(s.percent)))
     }
     /// 第 9 周：逐步加到新的单次最大重量
     private static func test(_ name: String, _ key: String, _ max: Double, _ step: Double) -> PlanDay {
@@ -113,6 +113,6 @@ enum StrengthCycle {
         let record = max > 0 ? Swift.max(weight(max, 1.025, step: step), current + step) : 0
         let warmups = [(0.5, 5), (0.7, 3), (0.85, 1)].map { PlannedSet(reps: $0.1, weightKg: warmup(max, $0.0, work: opener, step: step), kind: .warmup) }
         let sets = warmups + [opener, current, record].map { PlannedSet(reps: 1, weightKg: $0) }
-        return PlanDay(title: name, items: [PlannedExercise(key, sets: sets, rest: 240, note: tr("请人保护。前一次轻松就再加 2.5 kg，动作变形就停"))])
+        return PlanDay(title: name, items: [PlannedExercise(key, sets: sets, rest: 240, note: PlanNote.newMax)])
     }
 }

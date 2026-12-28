@@ -124,7 +124,10 @@ struct WorkoutEditorView: View {
                     }
             }
             Button(tr("加一组"), systemImage: "plus") { draft.addSet(to: entry.id) }.font(.subheadline)
-            TextField(tr("动作备注"), text: $draft[noteOf: entry.id], axis: .vertical).font(.subheadline).lineLimit(1...5)
+            // 以前写过备注的还能改和删，没写过的不再出现输入框
+            if let old = entry.source?.note, !old.isEmpty, PlanNote.official(old).isEmpty {
+                TextField(tr("动作备注"), text: $draft[noteOf: entry.id], axis: .vertical).font(.subheadline).lineLimit(1...5)
+            }
         }
         .listRowSeparator(.hidden)
     }

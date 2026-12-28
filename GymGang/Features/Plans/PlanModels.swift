@@ -115,7 +115,10 @@ extension PlannedExercise {
         // 原动作的重量对新动作没有意义
         for i in item.sets.indices { item.sets[i].weightKg = 0 }
         guard new.usesReps != old.usesReps || (new == .cardio) != (old == .cardio) else { return item }
-        item.sets = new == .cardio || old == .cardio ? fresh.sets : Array(repeating: fresh.sets.first ?? PlannedSet(), count: max(1, workSets))
+        if new == .cardio || old == .cardio { item.sets = fresh.sets } else {
+            // 组数留着，每组照新动作的同一组，不够就照最后一组
+            item.sets = (0..<max(1, workSets)).map { $0 < fresh.sets.count ? fresh.sets[$0] : fresh.sets.last ?? PlannedSet() }
+        }
         item.restSeconds = fresh.restSeconds
         item.note = ""
         return item

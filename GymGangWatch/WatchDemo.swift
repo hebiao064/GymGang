@@ -11,7 +11,7 @@ enum WatchDemo {
         var library = WatchLibrary()
         library.bodyWeightKg = 72
         library.exercises = [
-            WatchExercise(key: "bench_press", name: "杠铃卧推", mode: "weightReps", muscle: "胸", rest: 150, note: "肩胛收紧", last: [work(60, 8), work(62.5, 8), work(62.5, 7)], bar: 20),
+            WatchExercise(key: "bench_press", name: "杠铃卧推", mode: "weightReps", muscle: "胸", rest: 150, last: [work(60, 8), work(62.5, 8), work(62.5, 7)], bar: 20),
             WatchExercise(key: "lateral_raise", name: "哑铃侧平举", mode: "weightReps", muscle: "肩", rest: 60, last: [work(8, 15)]),
             WatchExercise(key: "face_pull", name: "绳索面拉", mode: "weightReps", muscle: "肩", rest: 60, last: [work(20, 15)]),
             WatchExercise(key: "plank", name: "平板支撑", mode: "duration", muscle: "核心", rest: 60, last: [WatchValues(seconds: 60)]),
