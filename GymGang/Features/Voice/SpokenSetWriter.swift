@@ -39,13 +39,14 @@ enum SpokenSetWriter {
         fileprivate struct Change { let set: SetEntry, old: SetValues, new: SetValues }
         /// 说的一组，以及只是跟着它换重量、还没做的组
         fileprivate struct Logged { let change: Change, isAdded: Bool, date: Date, followers: [Change] }
+        fileprivate let unit: LoadUnit
         fileprivate var logged: [Logged] = []
         var first: SetEntry? { logged.first?.change.set }
     }
 
     /// 依次填进还没做的组，不够就加组，并从最后一组开始休息
     static func write(_ result: SpokenSetParser.Result, to entry: WorkoutEntry, in context: ModelContext, timer: RestTimer, at date: Date = Date()) -> Undo {
-        var undo = Undo()
+        var undo = Undo(unit: LoadUnit(entry))
         var pending = entry.sortedSets.filter { !$0.isCompleted }
         // 说了「热身」就先填计划里的热身组
         if result.kind == .warmup, pending.contains(where: { $0.kind == .warmup }) { pending.removeAll { $0.kind != .warmup } }
@@ -86,29 +87,33 @@ enum SpokenSetWriter {
     }
 
     /// 后来在手机或手表上做完、改过的是新成绩，留着不动。休息由 VoiceLogger 按整句话恢复。
-    static func revert(_ undo: Undo, rebuilt: RebuiltSets, in context: ModelContext) -> VoiceUndo {
+    static func revert(_ undo: Undo, rebuilt: Rebuilt, in context: ModelContext) -> VoiceUndo {
         func isAlive(_ set: SetEntry) -> Bool { !set.isDeleted && set.modelContext != nil && set.entry?.workout?.endedAt == nil }
         var isUndone = false, isKept = false
         for logged in undo.logged.reversed() {
             let set = rebuilt[logged.change.set]
             if isAlive(set) {
+                let isDone = set.isCompleted
                 // 改过数值，或者取消后又重新打了勾。跟着它换的重量也留着。
-                if set.isCompleted, set.values != logged.change.new || abs((set.completedAt ?? .distantPast).timeIntervalSince(logged.date)) >= 1 {
+                if isDone, set.values != logged.change.new || abs((set.completedAt ?? .distantPast).timeIntervalSince(logged.date)) >= 1 {
                     isKept = true
                     continue
                 }
                 isUndone = true
                 if logged.isAdded, let entry = set.entry {
                     WorkoutService.remove(set, from: entry, in: context)
-                } else {
+                } else if isDone {
                     (set.isCompleted, set.completedAt) = (false, nil)
-                    restore(set, logged.change)
+                    set.values = logged.change.old
+                    set.weightKg = undo.unit.now(logged.change.old.weightKg)
+                } else {
+                    restore(set, logged.change, undo.unit)
                 }
             }
             for follower in logged.followers {
                 let set = rebuilt[follower.set]
                 guard isAlive(set) else { continue }
-                if !set.isCompleted, restore(set, follower) { isUndone = true } else { isKept = true }
+                if !set.isCompleted, restore(set, follower, undo.unit) { isUndone = true } else { isKept = true }
             }
         }
         try? context.save()
@@ -117,13 +122,15 @@ enum SpokenSetWriter {
 
     /// 逐项恢复。后来改过的那几项留着，返回 false。
     @discardableResult
-    private static func restore(_ set: SetEntry, _ change: Undo.Change) -> Bool {
+    private static func restore(_ set: SetEntry, _ change: Undo.Change, _ unit: LoadUnit) -> Bool {
         var values = set.values, isIntact = true
         func back<T: Equatable>(_ field: WritableKeyPath<SetValues, T>) {
             guard change.old[keyPath: field] != change.new[keyPath: field] else { return }
             if values[keyPath: field] == change.new[keyPath: field] { values[keyPath: field] = change.old[keyPath: field] } else { isIntact = false }
         }
-        back(\.weightKg)
+        if change.old.weightKg != change.new.weightKg {
+            if unit.isSame(values.weightKg, as: change.new.weightKg) { values.weightKg = unit.now(change.old.weightKg) } else { isIntact = false }
+        }
         back(\.reps)
         back(\.durationSeconds)
         back(\.distanceMeters)
@@ -132,6 +139,29 @@ enum SpokenSetWriter {
         back(\.kind)
         set.values = values
         return isIntact
+    }
+
+    /// 记的时候用的单位。之后换了磅或公斤，没做的组会换算成能装出来的重量，那不算用户改过。
+    @MainActor
+    fileprivate struct LoadUnit {
+        private let unit = LoadUnit.current, conversions = TrainingFlow.conversions
+        private let isBarbell: Bool, usesReps: Bool
+
+        init(_ entry: WorkoutEntry) { (isBarbell, usesReps) = (entry.exercise?.equipment == .barbell, entry.mode.usesReps) }
+
+        /// 还是写进去的重量，或者只是换算过
+        func isSame(_ kg: Double, as written: Double) -> Bool {
+            guard usesReps, conversions != TrainingFlow.conversions else { return kg == written }
+            let there = TrainingFlow.loadable(written, from: unit, to: other, isBarbell: isBarbell), back = TrainingFlow.loadable(there, from: other, to: unit, isBarbell: isBarbell)
+            return [written, there, back].contains { abs($0 - kg) < 0.001 }
+        }
+        /// 原来的重量，在现在的单位下是多少
+        func now(_ kg: Double) -> Double {
+            usesReps && (LoadUnit.current == .lb) != (unit == .lb) ? TrainingFlow.loadable(kg, from: unit, to: other, isBarbell: isBarbell) : kg
+        }
+
+        private var other: WeightUnit { unit == .lb ? .kg : .lb }
+        private static var current: WeightUnit { UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg }
     }
 
     // MARK: - 说给用户看

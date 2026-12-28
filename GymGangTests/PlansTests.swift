@@ -256,6 +256,12 @@ final class PlansTests: XCTestCase {
         item.warmupSets = 0
         XCTAssertEqual(item.sets.count, 1)
         XCTAssertEqual(item.summary(mode: .weightReps, unit: .kg), "1 组 × 8 次 · 60 kg")
+        // 没写重量的组沿用上次，不是 0 公斤
+        item.sets = [PlannedSet(reps: 8), PlannedSet(reps: 8, weightKg: 60)]
+        XCTAssertEqual(item.summary(mode: .weightReps, unit: .kg), "2 组 × 8 次 · 部分组 60 kg")
+        XCTAssertEqual(item.summary(mode: .bodyweight, unit: .kg), "2 组 × 8 次 · 部分组 负重 60 kg")
+        item.sets.append(PlannedSet(reps: 8, weightKg: 70))
+        XCTAssertEqual(item.summary(mode: .weightReps, unit: .kg), "3 组 × 8 次 · 部分组 60–70 kg")
     }
 
     func testSupersets() {

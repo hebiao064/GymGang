@@ -383,7 +383,7 @@ final class VoiceLogger {
                     if command.kind.changesPlan {
                         if editor == nil {
                             guard let program = ProgramService.active(in: context) else { throw VoiceError.noProgram }
-                            editor = PlanEditor(program, resolver: resolver)
+                            editor = PlanEditor(program, resolver: resolver, said: [earlier?.said, heard.text].compactMap { $0 }.joined(separator: " "))
                         }
                         try editor!.apply(command)
                         continue
@@ -428,6 +428,8 @@ final class VoiceLogger {
         if !undos.isEmpty {
             let rest = RestChange(before: resting.rest, start: resting.at, after: timer.current, workout: workout, timer: timer)
             undoable = {
+                // 那一场已经练完存好了，在新的一场里说「撤销」不能改到它
+                guard workout.modelContext != nil, workout.endedAt == nil else { return .refused(.nothingToUndo) }
                 let undone = VoiceUndo(undos.reversed().map { $0() })
                 if case .refused = undone { return undone }
                 rest.undo()

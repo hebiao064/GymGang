@@ -53,9 +53,13 @@ enum TrainingFlow {
         set.weightKg = kg
     }
 
+    /// 换过几次磅和公斤。撤销语音记的组时，用来分清重量是换算过还是用户改的
+    private(set) static var conversions = 0
+
     /// 换单位后，还没做的组换成杠上真能装出来的重量；做完的不动
     static func convertPending(in workout: Workout, from old: WeightUnit, to new: WeightUnit) {
         guard (old == .lb) != (new == .lb) else { return }
+        conversions += 1
         for entry in workout.entries ?? [] where entry.mode.usesReps {
             for set in entry.sets ?? [] where !set.isCompleted && set.weightKg > 0 {
                 set.weightKg = loadable(set.weightKg, from: old, to: new, isBarbell: entry.exercise?.equipment == .barbell)
@@ -63,7 +67,7 @@ enum TrainingFlow {
         }
         try? workout.modelContext?.save()
     }
-    private static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
+    static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
         let (from, to): (WeightUnit, WeightUnit) = (old == .lb ? .lb : .kg, new == .lb ? .lb : .kg)
         return to.toKg(LoadStep.converted(from.fromKg(kg), toPounds: new == .lb, isBarbell: isBarbell))
     }

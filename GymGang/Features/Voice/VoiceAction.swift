@@ -92,7 +92,7 @@ struct VoiceActionRunner {
     let context: ModelContext
     let timer: RestTimer
     /// 一句话用一个 runner，撤销时几件事共用
-    private let rebuilt = RebuiltSets()
+    private let rebuilt = Rebuilt()
 
     init(workout: Workout, context: ModelContext, timer: RestTimer) { (self.workout, self.context, self.timer) = (workout, context, timer) }
 
@@ -154,7 +154,7 @@ struct VoiceActionRunner {
             let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
             return .init(note: note, entry: entry) {
                 let undone = SpokenSetWriter.revert(written, rebuilt: rebuilt, in: context)
-                if removeUnlessUsed(entry) { return .done }
+                if removeUnlessUsed(rebuilt[entry]) { return .done }
                 // 后来又做了几组，动作要留着
                 return undone == .done ? .partly : undone
             }
@@ -165,6 +165,7 @@ struct VoiceActionRunner {
             set.values = values
             try? context.save()
             return .init(note: note, entry: entry) {
+                let set = rebuilt[set]
                 guard set.modelContext != nil, !set.isDeleted else { return .init(false) }
                 guard set.values == values else { return .refused(.message(tr("这一组后来改过，没有撤销"))) }
                 set.values = old
@@ -176,7 +177,7 @@ struct VoiceActionRunner {
             let entry = WorkoutService.add(exercise, to: workout, sets: plan.isEmpty ? 3 : plan.count, in: context)
             for (set, values) in zip(entry.sortedSets, plan) { set.values = values }
             try? context.save()
-            return .init(note: note, entry: entry) { .init(removeUnlessUsed(entry)) }
+            return .init(note: note, entry: entry) { .init(removeUnlessUsed(rebuilt[entry])) }
 
         case .addSets(let count, let entry):
             guard isHere(entry) else { return nil }
@@ -184,8 +185,9 @@ struct VoiceActionRunner {
             for _ in 0..<count { WorkoutService.addSet(to: entry, in: context) }
             let added = (entry.sets ?? []).filter { set in !known.contains { $0 === set } }
             return .init(note: note, entry: entry) {
+                let entry = rebuilt[entry]
                 guard isHere(entry) else { return .init(false) }
-                for set in added where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
+                for set in added.map({ rebuilt[$0] }) where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
                 return .done
             }
 
@@ -193,7 +195,7 @@ struct VoiceActionRunner {
             guard isHere(entry) else { return nil }
             stopStopwatch(in: entry)
             let old = EntrySnapshot(entry, in: workout), new = WorkoutService.replace(entry, with: exercise, in: workout, context: context)
-            return .init(note: note, entry: new) { .init(removeUnlessUsed(new) && old.restore(in: workout, context, rebuilt)) }
+            return .init(note: note, entry: new) { .init(removeUnlessUsed(rebuilt[new]) && old.restore(in: workout, context, rebuilt)) }
 
         case .remove(let entry):
             guard isHere(entry) else { return nil }
@@ -212,7 +214,7 @@ struct VoiceActionRunner {
             // 正在休息时，这一次也按新的时间
             if timer.current != nil, !timer.isCountUp { timer.adjust(TimeInterval(seconds) - timer.total) }
             return .init(note: note) {
-                for (entry, seconds) in zip(group, old) where isHere(entry) { entry.restSeconds = seconds }
+                for (entry, seconds) in zip(group.map { rebuilt[$0] }, old) where isHere(entry) { entry.restSeconds = seconds }
                 try? context.save()
                 return .done
             }
@@ -256,13 +258,13 @@ struct VoiceActionRunner {
     }
 }
 
-/// 重建的组是新的对象。「80 公斤 8 个，换成俯卧撑」撤销时，前面记的成绩要靠它找到现在的那一组。
+/// 重建的动作和组是新的对象。「80 公斤 8 个，换成俯卧撑」撤销时，前面几步要靠它找到现在的那一个。
 @MainActor
-final class RebuiltSets {
-    private var sets: [ObjectIdentifier: SetEntry] = [:]
-    subscript(old: SetEntry) -> SetEntry {
-        get { sets[ObjectIdentifier(old)] ?? old }
-        set { sets[ObjectIdentifier(old)] = newValue }
+final class Rebuilt {
+    private var models: [ObjectIdentifier: AnyObject] = [:]
+    subscript<Model: AnyObject>(old: Model) -> Model {
+        get { models[ObjectIdentifier(old)] as? Model ?? old }
+        set { models[ObjectIdentifier(old)] = newValue }
     }
 }
 
@@ -281,7 +283,8 @@ private struct EntrySnapshot {
         places = workout.sortedEntries.map { ($0, $0.order, $0.supersetID) }
     }
 
-    func restore(in workout: Workout, _ context: ModelContext, _ rebuilt: RebuiltSets) -> Bool {
+    func restore(in workout: Workout, _ context: ModelContext, _ rebuilt: Rebuilt) -> Bool {
+        let entry = rebuilt[self.entry]
         let isAlive = entry.modelContext != nil && !entry.isDeleted && entry.workout === workout
         guard let exercise, exercise.modelContext != nil else { return false }
         let target = isAlive ? entry : WorkoutEntry(order: 0, exercise: exercise, restSeconds: rest)
@@ -289,6 +292,7 @@ private struct EntrySnapshot {
             (target.exerciseName, target.note) = (name, note)
             context.insert(target)
             target.workout = workout
+            rebuilt[self.entry] = target
         }
         // 换动作时，做完的组还留在原来的动作里
         for row in sets where !isAlive || !row.isCompleted {
@@ -300,7 +304,7 @@ private struct EntrySnapshot {
             rebuilt[row.set] = set
         }
         for place in places {
-            let entry = place.entry === self.entry ? target : place.entry
+            let entry = rebuilt[place.entry]
             guard entry === target || (entry.modelContext != nil && !entry.isDeleted) else { continue }
             (entry.order, entry.supersetID) = (place.order, place.supersetID)
         }

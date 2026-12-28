@@ -52,12 +52,14 @@ struct PlanChange {
 @MainActor
 struct PlanEditor {
     private let program: Program, resolver: CloudResolver, today: Date
+    /// 原话，用来分清哪些数是用户说的
+    private let said: String
     private let days: [ProgramDay], byKey: [String: Exercise]
     private var items: [UUID: [PlannedExercise]], dates: [UUID: Date]
     private var rows: [PlanChange.Row] = [], warnings: [String] = []
 
-    init(_ program: Program, resolver: CloudResolver, today: Date = Date()) {
-        (self.program, self.resolver, self.today) = (program, resolver, Calendar.training.startOfDay(for: today))
+    init(_ program: Program, resolver: CloudResolver, said: String = "", today: Date = Date()) {
+        (self.program, self.resolver, self.said, self.today) = (program, resolver, said, Calendar.training.startOfDay(for: today))
         let running = resolver.interpreter.workout?.programDayID
         days = program.sortedDays.filter { $0.status == .pending && $0.id != running }.sorted { ($0.date, $0.order) < ($1.date, $1.order) }
         items = Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.items) })
@@ -80,8 +82,8 @@ struct PlanEditor {
         let exercise = try resolver.exercise(command.exercise)
         func has(_ day: ProgramDay, _ exercise: Exercise) -> Bool { items[day.id]?.contains { $0.exerciseKey == exercise.refKey } == true }
         var with = on.filter { has($0, exercise) }
-        // 周一的训练挪走了、别的又挪了过来：说的动作在挪走的那次里，就改那次
-        if with.isEmpty, command.kind != .planAdd, let weekday { with = days(originallyOn: weekday).filter { has($0, exercise) } }
+        // 周一的训练挪走了、别的又挪了过来：说的动作在挪走的那次里，就改那次。没说加几组的是想新加一个动作，按现在的周一算
+        if with.isEmpty, command.kind != .planAdd || command.number > 0, let weekday { with = days(originallyOn: weekday).filter { has($0, exercise) } }
 
         if command.kind == .planAdd, with.isEmpty {
             // 「以后都加」没说哪天时，不能每个训练日都塞一份
@@ -115,7 +117,7 @@ struct PlanEditor {
             rows.append(.init(day: title(with), before: text(old, rest: showsRest), after: item.map { text($0, rest: showsRest) }))
         case .planAdd where command.number > 0:
             // 已经有这个动作，「加一组」是在原来的组数上加
-            let all = with.map { items[$0.id]!.first { $0.exerciseKey == exercise.refKey }! }, new = try adding(to: all, exercise, command)
+            let all = with.map { items[$0.id]!.first { $0.exerciseKey == exercise.refKey }! }, new = try adding(to: all, exercise, command, shown: shown(with, exercise))
             if Set(all.map(\.sets)).count > 1 { warnings.append(tr("这个动作每周的安排不一样，每次都在原来的组数上加。")) }
             for (day, item) in zip(with, new) { items[day.id]![items[day.id]!.firstIndex { $0.exerciseKey == exercise.refKey }!] = item }
             rows.append(.init(day: title(with), before: text(old), after: text(new[0])))
@@ -169,23 +171,33 @@ struct PlanEditor {
     }
 
     /// 多做几组，原来的组和其他设置不变
-    private func adding(to all: [PlannedExercise], _ exercise: Exercise, _ command: CloudCommand) throws -> [PlannedExercise] {
+    private func adding(to all: [PlannedExercise], _ exercise: Exercise, _ command: CloudCommand, shown: [PlannedExercise]) throws -> [PlannedExercise] {
         guard let count = try resolver.count(command.number, 1...20), all.allSatisfy({ $0.workSets + count <= 20 }) else { throw VoiceQuestion(text: tr("数字好像不对，再说一次？")) }
-        let said = try resolver.values(command.sets.first ?? .init(), base: .init(), mode: exercise.mode, context: VoiceInterpreter.context(for: exercise))
-        // 模型常把计划里现在的数值也填上。和现在都不同的才是说到的，只用在新加的组上。
-        func isNew(_ value: Double, _ now: (PlannedExercise) -> Double) -> Bool { value > 0 && !all.contains { abs(now($0) - value) < 0.1 } }
-        let weight = isNew(said.weightKg) { $0.weightKg }, reps = isNew(Double(said.reps)) { Double($0.reps) }
-        let time = isNew(Double(said.durationSeconds)) { Double($0.durationSeconds) }, distance = isNew(said.distanceMeters) { $0.distanceMeters }
+        let row = command.sets.first ?? .init(), numbers = SpokenSetParser.numbers(said)
+        let values = try resolver.values(row, base: .init(), mode: exercise.mode, context: VoiceInterpreter.context(for: exercise))
+        // 模型常把它看到的数值也填上。和那些不同，或者原话里有这个数，才是用户说的。说到的只用在新加的组上。
+        func isSaid(_ value: Double, _ spoken: Double..., now: (PlannedExercise) -> Double) -> Bool {
+            value > 0 && (!shown.contains { abs(now($0) - value) < 0.1 } || numbers.contains { n in spoken.contains { abs($0 - n) < 0.01 } })
+        }
+        let weight = isSaid(values.weightKg, row.weight) { $0.weightKg }, reps = isSaid(Double(values.reps), row.reps) { Double($0.reps) }
+        let time = isSaid(Double(values.durationSeconds), row.seconds, row.seconds / 60) { Double($0.durationSeconds) }, distance = isSaid(values.distanceMeters, row.meters, row.meters / 1000) { $0.distanceMeters }
         return all.map { item in
             var item = item
             item.workSets += count
             for i in item.sets.indices.suffix(count) {
-                if weight { item.sets[i].weightKg = said.weightKg }
-                if reps { item.sets[i].reps = said.reps }
-                if time { item.sets[i].durationSeconds = said.durationSeconds }
-                if distance { item.sets[i].distanceMeters = said.distanceMeters }
+                if weight { item.sets[i].weightKg = values.weightKg }
+                if reps { item.sets[i].reps = values.reps }
+                if time { item.sets[i].durationSeconds = values.durationSeconds }
+                if distance { item.sets[i].distanceMeters = values.distanceMeters }
             }
             return item
+        }
+    }
+    /// 模型看到的安排：每个训练日只给它看第一次。这句话前面刚改过的也算。
+    private func shown(_ days: [ProgramDay], _ exercise: Exercise) -> [PlannedExercise] {
+        var seen: Set<String> = []
+        return days.filter { seen.insert(CloudPrompt.weekday($0.date) + $0.title).inserted }.flatMap { day in
+            [day.items, items[day.id] ?? []].compactMap { $0.first { $0.exerciseKey == exercise.refKey } }
         }
     }
 

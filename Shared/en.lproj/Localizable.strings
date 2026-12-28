@@ -1795,6 +1795,7 @@
 "豆制品" = "Soy";
 "负重" = "Added weight";
 "负重 %@" = "+%@";
+"部分组 %@" = "some sets: %@";
 "负重##header" = "Added";
 "贡献最多的动作" = "Top exercises";
 "账号与同步" = "Account & sync";

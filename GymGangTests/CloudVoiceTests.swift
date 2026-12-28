@@ -217,6 +217,43 @@ final class CloudVoiceTests: XCTestCase {
         }
     }
 
+    /// 同一句里先改成绩、加组、改休息或换动作，再把它换掉或删掉：每一步都要撤得回来
+    func testUndoEditThenSwapOrRemove() async throws {
+        let workout = try workout("bench_press", "db_fly"), bench = "杠铃卧推"
+        func supersets() -> [String] { workout.sortedEntries.map(\.supersetID) }
+        func action(_ kind: String, _ exercise: String = "", _ more: String = "") -> String { #"{"do":"\#(kind)","exercise":"\#(exercise)"\#(more)}"# }
+        let correct = action("correct", "", #","sets":[{"reps":6}]"#), addSets = action("addSets", bench, #","number":2"#), rest = action("setRest", bench, #","number":45"#)
+        let remove = action("remove", bench), swap = action("replace", bench, #","to":"俯卧撑""#)
+        let common = [
+            [addSets, remove], [addSets, swap], [rest, remove], [rest, swap], [swap, action("replace", "俯卧撑", #","to":"绳索夹胸""#)], [swap, action("remove", "俯卧撑")], [remove, action("remove", "哑铃飞鸟")],
+            [action("add", "杠铃深蹲", #","number":2"#), action("replace", "杠铃深蹲", #","to":"倒蹬""#)],
+        ]
+        func check(_ sentences: [[String]], line: UInt = #line) async throws {
+            let before = state(workout), groups = supersets()
+            for sentence in sentences {
+                let reply = "[" + sentence.joined(separator: ",") + "]"
+                _ = try await say("改几处", reply)
+                XCTAssertNotEqual(state(workout), before, reply, line: line)
+                logger.undo()
+                XCTAssertEqual(state(workout), before, reply, line: line)
+                XCTAssertEqual(supersets(), groups, reply, line: line)
+                XCTAssertTrue(logger.isQuiet, "后来没有改过，不用提示：\(reply)", line: line)
+                // 最后一件做不了，前面的也不留
+                cloud.replies = [.success("[" + (sentence + [action("remove", "传统硬拉")]).joined(separator: ",") + "]")]
+                _ = await failure { _ = try await logger.handle("改几处") }
+                XCTAssertEqual(state(workout), before, "整句没做成：\(reply)", line: line)
+                XCTAssertEqual(supersets(), groups, reply, line: line)
+                logger.dismiss()
+            }
+        }
+        // 一组都没做，动作会整个重建；做过一组，换动作时原来的还留着
+        try await check(common)
+        _ = try await logger.handle("80公斤8个")
+        try await check(common + [[correct, remove], [correct, swap], [correct, addSets, rest, swap, remove]])
+        WorkoutService.group(workout.sortedEntries, in: workout)
+        try await check(common + [[correct, remove]])
+    }
+
     /// 一件做不了，前面的也不留
     func testAllOrNothingAndFollowUp() async throws {
         let workout = try workout("bench_press"), before = state(workout)
@@ -472,6 +509,36 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertThrowsError(try add(19), "加完超过 20 组，多半是听错了")
     }
 
+    /// 「加一组 10 个的」就是 10 个，哪怕别的周正好也是 10 个；模型自己填上的不算
+    func testPlanAddUsesWhatWasSaid() async throws {
+        _ = try workout("bench_press")
+        let program = try program(), push = program.sortedDays.filter { $0.title == "推日" }
+        for (day, (weight, reps)) in zip(push, [(60.0, 8), (62.5, 9), (65.0, 10)]) { day.items[0].sets = Array(repeating: PlannedSet(reps: reps, weightKg: weight), count: 2) }
+        try context.save()
+        /// 每周新加的那一组
+        func added(_ said: String, _ row: String) async throws -> [String] {
+            cloud.replies = [.success(#"[{"do":"plan.add","day":"\#(weekday(1))","exercise":"杠铃卧推","number":1,"sets":[\#(row)]}]"#)]
+            _ = await failure { _ = try await logger.handle(said) }
+            logger.confirm()
+            let result = push.map { day in "\(day.items[0].workSets):" + (day.items[0].sets.last.map { "\(SetValues.number($0.weightKg))×\($0.reps)" } ?? "") }
+            logger.undo()
+            return result
+        }
+        for (said, row, expected) in [
+            ("以后卧推加一组", "", ["3:60×8", "3:62.5×9", "3:65×10"]),
+            ("以后卧推加一组", #"{"weight":60,"unit":"kg","reps":8}"#, ["3:60×8", "3:62.5×9", "3:65×10"]),
+            ("以后卧推加一组，做到8组", #"{"weight":60,"unit":"kg","reps":8}"#, ["3:60×8", "3:62.5×9", "3:65×10"]),
+            ("以后卧推加一组10个的", #"{"reps":10}"#, ["3:60×10", "3:62.5×10", "3:65×10"]),
+            ("以后卧推加一组十个的", #"{"weight":60,"unit":"kg","reps":10}"#, ["3:60×10", "3:62.5×10", "3:65×10"]),
+            ("以后卧推加一组八个的", #"{"reps":8}"#, ["3:60×8", "3:62.5×8", "3:65×8"]),
+            ("以后卧推加一组60公斤15个", #"{"weight":60,"unit":"kg","reps":15}"#, ["3:60×15", "3:60×15", "3:60×15"]),
+            ("from now on add a set of bench at 65 kilos for eight", #"{"weight":65,"unit":"kg","reps":8}"#, ["3:65×8", "3:65×8", "3:65×8"]),
+        ] {
+            let got = try await added(said, row)
+            XCTAssertEqual(got, expected, "\(said) \(row)")
+        }
+    }
+
     /// 先挪走再改：说的还是原来那一天的训练
     func testEditsDayAfterMovingIt() throws {
         // 2026-12-30 是周三
@@ -507,6 +574,8 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(Array(bench.prefix(2)), ["\(free) 推日 bench_press 5×8 db_fly 3×12", "\(push) 腿日 squat 5×5"])
         let onLeg = try result(change(move, back, command(.planAdd, day: push, exercise: "俯卧撑", sets: [.init(reps: 15)], number: 3)))
         XCTAssertEqual(Array(onLeg.prefix(2)), ["\(free) 推日 bench_press 4×8 db_fly 3×12", "\(push) 腿日 squat 5×5 push_up 3×15"], "新加的动作按说话的顺序，加到现在那天")
+        let more = try result(change(move, back, command(.planAdd, day: push, exercise: "杠铃卧推", number: 1)))
+        XCTAssertEqual(Array(more.prefix(2)), ["\(free) 推日 bench_press 5×8 db_fly 3×12", "\(push) 腿日 squat 5×5"], "动作在挪走的那次里，就加到那次")
     }
 
     /// 这周的来不及挪，接着改「周五」时，留下的和挪走的都要改
