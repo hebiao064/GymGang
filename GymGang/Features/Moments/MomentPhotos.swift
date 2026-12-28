@@ -116,7 +116,7 @@ struct Avatar: View {
         shape.fill(Self.color(person.id))
             .overlay {
                 if let sha = person.avatar { MomentImageView(source: .avatar(user: person.id, sha: sha)) } else if let first = person.name.trimmingCharacters(in: .whitespaces).first {
-                    Text(String(first).uppercased()).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                    Text(String(first).uppercased()).font(.fixed(size * 0.42, .semibold)).foregroundStyle(.white)
                 } else {
                     Image(systemName: "person.fill").font(.system(size: size * 0.42)).foregroundStyle(.white)
                 }

@@ -55,4 +55,4 @@ open GymGang.xcodeproj
 
 ## 许可证
 
-代码采用 [MIT 许可证](LICENSE)。GymGang 的名字和图标（`Design/AppIcon` 和 `AppIcon` 资源）不在授权范围内。发布修改版时请换成自己的名字和图标。Google 标志归 Google 所有，只用于登录按钮。微信和微信朋友圈标志归腾讯所有，只用于分享入口，出处见 [Design/WeChat](Design/WeChat/README.md)。
+代码采用 [MIT 许可证](LICENSE)。GymGang 的名字和图标（`Design/AppIcon` 和 `AppIcon` 资源）不在授权范围内。发布修改版时请换成自己的名字和图标。`GymGang/Fonts` 里的可选字体采用 SIL 开源字体许可证，不属于 MIT，出处见 [Tools/Fonts](Tools/Fonts/README.zh-CN.md)。Google 标志归 Google 所有，只用于登录按钮。微信和微信朋友圈标志归腾讯所有，只用于分享入口，出处见 [Design/WeChat](Design/WeChat/README.md)。

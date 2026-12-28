@@ -2147,3 +2147,21 @@
 "恢复默认 %@" = "Reset to %@";
 "自己填" = "Custom";
 "%@改成 %@" = "%@ changed to %@";
+
+/* 字体和大小 */
+"字体大小" = "Text Size";
+"字体" = "Font";
+"字体和大小" = "Font & Size";
+"圆体" = "Rounded";
+"宋体" = "Serif";
+"斜体" = "Slanted";
+"跟随系统##type size" = "Match System";
+"小" = "Small";
+"标准" = "Standard";
+"大" = "Large";
+"特大" = "X-Large";
+"字" = "A";
+"卧推 60" = "Bench 60";
+"每边 %@ %@，做完休息 2 分钟" = "%@ %@ each side, then rest 2 min";
+"只改这台手机上的 App。锁屏、小组件、手表和分享出去的成绩图不变。" = "Changes the app on this phone only. The Lock Screen, widgets, Apple Watch and shared workout images stay the same.";
+"字体许可证" = "Font Licenses";

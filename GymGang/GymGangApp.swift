@@ -44,6 +44,7 @@ struct GymGangApp: App {
         WindowGroup {
             RootView()
                 .followsAppearanceSetting()
+                .followsTypeSettings()
                 .environment(session)
                 .environment(restTimer)
                 .environment(\.locale, .app)

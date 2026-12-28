@@ -28,7 +28,7 @@ struct IntervalTimerView: View {
             Section {
                 VStack(spacing: 6) {
                     Text(durationText(TimeInterval(draft.totalSeconds)))
-                        .font(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                        .font(.roundedLargeTitle.monospacedDigit())
                     Text(draft.summary).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)

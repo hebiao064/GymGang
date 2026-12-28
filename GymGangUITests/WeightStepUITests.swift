@@ -107,11 +107,12 @@ final class WeightStepUITests: XCTestCase {
         XCTAssertFalse(ten.exists)
     }
 
-    /// 英文、大字号各看一眼
+    /// 英文、大字号、设置里换过字体，刻度面板和休息页各看一眼
     @MainActor
     func testLooks() {
-        for (name, language, size) in [("en", "en", "UICTContentSizeCategoryL"), ("en-large", "en", "UICTContentSizeCategoryAccessibilityXL"), ("zh-large", "zh", "UICTContentSizeCategoryAccessibilityXL")] {
-            launch(language, "-UIPreferredContentSizeCategoryName", size)
+        let normal = "UICTContentSizeCategoryL", large = "UICTContentSizeCategoryAccessibilityXL"
+        for (name, language, size, face) in [("en", "en", normal, "standard"), ("en-large", "en", large, "standard"), ("zh-large", "zh", large, "standard"), ("zh-serif", "zh", normal, "serif"), ("en-rounded", "en", normal, "rounded")] {
+            launch(language, "-UIPreferredContentSizeCategoryName", size, "-typeface", face, "-typeSize", face == "standard" ? "system" : "extraLarge")
             let ten = app.buttons["step-10"]
             snap("page-\(name)")
             tap(app.buttons["weightStep"], until: ten)
@@ -123,6 +124,10 @@ final class WeightStepUITests: XCTestCase {
             app.textFields["customStep"].typeText("12.5")
             snap("custom-\(name)")
             tap(app.buttons["resetStep"], until: step("10"))
+            let last = app.buttons["lastDone"]
+            tap(app.buttons[language == "zh" ? "完成这一组" : "Complete set"], until: last)
+            XCTAssertTrue(last.isHittable, name)
+            snap("rest-\(name)")
             app.terminate()
         }
     }

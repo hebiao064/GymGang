@@ -119,7 +119,7 @@ private struct BodyWeightCard: View {
                     if let latest = recent.first {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             Text(BodyMetricKind.weight.number(latest.value, unit: unit))
-                                .font(.system(.largeTitle, design: .rounded, weight: .bold).monospacedDigit())
+                                .font(.roundedLargeTitle.monospacedDigit())
                             Text(unit.label).font(.headline).foregroundStyle(.secondary)
                         }
                         .lineLimit(1).minimumScaleFactor(0.6)
