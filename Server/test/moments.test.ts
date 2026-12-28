@@ -115,6 +115,14 @@ const EXERCISES = [
   { key: "treadmill", name: "跑步机", equipment: "machine", mode: "cardio", sets: [set(0, 0, { durationSeconds: 1200, distanceMeters: 3000.5 })] },
 ];
 const DETAILED = { ...SUMMARY, exercises: EXERCISES };
+/** 信息流和个人页里的样子 */
+const LISTED = {
+  ...SUMMARY, hasExercises: true, moveCount: 3, moves: [
+    { key: "bench_press", name: "杠铃卧推", equipment: "barbell", mode: "weightReps", sets: 3, warmupSets: 1 },
+    { key: "", name: "我的秘密划船", equipment: "other", mode: "bodyweight", sets: 1, warmupSets: 0 },
+    { key: "treadmill", name: "跑步机", equipment: "machine", mode: "cardio", sets: 1, warmupSets: 0 },
+  ],
+};
 
 test("训练明细：按原样存取，只在打开那一条时给，别的一律不收", async () => {
   const [me, reader] = [await person("我"), await person("读")], id = randomUUID();
@@ -122,14 +130,36 @@ test("训练明细：按原样存取，只在打开那一条时给，别的一�
   assert.deepEqual((await me.ok("PUT", `posts/${id}`, { card: noisy, scope: "public" })).card, DETAILED, "备注、体重、心率、感受不会留下");
   assert.deepEqual((await reader.ok("GET", `posts/${id}`)).card, DETAILED);
   assert.deepEqual(db((d) => JSON.parse((d.prepare("SELECT card FROM posts WHERE id = ?").get(id) as { card: string }).card)), DETAILED, "存下来的也只有这些");
-  // 列表里只说有明细
+  // 信息流和个人页只多一份动作清单，通知里只说有明细
   await reader.ok("PUT", `posts/${id}/like`);
   const lists = [await reader.ok("GET", "feed?tab=plaza&limit=1"), await me.ok("GET", "feed?tab=friends&limit=1"), await reader.ok("GET", `people/${me.id}/posts`)].map((page) => page.posts[0]);
-  lists.push((await me.ok("GET", "notices")).notices[0].post);
-  for (const post of lists) assert.deepEqual([post.id, post.card], [id, { ...SUMMARY, hasExercises: true }]);
+  for (const post of lists) assert.deepEqual([post.id, post.card], [id, LISTED]);
+  const notice = (await me.ok("GET", "notices")).notices[0].post;
+  assert.deepEqual([notice.id, notice.card], [id, { ...SUMMARY, hasExercises: true }]);
   // 没写的数算 0
   const short = await me.ok("PUT", `posts/${randomUUID()}`, { card: { name: "a", exercises: [{ key: "", name: "a", equipment: "other", mode: "weightReps", sets: [{}] }] }, scope: "self" });
   assert.deepEqual(short.card.exercises[0].sets, [set(0, 0)]);
+});
+
+test("动作清单：动作多时只列前 12 个，组数和总数对得上，不带重量和次数", async () => {
+  const [me, reader] = [await person("我"), await person("读")], id = randomUUID();
+  // 第 i 个动作：i % 3 组热身，再加 i % 4 组正式的；只做了热身的也列出来
+  const exercises = Array.from({ length: 20 }, (_, i) => ({ key: `move_${i}`, name: `动作 ${i}`, equipment: "dumbbell", mode: "weightReps", sets: [...Array<object>(i % 3).fill(set(12.5, 15, { isWarmup: true })), ...Array<object>(i % 3 ? i % 4 : i % 4 + 1).fill(set(37.5, 9))] }));
+  await me.ok("PUT", `posts/${id}`, { card: { ...SUMMARY, exercises }, scope: "public" });
+  const { card } = (await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0];
+  assert.deepEqual([card.moveCount, card.moves.length, card.exercises], [20, 12, undefined]);
+  for (const [i, move] of card.moves.entries()) {
+    assert.deepEqual(Object.keys(move).sort(), ["equipment", "key", "mode", "name", "sets", "warmupSets"]);
+    assert.deepEqual([move.key, move.name, move.warmupSets, move.sets + move.warmupSets], [`move_${i}`, `动作 ${i}`, i % 3, exercises[i]!.sets.length]);
+  }
+  assert.ok(!JSON.stringify(card.moves).includes("37.5"));
+  // 新版 App 用信息流里的卡片改文字，清单会一起带回来：不存，也不当成明细
+  assert.equal((await me.ok("PUT", `posts/${id}`, { text: "改了", card, scope: "public" })).card.exercises.length, 20);
+  const stored = db((d) => JSON.parse((d.prepare("SELECT card FROM posts WHERE id = ?").get(id) as { card: string }).card));
+  assert.deepEqual([stored.moves, stored.moveCount, stored.hasExercises], [undefined, undefined, undefined]);
+  // 旧动态没有明细，也就没有清单
+  await me.ok("PUT", `posts/${randomUUID()}`, { card: { ...SUMMARY, moves: card.moves, moveCount: 20 }, scope: "public" });
+  assert.deepEqual((await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card, SUMMARY);
 });
 
 test("训练明细：谁能看和动态本身一样，拉黑、删朋友、改范围后跟着变", async () => {
