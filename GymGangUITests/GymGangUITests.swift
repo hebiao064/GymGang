@@ -377,7 +377,14 @@ final class GymGangUITests: XCTestCase {
             cell.typeText(value)
             XCTAssertEqual(cell.value as? String, value)
             XCTAssertLessThan(cell.frame.maxY, app.keyboards.firstMatch.frame.minY, "键盘不挡住正在改的那一行")
-            if i == 4 { snap("typing") }
+            if i == 4 {
+                snap("typing")
+                // 卧推两边加片，一下 5 kg，和训练中一样
+                app.buttons["加 5"].tap()
+                XCTAssertEqual(cell.value as? String, "85")
+                app.buttons["减 5"].tap()
+                XCTAssertEqual(cell.value as? String, "80")
+            }
             next.tap()
         }
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "最后一格之后收起键盘")
