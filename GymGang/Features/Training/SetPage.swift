@@ -311,7 +311,8 @@ struct RestPage: View {
     /// 刚才换过来之前做的动作；有的话问要不要两个轮着做
     let partner: String?
     let onPair: () -> Void
-    private var dial: CGFloat { isShort ? 200 : partner == nil ? 284 : 236 }
+    /// 多出「轮着做」一行时让出地方，记上了的提示条才不会挡住它
+    private var dial: CGFloat { partner == nil ? (isShort ? 200 : 284) : (isShort ? 138 : 236) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -322,12 +323,12 @@ struct RestPage: View {
                     .overlay {
                         VStack(spacing: 2) {
                             Text(timer.isCountUp ? tr("已休息") : tr("休息")).font(.subheadline).foregroundStyle(Color.ink2)
-                            Text(durationText(shown)).font(.din(fixed: isShort ? 58 : partner == nil ? 84 : 70)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
+                            Text(durationText(shown)).font(.din(fixed: dial * 0.295)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
                             if let last, let entry = last.entry {
-                                Label("\(TrainingFlow.title(last, in: entry)) \(last.values.text(entry.mode, unit: unit))", systemImage: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Color.doneInk).lineLimit(1)
+                                Label("\(TrainingFlow.title(last, in: entry)) \(last.values.text(entry.mode, unit: unit))", systemImage: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Color.doneInk).lineLimit(1).minimumScaleFactor(0.7)
                             }
                         }
-                        .padding(.horizontal, isShort ? 30 : 44)
+                        .padding(.horizontal, dial * 0.15)
                     }
                     .accessibilityElement(children: .combine)
             }

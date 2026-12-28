@@ -272,7 +272,7 @@ private struct PlanChangeList: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 220)
             .fixedSize(horizontal: false, vertical: true)
-            Text(tr("「\(change.program)」里还没练的 \(change.count) 次会改，正在练的这次不变。")).font(.footnote).foregroundStyle(Color.ink2)
+            Text(tr("「\(change.program)」里还没练的 \(change.count) 次会改，正在练的这次不变。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .background(Color.fill, in: .rect(cornerRadius: 20))
