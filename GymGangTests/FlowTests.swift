@@ -345,6 +345,7 @@ final class FlowTests: XCTestCase {
             case .start(.routine(let routine)): "模板 \(routine.name)"
             case .start(.day(let day)): "计划 \(day.title)"
             case .start(.planned(_, let items)): "动作 \(items.map(\.exerciseKey).joined(separator: ","))"
+            case .start(.shared(let routine)): "朋友的 \(routine.content.name)"
             case .open(let tab, let route): "打开 \(tab)" + (route.map { " \($0)" } ?? "")
             case .answer(let note): "回答 \(note.text.contains("60") ? "60" : note.text)"
             case nil: "没听懂"

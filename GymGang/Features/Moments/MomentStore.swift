@@ -49,6 +49,7 @@ final class MomentStore {
 
     /// 登录、退出和启动时调用
     func accountChanged() {
+        SharedRoutineStore.shared.accountChanged()
         guard isSignedIn else { return reset() }
         me = AccountFiles.read(MomentMe.self, Self.meFile)
         if me?.profile.id != AccountStore.shared.profile?.id {
@@ -253,13 +254,17 @@ final class MomentStore {
         var result: MomentSettings?
         await attempt { result = try await api.setPerson(id, settings) }
         if settings.blocked || settings.mutes { hide(id) }
+        if let result { if result.blocked { SharedRoutineStore.shared.lost(id) } else if result.mutes { SharedRoutineStore.shared.muted(id) } }
         return result
     }
     func friend(_ id: String, _ action: AccountAPI.FriendAction) async -> MomentPerson.Relation? {
         guard let api else { return nil }
         var result: MomentPerson.Relation?
         await attempt { result = try await api.friend(id, action) }
-        if result != nil { await loadMe() }
+        if result != nil {
+            if action == .remove { SharedRoutineStore.shared.lost(id) } else if action == .accept { Task { await SharedRoutineStore.shared.refreshFriends() } }
+            await loadMe()
+        }
         return result
     }
     private func hide(_ person: String) {

@@ -124,6 +124,7 @@ struct RootView: View {
                 resetRest()
                 AccountStore.shared.resume()
                 MomentStore.shared.outbox.send()
+                SharedRoutineStore.shared.refresh()
             }
             if phase == .background {
                 FinishFlow.shared.suspend()
@@ -146,6 +147,7 @@ struct RootView: View {
         // 演示数据不能传到真账号上；带 -devLogin 时登录的是本机开发服务器
         if DemoData.isEnabled, UserDefaults.standard.string(forKey: "devLogin") == nil || !AccountConfig.allowsDevLogin { return }
         #endif
+        SharedRoutineStore.shared.start(context.container)
         AccountStore.shared.start(context.container)
         resetRest()
     }

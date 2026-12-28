@@ -42,7 +42,46 @@ extension RoutineService {
     }
 }
 
-/// 开始之前先看一眼里面有什么
+/// 开始之前先看一眼里面有什么。自己的和朋友的模板共用
+struct RoutinePage<Bar: View, Leading: View, Trailing: View>: View {
+    let title: String
+    /// 朋友的模板写明是谁的
+    var source: MomentPerson?
+    let items: [(plan: PlannedExercise, exercise: Exercise?)]
+    @ViewBuilder let bar: Bar
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+    private var hasWeights: Bool { items.contains { $0.plan.sets.contains { $0.weightKg > 0 } } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        if let source { Avatar(person: source, size: 28) }
+                        let summary = tr("\(items.count) 个动作，约 \(PlanMath.minutes(items.map(\.plan))) 分钟")
+                        Text(source.map { tr("\($0.shownName)的模板，\(summary)") } ?? summary).font(.subheadline).foregroundStyle(Color.ink2)
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, 10)
+                    VStack(spacing: 6) { ForEach(Array(items.enumerated()), id: \.offset) { _, item in PlannedRow(item: item.plan, exercise: item.exercise).padding(.vertical, 3) } }.card(padding: 12).tray()
+                    if source != nil { Text((hasWeights ? tr("这是 TA 的重量。") : "") + tr("你练的时候，重量按自己上次的来，没练过的先空着。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 8).padding(.top, 10) }
+                }
+                .padding(14)
+            }
+            .pageBackground()
+            .bottomBar { bar }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { leading }
+                ToolbarItem(placement: .primaryAction) { trailing }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackground(Color.page)
+    }
+}
+
 struct RoutinePreview: View {
     @Environment(\.dismiss) private var dismiss
     let routine: Routine
@@ -51,25 +90,9 @@ struct RoutinePreview: View {
 
     var body: some View {
         let items = routine.sortedItems
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(tr("\(items.count) 个动作，约 \(PlanMath.minutes(items.map(\.planned))) 分钟")).font(.subheadline).foregroundStyle(Color.ink2).padding(.horizontal, 8).padding(.bottom, 10)
-                    VStack(spacing: 6) { ForEach(items) { item in PlannedRow(item: item.planned, exercise: item.exercise).padding(.vertical, 3) } }.card(padding: 12).tray()
-                }
-                .padding(14)
-            }
-            .pageBackground()
-            .bottomBar { Button(tr("开始"), action: onStart).buttonStyle(.main).disabled(items.isEmpty).accessibilityLabel(tr("开始\(routine.displayName)")) }
-            .navigationTitle(routine.displayName)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(tr("取消")) { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { Button(tr("编辑"), action: onEdit) }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Color.page)
+        RoutinePage(title: routine.displayName, items: items.map { ($0.planned, $0.exercise) }) {
+            Button(tr("开始"), action: onStart).buttonStyle(.main).disabled(items.isEmpty).accessibilityLabel(tr("开始\(routine.displayName)"))
+        } leading: { Button(tr("取消")) { dismiss() } } trailing: { Button(tr("编辑"), action: onEdit) }
     }
 }
 

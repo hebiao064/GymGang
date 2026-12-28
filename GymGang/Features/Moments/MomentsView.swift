@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum MomentRoute: Hashable {
-    case person(MomentPerson), post(String), invite(String), notices, permissions(MomentPerson)
+    case person(MomentPerson), post(String), invite(String), notices, permissions(MomentPerson), routines
 }
 
 /// 「朋友圈」：广场和朋友两页
@@ -89,6 +89,7 @@ extension View {
             case .invite(let code): MomentInviteView(code: code, open: open)
             case .notices: MomentNoticesView(open: open)
             case .permissions(let person): MomentPermissionsView(person: person)
+            case .routines: FriendRoutinesView()
             }
         }
     }

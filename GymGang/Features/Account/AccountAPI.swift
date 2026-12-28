@@ -26,6 +26,8 @@ struct AccountError: LocalizedError, Equatable {
         case "apple_failed": tr("Apple 登录没有完成。请先在系统设置里登录 Apple 账号，再试一次。")
         case "blocked_words": tr("里面有不能公开发的词，改一改再发。")
         case "too_many_photos": tr("最多 9 张照片。")
+        case "too_many_routines": tr("最多给朋友看 100 个模板。")
+        case "too_many_favorites": tr("最多收藏 200 个朋友的模板。")
         case "friends_full": tr("朋友已经加满了。")
         case "not_found": tr("看不到了，可能已经删除。")
         case "has_replies": tr("已经有朋友赞过或评论过，不能改成广场。想公开，请重新发一条。")

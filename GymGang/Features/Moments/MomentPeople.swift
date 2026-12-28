@@ -23,6 +23,7 @@ struct MomentPersonView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 PersonCard(person: shown).padding(.horizontal, 14)
                 buttons.padding(.horizontal, 20).padding(.vertical, 8)
+                if !isMe, page != nil { PersonRoutines(person: shown).padding(.bottom, 8) }
                 if let error, ids.isEmpty { Text(error.localizedDescription).foregroundStyle(Color.ink2).padding(20) }
                 let list = ids.compactMap { store.posts[$0] }
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, post in
@@ -166,7 +167,7 @@ struct MomentPermissionsView: View {
                         toggle(tr("不让 TA 看我的朋友圈"), settings.hidesMine) { $0.hidesMine = $1 }
                         toggle(tr("不看 TA 的朋友圈"), settings.mutes) { $0.mutes = $1 }
                     }
-                    Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.top, 10)
+                    Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。") + tr("不让 TA 看时，你的训练模板 TA 也看不到。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.top, 10)
                 }
                 RowGroup {
                     danger(tr("加入黑名单"), .block)
@@ -426,6 +427,7 @@ struct MomentSettingsView: View {
                     SmallHeader(tr("自动发到"))
                     RowGroup { ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } } }
                 }
+                ShareRoutinesSetting()
                 if let me = store.me {
                     SmallHeader(tr("允许看多久以前的"))
                     RowGroup { ForEach(Self.ranges, id: \.0) { days, title in RadioRow(title: title, isOn: me.profile.lookBackDays == days) { Task { await store.setLookBack(days) } } } }

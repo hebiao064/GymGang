@@ -78,7 +78,10 @@ struct PlanTemplateView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(template.displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { KeyboardDismissToolbar() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { FavoritePlanButton(key: template.key) }
+            KeyboardDismissToolbar()
+        }
         .bottomBar {
             if template.isStrengthCycle, !maxes.isComplete { Text(tr("先填写三个动作的 1RM")).font(.footnote).foregroundStyle(Color.ink2) }
             Button(programs.first?.sourceKey == template.key ? tr("重新启用计划") : tr("启用计划")) { activating = true }

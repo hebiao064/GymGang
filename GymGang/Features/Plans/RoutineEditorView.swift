@@ -59,6 +59,7 @@ struct RoutineEditorView: View {
                 } footer: {
                     Text(tr("点动作展开设置，按住拖动可以排序。重量填 0 时沿用上次训练的重量。"))
                 }
+                ShareRoutineSection(routine: routine)
                 if !items.isEmpty {
                     Section(tr("涉及肌群")) { MuscleSetsView(sets: PlanMath.muscleSets(routine.shares)).padding(.vertical, 8) }
                 }
@@ -98,7 +99,11 @@ struct RoutineEditorView: View {
                     if !name.isEmpty { routine.folder = name }
                 }
             }
-            .onDisappear(perform: save)
+            .onAppear { SharedRoutineStore.shared.isEditing = true }
+            .onDisappear {
+                save()
+                SharedRoutineStore.shared.isEditing = false
+            }
         }
     }
 

@@ -129,12 +129,17 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   moment("DELETE", `friends/${id}`, (c, s) => moments.leave(s.userID, c.params[0]!));
   moment("POST", "reports", async (c, s) => { moments.report(s.userID, parseReport(await readJSON(c.req))); return {}; }, reportLimit);
 
-  // 给好友看的训练模板，规则见 routines.ts。写的接口只认登录的人，没有写别人的
+  // 给朋友看的训练模板，规则见 routines.ts。写的接口只认登录的人，没有写别人的
   moment("GET", "routines", (c, s) => routines.friends(s.userID, parsePage(c.url.searchParams, 50)));
   moment("GET", "routines/mine", (_, s) => routines.mine(s.userID));
   moment("PUT", "routines/mine", async (c, s) => routines.setAll(s.userID, parseSharing(await readJSON(c.req))), routineLimit);
   moment("GET", "routines/favorites", (_, s) => routines.favorites(s.userID));
-  moment("PUT", `routines/${id}`, async (c, s) => routines.save(s.userID, c.params[0]!, parseRoutine(await readJSON(c.req))), routineLimit);
+  moment("PUT", `routines/${id}`, async (c, s) => {
+    const body = await readJSON(c.req);
+    if (!("on" in body)) return routines.save(s.userID, c.params[0]!, parseRoutine(body));
+    routines.setOne(s.userID, c.params[0]!, parseSharing(body));
+    return {};
+  }, routineLimit);
   moment("DELETE", `routines/${id}`, (c, s) => { routines.remove(s.userID, c.params[0]!); return {}; });
   moment("GET", `people/${id}/routines`, (c, s) => routines.of(s.userID, c.params[0]!));
   moment("GET", `people/${id}/routines/${id}`, (c, s) => routines.one(s.userID, c.params[0]!, c.params[1]!));

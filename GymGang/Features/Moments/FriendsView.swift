@@ -60,7 +60,7 @@ struct FriendsView: View {
                 }
                 let friends = list?.friends ?? saved
                 if friends.isEmpty { if list != nil { lonely } } else { week(friends) }
-                // 「朋友的模板」放在这里
+                FriendRoutinesSection { path.append(.routines) }
                 if let blocked = list?.blocked, !blocked.isEmpty {
                     SmallHeader(tr("黑名单"))
                     VStack(spacing: 0) {
@@ -73,8 +73,12 @@ struct FriendsView: View {
             .padding(.top, 4)
             .padding(.bottom, 24)
         }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            await SharedRoutineStore.shared.loadFriends()
+        }
         .task { await load() }
+        .task { await SharedRoutineStore.shared.loadFriends() }
         // 从邀请链接加了朋友，回到这页要看得到
         .onChange(of: path.isEmpty) { if path.isEmpty { Task { await load() } } }
     }

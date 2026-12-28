@@ -251,8 +251,11 @@ final class GymGangUITests: XCTestCase {
     }
 
     @MainActor
-    func testDiscardWorkout() {
-        let app = launch("-openWorkout", "YES")
+    func testDiscardWorkout() { discard(launch("-openWorkout", "YES")) }
+
+    /// 放弃演示数据里没练完的那场
+    @MainActor
+    private func discard(_ app: XCUIApplication) {
         let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '推日，训练时长'")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: wait))
         title.tap()
@@ -666,6 +669,146 @@ final class GymGangUITests: XCTestCase {
         tap(app.buttons["scope"], until: plaza)
         XCTAssertFalse(plaza.isEnabled)
         snap("scope-locked")
+    }
+
+    /// 登录后模板默认给朋友看 → 关掉一个、全部关掉 → 换成朋友的手机：看到、存成自己的、直接开练
+    @MainActor
+    func testShareRoutines() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let id = UUID().uuidString.prefix(6).lowercased(), login = "sharer-\(id)", friendLogin = "friend-\(id)"
+        let me = try await Person(login, name: "阿哲\(id)"), friend = try await Person(friendLogin, name: "小满\(id)"), stranger = try await Person("stranger-\(id)", name: "路人")
+        try await me.call("PUT", "/v1/moments/friends/\(friend.id)")
+        try await friend.call("POST", "/v1/moments/friends/\(me.id)/accept")
+        /// 朋友那边看到的模板名
+        func seen(by person: Person, _ expected: Set<String>, line: UInt = #line) async throws {
+            var names: Set<String> = []
+            for _ in 0..<40 {
+                names = Set((try await person.call("GET", "/v1/moments/people/\(me.id)/routines")["routines"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String })
+                if names == expected { return }
+                try await Task.sleep(for: .seconds(0.5))
+            }
+            XCTAssertEqual(names, expected, line: line)
+        }
+
+        var app = launch("-server", Self.server, "-devLogin", login)
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        try await seen(by: friend, ["推日", "拉日", "腿日", "居家哑铃"])
+        try await seen(by: stranger, [])
+        // 单个关掉
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日'")).firstMatch, edit = app.navigationBars.buttons["编辑"], toggle = app.switches["shareRoutine"].firstMatch
+        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        tap(tile, until: edit)
+        tap(edit, until: app.navigationBars["编辑模板"])
+        for _ in 0..<4 where !(toggle.exists && toggle.isHittable) { app.swipeUp() }
+        XCTAssertEqual(toggle.value as? String, "1", "默认给朋友看")
+        snap("share-one")
+        toggle.switches.firstMatch.tap()
+        try await seen(by: friend, ["推日", "腿日", "居家哑铃"])
+        tap(app.navigationBars["编辑模板"].buttons["完成"], until: app.staticTexts["仅自己"])
+        snap("only-me")
+        // 总开关
+        app.tabBars.buttons["我的"].tap()
+        let all = app.switches["shareRoutines"].firstMatch
+        tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '朋友圈' AND label != '朋友圈'")).firstMatch, until: all)
+        XCTAssertEqual(all.value as? String, "1")
+        snap("share-all")
+        all.switches.firstMatch.tap()
+        try await seen(by: friend, [])
+        all.switches.firstMatch.tap()
+        try await seen(by: friend, ["推日", "腿日", "居家哑铃"])
+        app.terminate()
+
+        // 朋友的手机
+        app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", friendLogin)
+        // 演示数据里有一场没练完的，先放弃，才能开始新的
+        discard(app)
+        app.tabBars.buttons["朋友"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", me.name)).firstMatch, friendTile = app.buttons.matching(NSPredicate(format: "identifier == 'friendRoutine' AND label BEGINSWITH '腿日'")).firstMatch
+        XCTAssertTrue(friendTile.waitForExistence(timeout: wait))
+        snap("friends-page")
+        tap(row, until: app.staticTexts["TA 的模板"])
+        snap("friend-profile")
+        let save = app.buttons["saveRoutine"], start = app.buttons["startFriendRoutine"]
+        tap(friendTile, until: save)
+        XCTAssertTrue(app.staticTexts["直接开练"].exists || start.exists)
+        app.swipeUp()
+        snap("three-buttons")
+        // 演示数据里自己也有一样的，会认出来；登录后可能刚把自己的休息换成推荐值，就不一样了，先存一份
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '已经放进'")).firstMatch
+        if save.label == "存成我的" { tap(save, until: saved) }
+        XCTAssertEqual(save.label, "已存成我的")
+        tap(save, until: app.alerts.buttons["再存一份"])
+        snap("save-again")
+        app.alerts.buttons["再存一份"].tap()
+        XCTAssertTrue(saved.waitForExistence(timeout: wait))
+        snap("saved")
+        tap(start, until: app.staticTexts["setTitle"])
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '深蹲'")).firstMatch.exists)
+        snap("started")
+    }
+
+    /// 收藏：放进「训练 → 收藏」，朋友改了跟着变，关掉了就拿掉并说明，存成自己的还在；朋友自己建的动作能带过来。官方计划也能收藏
+    @MainActor
+    func testFavoriteFriendRoutine() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let id = UUID().uuidString.prefix(6).lowercased(), login = "fan-\(id)", routine = UUID().uuidString.lowercased()
+        let me = try await Person(login, name: "小满"), friend = try await Person("coach-\(id)", name: "阿哲")
+        try await me.call("PUT", "/v1/moments/friends/\(friend.id)")
+        try await friend.call("POST", "/v1/moments/friends/\(me.id)/accept")
+        let bench: [String: Any] = ["key": "bench_press", "name": "杠铃卧推", "muscle": "chest", "subMuscle": "", "secondary": ["triceps"], "equipment": "barbell", "mode": "weightReps", "sets": 4, "warmupSets": 1, "reps": 6, "weightsKg": [100, 100, 100, 100], "durationSeconds": 0, "distanceMeters": 0, "restSeconds": 180, "superset": 0]
+        let own = bench.merging(["key": "", "name": "阿哲的绳索夹胸", "equipment": "cable", "warmupSets": 0, "reps": 15, "weightsKg": [Double](), "restSeconds": 60]) { $1 }
+        func share(_ name: String) async throws { try await friend.call("PUT", "/v1/moments/routines/\(routine)", ["name": name, "items": [bench, own]]) }
+        try await share("上胸")
+
+        let app = launch("-server", Self.server, "-devLogin", login)
+        // 底部标签也叫「我的」
+        let mine = app.scrollViews.buttons["我的"].firstMatch, shelf = app.buttons["收藏"].firstMatch, all = app.buttons["看朋友的模板"], favorite = app.buttons["favorite"], close = app.navigationBars.buttons["关闭"]
+        func tile(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "identifier == 'friendRoutine' AND label BEGINSWITH %@", name)).firstMatch }
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        tap(shelf, until: all)
+        snap("favorites-empty")
+        for _ in 0..<4 where !all.isHittable { app.swipeUp() }
+        tap(all, until: tile("上胸"))
+        snap("friend-routines")
+        tap(tile("上胸"), until: favorite)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '阿哲的绳索夹胸'")).firstMatch.exists)
+        favorite.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'favorite' AND label == '已收藏'")).firstMatch.waitForExistence(timeout: wait))
+        let save = app.buttons["saveRoutine"]
+        XCTAssertEqual(save.label, "存成我的")
+        app.swipeUp()
+        snap("preview-new")
+        tap(save, until: app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '已经放进'")).firstMatch)
+        tap(close, until: app.navigationBars["朋友的模板"])
+
+        // 朋友改了名字，收藏跟着变
+        try await share("上胸 新版")
+        app.navigationBars["朋友的模板"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        tap(app.buttons["官方"].firstMatch, until: app.buttons.matching(NSPredicate(format: "label CONTAINS '每周'")).firstMatch)
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS '每周'")).firstMatch
+        for _ in 0..<4 where !plan.isHittable { app.swipeUp() }
+        let star = app.navigationBars.buttons["收藏"]
+        tap(plan, until: app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'收藏', '取消收藏'}")).firstMatch)
+        // 收藏存在设置里，上一次测试的可能还在
+        if app.navigationBars.buttons["取消收藏"].exists { app.navigationBars.buttons["取消收藏"].tap() }
+        tap(star, until: app.navigationBars.buttons["取消收藏"])
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(shelf, until: tile("上胸 新版"))
+        XCTAssertTrue(plan.exists, "官方的也在收藏里")
+        snap("favorites")
+
+        // 朋友关掉了：拿掉并说明，自己存的还在
+        try await friend.call("PUT", "/v1/moments/routines/\(routine)", ["on": false])
+        mine.tap()
+        let gone = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已从收藏里拿掉'")).firstMatch
+        tap(shelf, until: gone)
+        XCTAssertFalse(tile("上胸").exists)
+        snap("favorites-gone")
+        app.buttons["知道了"].tap()
+        XCTAssertTrue(gone.waitForNonExistence(timeout: wait))
+        tap(mine, until: app.buttons.matching(NSPredicate(format: "label BEGINSWITH '上胸'")).firstMatch)
+        snap("mine")
     }
 
     /// 练完默认发到广场 → 广场上看得到 → 赞、评论 → 删除

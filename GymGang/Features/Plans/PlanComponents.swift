@@ -10,6 +10,8 @@ enum StartRequest {
     case day(ProgramDay)
     /// 不启用计划，只练某一天的内容
     case planned(String, [PlannedExercise])
+    /// 朋友的模板，不先存
+    case shared(SharedRoutine)
 }
 
 private struct StartTrainingModifier: ViewModifier {
@@ -45,6 +47,7 @@ extension Session {
         case .routine(let routine): WorkoutService.start(routine: routine, in: context)
         case .day(let day): WorkoutService.start(name: day.title, planned: day.items, programDay: day, in: context)
         case .planned(let name, let items): WorkoutService.start(name: name, planned: items, in: context)
+        case .shared(let routine): WorkoutService.start(name: routine.content.name, planned: SharedRoutineLibrary.plan(routine, in: context), in: context)
         }
     }
 }

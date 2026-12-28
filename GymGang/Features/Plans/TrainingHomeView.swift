@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-enum TrainingRoute: Hashable { case day(ProgramDay), workout(UUID), routines, program(Program), template(PlanTemplate), guide, past }
+enum TrainingRoute: Hashable { case day(ProgramDay), workout(UUID), routines, friendRoutines, program(Program), template(PlanTemplate), guide, past }
 
 /// 「训练」：今天练什么，一个按钮开始；下面是模板
 struct TrainingHomeView: View {
@@ -19,6 +19,7 @@ struct TrainingHomeView: View {
                 case .day(let day): ProgramDayView(day: day)
                 case .workout(let id): HistoryWorkoutPage(id: id)
                 case .routines: RoutinesHomeView()
+                case .friendRoutines: FriendRoutinesView()
                 case .program(let program): ActiveProgramView(program: program)
                 case .template(let template): PlanTemplateView(template: template)
                 case .guide: PlanGuideView()
@@ -53,12 +54,13 @@ private struct TrainingHome: View {
     @State private var previewing: Routine?
     @State private var editing: Routine?
     @State private var building = false
+    @State private var problem: String?
     @State private var importing = false
     /// 预览关掉以后再做，两个弹窗不能叠着开
     @State private var afterPreview: (() -> Void)?
 
-    /// 模板的几个来源。以后「收藏」（朋友的模板）加在「我的」和「官方」中间
-    private enum Shelf: Hashable { case mine, official }
+    /// 模板的几个来源
+    private enum Shelf: Hashable { case mine, favorites, official }
 
     init(today: Date) {
         self.today = today
@@ -104,9 +106,10 @@ private struct TrainingHome: View {
                 .padding(.top, 16)
                 // 有自己模板的人先看模板，新用户先看官方的
                 let shown = shelf ?? (routines.isEmpty ? .official : .mine)
-                TextTabs(title: tr("模板"), options: [(.mine, tr("我的", "templates")), (.official, tr("官方"))], selection: Binding(get: { shown }, set: { shelf = $0 })).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+                TextTabs(title: tr("模板"), options: [(.mine, tr("我的", "templates")), (.favorites, tr("收藏", "list")), (.official, tr("官方"))], selection: Binding(get: { shown }, set: { shelf = $0 })).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
                 switch shown {
                 case .mine: mine
+                case .favorites: FavoriteShelf()
                 case .official: PlanShelf(building: $building)
                 }
             }
@@ -115,6 +118,7 @@ private struct TrainingHome: View {
         }
         .pageBackground()
         .startsTraining($request)
+        .problemAlert($problem)
         .navigationDestination(isPresented: $building) { PlanBuilderView() }
         .routineImporter(isPresented: $importing) { shelf = .mine }
         .sheet(item: $previewing, onDismiss: {
@@ -300,13 +304,14 @@ private struct TrainingHome: View {
                 ForEach(routines) { routine in
                     let items = routine.sortedItems, first = items.first
                     Button { if items.isEmpty { editing = routine } else { previewing = routine } } label: {
-                        FigureTile(title: routine.displayName, detail: [items.isEmpty ? tr("还没有动作") : tr("\(items.count) 个动作"), lastDates[routine.name].map(ago)].compactMap { $0 }.joined(separator: tr("，")),
+                        FigureTile(title: routine.displayName, detail: [items.isEmpty ? tr("还没有动作") : tr("\(items.count) 个动作"), lastDates[routine.name].map(ago)].compactMap { $0 }.joined(separator: tr("，")), badge: SharedRoutineStore.shared.isShared(routine) == false ? tr("仅自己") : "",
                                    subject: items.lazy.compactMap { $0.exercise.flatMap { MotionSubject($0) } }.first, load: GearLoad(exercise: first?.exercise, kg: first.flatMap { $0.weightKg > 0 ? $0.weightKg : nil }, unit: unit))
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
                         if !items.isEmpty { Button(tr("开始"), systemImage: "play") { request = .routine(routine) } }
                         Button(tr("编辑"), systemImage: "pencil") { editing = routine }
+                        ShareRoutineButton(routine: routine) { problem = $0 }
                     }
                 }
             }

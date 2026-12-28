@@ -26,7 +26,7 @@ Under **Profile → Voice**, you can choose Claude or GPT to handle several chan
 
 Your API key stays in this iPhone’s Keychain, excluded from sync and backups. The phone sends the transcript, current workout, plan and exercise list directly to the provider. It leaves out the recording, body measurements, food log, name and account details.
 
-**Moments shares finished workouts publicly by default** when you’re signed in. You can turn off automatic posting, share with friends or pick individual people. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
+**Moments shares finished workouts publicly by default** when you’re signed in. You can turn off automatic posting, share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
 
 The food log is off by default. Nutrition and calorie estimates are approximate. GymGang doesn’t provide medical advice.
 
