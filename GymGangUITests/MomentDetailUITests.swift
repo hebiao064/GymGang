@@ -153,11 +153,11 @@ final class MomentDetailUITests: XCTestCase {
         app.navigationBars["详情"].buttons.firstMatch.tap()
         // 个人页窄一些
         XCTAssertTrue(app.navigationBars["详情"].waitForNonExistence(timeout: wait))
-        // 滑到标题栏后面的头像也算点得到，点下去却没反应，先往回滑到露出来
-        let authors = app.descendants(matching: .any).matching(NSPredicate(format: "label == '看阿哲的朋友圈'"))
-        func author() -> XCUIElement? { authors.allElementsBoundByIndex.first { (130..<(screen - 150)).contains($0.frame.minY) } }
-        for _ in 0..<4 where author() == nil { app.swipeDown(velocity: .slow) }
-        try XCTUnwrap(author()).tap()
+        // 服务器上还有前几次跑出来的阿哲，要从这次发的动态里找；滑到标题栏后面的头像点了没反应，先往回滑到露出来
+        let post = app.descendants(matching: .any).matching(identifier: "moment").containing(NSPredicate(format: "label == %@", "1 个动作 \(id)")).firstMatch
+        let author = post.descendants(matching: .any)["看阿哲的朋友圈"].firstMatch
+        for _ in 0..<4 where !(author.exists && author.frame.minY > 130) { app.swipeDown(velocity: .slow) }
+        author.tap()
         // 个人页整行能点，里面的文字算按钮
         XCTAssertTrue(app.descendants(matching: .any)["13 个动作 \(id)"].firstMatch.waitForExistence(timeout: wait))
         snap("cards-person")
