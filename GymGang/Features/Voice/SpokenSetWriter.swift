@@ -38,6 +38,7 @@ enum SpokenSetWriter {
         fileprivate var changed: [(set: SetEntry, old: SetValues)] = []
         fileprivate var completed: [SetEntry] = []
         fileprivate var added: [SetEntry] = []
+        var first: SetEntry? { completed.first }
     }
 
     /// 依次填进还没做的组，不够就加组，并从最后一组开始休息

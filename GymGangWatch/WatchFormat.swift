@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension Color {
-    /// 与手机 App 的强调色一致
-    static let brand = Color(red: 0x39 / 255, green: 0x87 / 255, blue: 0xE5 / 255)
-}
-
 /// 重量单位，换算与手机一致
 enum WatchUnit: String {
     case kg, jin, lb
@@ -26,6 +21,15 @@ enum WatchUnit: String {
     func number(_ kg: Double) -> String { plainNumber(fromKg(kg)) }
     /// 12345 → "1.2万 kg"
     func volume(_ kg: Double) -> String { "\(WidgetSnapshot.compact(fromKg(kg))) \(label)" }
+}
+
+extension WatchLibrary {
+    /// 单侧要挂的片。不是杠铃动作或还没到杆重时为空
+    func plates(_ key: String, kg: Double) -> [Double]? {
+        guard let bar = exercise(key)?.bar else { return nil }
+        let isPounds = unit == WatchUnit.lb.rawValue, scale = isPounds ? WatchUnit.lb : .kg
+        return PlateCalculator.solve(target: scale.fromKg(kg), bar: scale.fromKg(bar), plates: PlateRack.plates(isPounds: isPounds, missing: missingPlates))?.perSide ?? []
+    }
 }
 
 /// 最多两位小数，去掉多余的 0
@@ -74,11 +78,11 @@ extension WatchEntry {
         return tr("第 \(sets.prefix(index + 1).filter { $0.values.kindTitle == nil }.count) 组")
     }
 
-    /// 「第 2/4 组」「热身 1/2」；热身组和其他组分开数
-    func progress(of set: WatchSet) -> String {
+    /// 「第 2 组」和「共 4 组」；热身组和其他组分开数
+    func position(of set: WatchSet) -> (title: String, total: String) {
         let same = sets.filter { $0.values.isWarmup == set.values.isWarmup }
-        let text = "\((same.firstIndex { $0.id == set.id } ?? 0) + 1)/\(same.count)"
-        return set.values.isWarmup ? tr("热身 \(text)") : tr("第 \(text) 组")
+        let n = (same.firstIndex { $0.id == set.id } ?? 0) + 1
+        return set.values.isWarmup ? (tr("热身 \(n)"), tr("共 \(same.count) 组热身")) : (tr("第 \(n) 组"), tr("共 \(same.count) 组"))
     }
 }
 
@@ -120,9 +124,10 @@ enum SetField: Hashable, CaseIterable {
         }
     }
 
-    func step(_ mode: WatchMode, unit: WatchUnit) -> Double {
+    func step(_ mode: WatchMode, unit: WatchUnit, isBarbell: Bool = false) -> Double {
         switch self {
-        case .weight: unit.step
+        // 杠铃两边一起加片，和手机上的加减一样大
+        case .weight: isBarbell ? LoadStep.size(isPounds: unit == .lb, isJin: unit == .jin) : unit.step
         case .reps: 1
         case .seconds: mode == .cardio ? 60 : 5
         case .distance: 0.1

@@ -9,6 +9,8 @@ enum LiveActivityController {
     private static var workoutName = ""
     private static var workoutStart: Date?
     private static var voice: RestActivityAttributes.Voice?
+    /// 现在该做的动作和第几组
+    static var step: (() -> (exercise: String, detail: String)?)?
     /// 更新要按顺序执行，否则「结束」可能被更早的「更新」盖掉
     private static var queue: Task<Void, Never>?
 
@@ -27,7 +29,8 @@ enum LiveActivityController {
         #endif
         guard UIApplication.shared.applicationState == .active else { return }
         endAll(RestActivity.activities)
-        request(.init(exercise: "", detail: ""), staleDate: nil)
+        let step = step?()
+        request(.init(exercise: step?.exercise ?? "", detail: step?.detail ?? ""), staleDate: nil)
     }
 
     /// 休息开始、调整时传入休息；休息结束传 nil，回到「训练中」
@@ -53,11 +56,12 @@ enum LiveActivityController {
         endAll(expired)
         let current = active.first { activity in !expired.contains { $0.id == activity.id } }
 
+        let step = rest == nil ? step?() : nil
         let state = RestActivityAttributes.ContentState(
             restEnd: rest.flatMap { $0.isCountUp ? nil : $0.end },
             restStart: rest?.start,
-            exercise: rest?.title ?? current?.content.state.exercise ?? "",
-            detail: rest.map(detail) ?? "",
+            exercise: rest?.title ?? step?.exercise ?? "",
+            detail: rest.map(detail) ?? step?.detail ?? "",
             voice: voice)
         let staleDate = rest.flatMap { $0.isCountUp ? nil : $0.end }
         if let current {
@@ -76,6 +80,7 @@ enum LiveActivityController {
     }
 
     private static func detail(_ rest: RestTimer.Rest) -> String {
+        if let next = rest.next { return tr("接下来\(next)") }
         guard rest.alerts else { return "" }
         return (rest.isCountUp ? tr("提醒时间") : tr("共")) + spokenDuration(Int(rest.total.rounded()))
     }

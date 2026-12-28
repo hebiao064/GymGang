@@ -47,12 +47,11 @@ struct PlanBuilderView: View {
         }
         .navigationTitle(tr("智能定制"))
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            WideButton(title: tr("生成计划"), systemImage: "wand.and.stars") {
+        .bottomBar {
+            Button(tr("生成计划")) {
                 request.seed = 0
                 preview = request
             }
-            .padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
         }
         .navigationDestination(item: $preview) { PlanPreviewView(request: $0) }
     }
@@ -191,11 +190,7 @@ struct PlanPreviewView: View {
                     .disabled(days.isEmpty)
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            if !days.isEmpty {
-                WideButton(title: tr("启用计划")) { activating = true }.padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
-            }
-        }
+        .bottomBar { if !days.isEmpty { Button(tr("启用计划")) { activating = true } } }
         .alert(tr("重新生成？"), isPresented: $confirmRegenerate) {
             Button(tr("取消"), role: .cancel) {}
             Button(tr("重新生成"), role: .destructive, action: regenerate)

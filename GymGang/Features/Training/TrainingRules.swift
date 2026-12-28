@@ -28,47 +28,6 @@ enum WarmupPlan {
     static func stepKg(_ unit: WeightUnit) -> Double { unit == .lb ? unit.toKg(5) : 2.5 }
 }
 
-/// 杠铃片计算。目标、杠重、片重用同一单位即可（kg 或 lb）。
-enum PlateCalculator {
-    struct Result: Equatable {
-        /// 单侧的片，从大到小
-        var perSide: [Double]
-        /// 实际能配出的总重，不超过目标
-        var total: Double
-    }
-
-    static let kgPlates: [Double] = [25, 20, 15, 10, 5, 2.5, 1.25, 0.5]
-    static let lbPlates: [Double] = [45, 35, 25, 10, 5, 2.5, 1.25]
-
-    /// 目标小于杠重时返回 nil
-    static func solve(target: Double, bar: Double, plates: [Double]) -> Result? {
-        guard target.isFinite, bar >= 0, target < 5000, target + 1e-6 >= bar else { return nil }
-        let step = 0.25
-        let goal = Int(((target - bar) / 2 / step + 1e-6).rounded(.down))
-        let sizes = plates.map { Int(($0 / step).rounded()) }.filter { $0 > 0 }.sorted(by: >)
-        guard goal > 0, !sizes.isEmpty else { return Result(perSide: [], total: bar) }
-
-        // 求恰好凑出每个重量的最少片数。片不齐时从大到小硬凑会配不出来，例如只有 20 和 15 时的单侧 30。
-        var count = [Int](repeating: .max, count: goal + 1)
-        var used = [Int](repeating: 0, count: goal + 1)
-        count[0] = 0
-        for weight in 1...goal {
-            for size in sizes where size <= weight && count[weight - size] != .max && count[weight - size] + 1 < count[weight] {
-                count[weight] = count[weight - size] + 1
-                used[weight] = size
-            }
-        }
-        var rest = count.lastIndex { $0 != .max } ?? 0
-        let total = bar + Double(rest) * step * 2
-        var perSide: [Double] = []
-        while rest > 0 {
-            perSide.append(Double(used[rest]) * step)
-            rest -= used[rest]
-        }
-        return Result(perSide: perSide.sorted(by: >), total: total)
-    }
-}
-
 enum SupersetRule {
     struct Progress {
         var done: Int

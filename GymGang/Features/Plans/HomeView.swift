@@ -1,9 +1,9 @@
 import SwiftData
 import SwiftUI
 
-/// 「训练」页：内置计划 / 个人模板
+/// 从训练库进来：内置计划 / 个人模板
 struct PlansHomeView: View {
-    private enum Page { case library, routines }
+    enum Page { case library, routines }
 
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
@@ -14,6 +14,8 @@ struct PlansHomeView: View {
     @State private var showBuilder = false
     @State private var sorting = false
 
+    init(showing page: Page? = nil) { _page = State(initialValue: page) }
+
     var body: some View {
         Group {
             switch page {
@@ -22,11 +24,11 @@ struct PlansHomeView: View {
             case nil: Color.clear
             }
         }
-        .navigationTitle(tr("训练"))
+        .navigationTitle(tr("计划和模板"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Picker(tr("训练"), selection: Binding(get: { page ?? .library }, set: { page = $0 })) {
+                Picker(tr("计划和模板"), selection: Binding(get: { page ?? .library }, set: { page = $0 })) {
                     Text(tr("内置计划")).tag(Page.library)
                     Text(tr("个人模板")).tag(Page.routines)
                 }

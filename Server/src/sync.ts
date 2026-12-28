@@ -11,7 +11,11 @@ import { HttpError, Lock } from "./http.ts";
 /** 服务器不关心内容，只认得分类名。App 新增分类时要在这里加上 */
 const KINDS = new Set<string>(["exercise", "routine", "program", "workout", "food", "foodLog", "water", "fasting", "metric", "draft", "prefs", ...OPTIONAL_KINDS]);
 const SHA = /^[0-9a-f]{64}$/;
-const IMAGE_KINDS = ["exercise", "food", "photo"];
+const IMAGE_KINDS = ["exercise", "food", "photo", "moment"];
+/** 记录、动态或头像还在用这张图（blobs b） */
+const IN_USE = `(EXISTS (SELECT 1 FROM record_blobs r WHERE r.user_id = b.user_id AND r.sha = b.sha)
+  OR EXISTS (SELECT 1 FROM post_photos WHERE user_id = b.user_id AND sha = b.sha) OR EXISTS (SELECT 1 FROM post_photos WHERE user_id = b.user_id AND thumb = b.sha)
+  OR EXISTS (SELECT 1 FROM profiles WHERE user_id = b.user_id AND avatar = b.sha))`;
 const MAX_BODY = 2 * 1024 * 1024;
 export const MAX_BLOB = 12 * 1024 * 1024;
 /** 每条记录除内容外大约占用的空间，删除标记也算 */
@@ -165,7 +169,9 @@ export class Sync {
         check(known ? 0 : size);
         await rename(temp, join(folder, sha));
         transaction(this.db, () => {
-          if (known || !this.db.prepare("SELECT 1 FROM users WHERE id = ?").get(userID)) return;
+          // 又传了一次说明马上要用，从现在起再留一天；敏感分类关掉时要能找到它
+          if (known) return void this.db.prepare("UPDATE blobs SET created_at = ?1, kind = iif(?2, ?3, kind) WHERE user_id = ?4 AND sha = ?5").run(Date.now(), Number((OPTIONAL_KINDS as readonly string[]).includes(kind)), kind, userID, sha);
+          if (!this.db.prepare("SELECT 1 FROM users WHERE id = ?").get(userID)) return;
           this.db.prepare("INSERT INTO blobs (user_id, sha, bytes, created_at, kind) VALUES (?, ?, ?, ?, ?)").run(userID, sha, size, Date.now(), kind);
           this.db.prepare("UPDATE users SET bytes = bytes + ? WHERE id = ?").run(size, userID);
         });
@@ -173,12 +179,12 @@ export class Sync {
     } finally { await rm(temp, { force: true }); }
   }
 
-  async sendBlob(userID: string, sha: string, res: ServerResponse): Promise<void> {
+  async sendBlob(userID: string, sha: string, res: ServerResponse, type = "application/octet-stream"): Promise<void> {
     if (!this.db.prepare("SELECT 1 FROM blobs WHERE user_id = ? AND sha = ?").get(userID, sha)) throw new HttpError(404, "not_found");
     const file = await open(join(this.blobDir, userID, sha)).catch(() => { throw new HttpError(404, "not_found"); });
     // 对方可能随时断开，文件一定要关上
     try {
-      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": (await file.stat()).size, "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
+      res.writeHead(200, { "content-type": type, "content-length": (await file.stat()).size, "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
       await pipeline(file.createReadStream({ autoClose: false }), res);
     } finally { await file.close(); }
   }
@@ -188,8 +194,7 @@ export class Sync {
   }
   private async removeUnusedNow(userID: string, shas: Set<string>): Promise<void> {
     const gone = transaction(this.db, () => [...shas].filter((sha) => {
-      if (this.db.prepare("SELECT 1 FROM record_blobs WHERE user_id = ? AND sha = ?").get(userID, sha)) return false;
-      const row = this.db.prepare("DELETE FROM blobs WHERE user_id = ? AND sha = ? RETURNING bytes").get(userID, sha) as { bytes: number } | undefined;
+      const row = this.db.prepare(`DELETE FROM blobs AS b WHERE b.user_id = ? AND b.sha = ? AND NOT ${IN_USE} RETURNING bytes`).get(userID, sha) as { bytes: number } | undefined;
       if (row) this.db.prepare("UPDATE users SET bytes = bytes - ? WHERE id = ?").run(row.bytes, userID);
       return Boolean(row);
     }));
@@ -208,9 +213,9 @@ export class Sync {
     }
   }
 
-  /** 传上来却一直没有记录引用的图片，一天后清掉 */
+  /** 传上来却一直没用上的，或者动态删掉后没人用的图片，一天后清掉 */
   async sweep(now = Date.now()): Promise<void> {
-    const rows = this.db.prepare("SELECT user_id, sha FROM blobs b WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM record_blobs r WHERE r.user_id = b.user_id AND r.sha = b.sha)").all(now - 86_400_000) as { user_id: string; sha: string }[];
+    const rows = this.db.prepare(`SELECT user_id, sha FROM blobs b WHERE created_at < ? AND NOT ${IN_USE}`).all(now - 86_400_000) as { user_id: string; sha: string }[];
     for (const { user_id, sha } of rows) await this.removeUnused(user_id, new Set([sha]));
   }
 }

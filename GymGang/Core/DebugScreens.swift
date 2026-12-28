@@ -11,12 +11,16 @@ struct DebugScreen: View {
     @Query(filter: #Predicate<Program> { $0.isActive }) private var programs: [Program]
 
     static let names = ["today", "stats", "reports", "exercise", "workoutDetail", "workoutEditor", "poster", "routine", "diet", "body", "cycle", "interval", "coach", "video", "profile", "musclemap",
-                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "water", "fasting", "dietTrends", "dietGoal", "foodPicker", "health", "photos", "bodyMetric", "settings", "backup", "coachStats", "account", "lostWorkout"]
+                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "water", "fasting", "dietTrends", "dietGoal", "foodPicker", "health", "photos", "bodyMetric", "settings", "backup", "coachStats", "account", "lostWorkout",
+                        "voice", "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat"]
 
     var body: some View {
+        if name == "profile" { ProfileView() } else { stack }
+    }
+    private var stack: some View {
         NavigationStack {
             switch name {
-            case "today": TodayTrainingView()
+            case "today": TodayView()
             case "stats": StatsView()
             case "reports": ReportsView()
             case "exercise": if let e = exercises.first(where: { $0.seedKey == UserDefaults.standard.string(forKey: "key") ?? "bench_press" }) { ExerciseDetailView(exercise: e) }
@@ -30,7 +34,6 @@ struct DebugScreen: View {
             case "interval": IntervalTimerView()
             case "coach": CoachHomeView()
             case "video": LiftVideoHomeView()
-            case "profile": ProfileView()
             case "musclemap": MuscleMapView(primary: [.chest], secondary: [.triceps, .shoulders]).frame(height: 360)
             default: more
             }
@@ -40,7 +43,7 @@ struct DebugScreen: View {
     @ViewBuilder private var more: some View {
         Group {
             switch name {
-            case "summary": if let w = workouts.first { WorkoutSummaryView(workout: w, finishDate: w.endedAt ?? .now) {} }
+            case "summary": if let w = workouts.first { WorkoutSummaryView(workout: w) {} }
             case "plates": PlateCalculatorView(equipment: .barbell, weights: [60, 80, 100], initial: 100)
             case "planDetail": if let t = ProgramLibrary.template("strength_9") { PlanTemplateView(template: t) }
             case "planBuilder": PlanBuilderView()
@@ -66,9 +69,42 @@ struct DebugScreen: View {
                 if let w = workouts.first {
                     ScrollView { LostWorkoutCard(lost: LostWorkout(id: "", row: .init(w, entries: []), sets: w.completedSets.count)).padding() }.background(Color(.systemGroupedBackground))
                 }
+            case "voice": VoiceSettingsView()
+            case "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat": DebugMoments(name: name, workout: workouts.first)
             default: Text("未知页面：\(name)")
             }
         }
+    }
+}
+
+/// 朋友圈的页面要先登录：`-devLogin 名字 -server 地址`。`person`、`permissions` 打开第一个朋友。
+private struct DebugMoments: View {
+    let name: String
+    let workout: Workout?
+    @Environment(\.modelContext) private var context
+    @State private var friend: MomentPerson?
+
+    var body: some View {
+        if MomentStore.shared.isSignedIn {
+            switch name {
+            case "friends": MomentFriendsView { _ in }
+            case "notices": MomentNoticesView { _ in }
+            case "momentSettings": MomentSettingsView()
+            case "compose":
+                if let workout { MomentComposeView(compose: compose(workout)) }
+            case "wechat":
+                if let workout { WeChatShareView(place: .timeline, card: MomentCard(workout, until: Date()), date: workout.startedAt, publicPostID: nil) }
+            default:
+                if let friend {
+                    if name == "person" { MomentPersonView(person: friend) { _ in } } else { MomentPermissionsView(person: friend) }
+                } else { ProgressView().task { friend = await FriendsCache.load().first?.person } }
+            }
+        } else { ProgressView().task { if UserDefaults.standard.string(forKey: "devLogin") != nil { AccountStore.shared.start(context.container) } } }
+    }
+    private func compose(_ workout: Workout) -> MomentCompose {
+        var compose = MomentCompose()
+        compose.card = MomentCard(workout, until: Date())
+        return compose
     }
 }
 #endif

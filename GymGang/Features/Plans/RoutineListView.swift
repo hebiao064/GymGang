@@ -34,7 +34,7 @@ struct RoutineListView: View {
                     RunningWorkoutCard(workout: workout)
                 } else {
                     if let lost = AccountStore.shared.lostWorkout { LostWorkoutCard(lost: lost) }
-                    WideButton(title: tr("开始自由训练"), systemImage: "play.fill") { request = .free }
+                    Button(tr("开始自由训练")) { request = .free }.buttonStyle(.main)
                 }
                 if let program = programs.first { ActiveProgramCard(program: program) }
             }
@@ -69,11 +69,7 @@ struct RoutineListView: View {
         .listSectionSpacing(12)
         .contentMargins(.top, 12, for: .scrollContent)
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
-        .safeAreaInset(edge: .bottom) {
-            if sorting {
-                WideButton(title: tr("排好了")) { withAnimation { sorting = false } }.padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
-            }
-        }
+        .bottomBar { if sorting { Button(tr("排好了")) { withAnimation { sorting = false } } } }
         .startsTraining($request)
         .alert(tr("删除「\(deleting?.displayName ?? "")」？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { routine in
             Button(tr("取消"), role: .cancel) {}

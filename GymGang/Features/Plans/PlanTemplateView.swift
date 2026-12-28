@@ -79,15 +79,10 @@ struct PlanTemplateView: View {
         .navigationTitle(template.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { KeyboardDismissToolbar() }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 6) {
-                if template.isStrengthCycle, !maxes.isComplete { Text(tr("先填写三个动作的 1RM")).font(.caption).foregroundStyle(.secondary) }
-                WideButton(title: programs.first?.sourceKey == template.key ? tr("重新启用计划") : tr("启用计划")) { activating = true }
-                    .disabled(template.isStrengthCycle && !maxes.isComplete)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.bar)
+        .bottomBar {
+            if template.isStrengthCycle, !maxes.isComplete { Text(tr("先填写三个动作的 1RM")).font(.footnote).foregroundStyle(Color.ink2) }
+            Button(programs.first?.sourceKey == template.key ? tr("重新启用计划") : tr("启用计划")) { activating = true }
+                .disabled(template.isStrengthCycle && !maxes.isComplete)
         }
         .sheet(isPresented: $activating) { ActivatePlanView(draft: draft, cycle: cycle) { activated = $0 } }
         .navigationDestination(item: $activated) { ActiveProgramView(program: $0) }

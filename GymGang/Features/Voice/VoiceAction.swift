@@ -35,12 +35,14 @@ enum VoiceAction {
 struct VoiceOutcome {
     var note: VoiceLogger.Note
     var entry: WorkoutEntry?
+    /// 刚记上的第一组
+    var set: SetEntry?
     /// 没法撤销时返回 false，例如后面又做了几组
     var undo: (() -> Bool)?
     /// 过了撤销时间才做的事
     var commit: (() -> Void)?
 
-    init(note: VoiceLogger.Note, entry: WorkoutEntry? = nil, undo: (() -> Bool)? = nil) { (self.note, self.entry, self.undo) = (note, entry, undo) }
+    init(note: VoiceLogger.Note, entry: WorkoutEntry? = nil, set: SetEntry? = nil, undo: (() -> Bool)? = nil) { (self.note, self.entry, self.set, self.undo) = (note, entry, set, undo) }
 }
 
 @MainActor
@@ -67,21 +69,26 @@ struct VoiceActionRunner {
         case .skipRest: .init(exercise: tr("休息"), detail: tr("结束休息"))
         case .undo: .init(exercise: "", detail: tr("已撤销"))
         case .finishWorkout: .init(exercise: workout.displayName, detail: tr("结束训练，保存已完成的 \(workout.completedSets.count) 组"))
-        case .history(let exercise, let best): .init(exercise: exercise.displayName, detail: history(exercise, best: best))
+        case .history(let exercise, let best): Self.history(exercise, best: best)
         }
     }
 
     private func summary(_ sets: [SetValues], _ mode: TrackingMode) -> String { SpokenSetWriter.summary(sets, mode: mode, unit: unit) }
 
-    private func history(_ exercise: Exercise, best: Bool) -> String {
-        if best {
-            let sets = exercise.finishedEntries.flatMap(\.sortedSets).filter { $0.isCompleted && $0.kind != .warmup }
-            guard let top = sets.max(by: { ($0.weightKg, $0.reps) < ($1.weightKg, $1.reps) }) else { return tr("还没有记录") }
-            return tr("最好 \(summary([top.values], exercise.mode))")
+    /// 以前的成绩，没在训练时也能问
+    static func history(_ exercise: Exercise, best: Bool) -> VoiceLogger.Note {
+        let unit = UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
+        func answer() -> String {
+            if best {
+                let sets = exercise.finishedEntries.flatMap(\.sortedSets).filter { $0.isCompleted && $0.kind != .warmup }
+                guard let top = sets.max(by: { ($0.weightKg, $0.reps) < ($1.weightKg, $1.reps) }) else { return tr("还没有记录") }
+                return tr("最好 \(SpokenSetWriter.summary([top.values], mode: exercise.mode, unit: unit))")
+            }
+            let sets = WorkoutService.lastSets(exercise)
+            guard !sets.isEmpty else { return tr("还没有记录") }
+            return tr("上次 \(SpokenSetWriter.summary(sets.map(\.values), mode: exercise.mode, unit: unit))")
         }
-        let sets = WorkoutService.lastSets(exercise)
-        guard !sets.isEmpty else { return tr("还没有记录") }
-        return tr("上次 \(summary(sets.map(\.values), exercise.mode))")
+        return .init(exercise: exercise.displayName, detail: answer())
     }
 
     // MARK: - 执行
@@ -95,7 +102,7 @@ struct VoiceActionRunner {
         case .log(let result, let entry):
             guard isHere(entry) else { return nil }
             let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
-            return .init(note: note, entry: entry) { SpokenSetWriter.revert(written, in: context, timer: timer); return true }
+            return .init(note: note, entry: entry, set: written.first) { SpokenSetWriter.revert(written, in: context, timer: timer); return true }
 
         case .logNew(let result, let exercise):
             let entry = WorkoutService.add(exercise, to: workout, in: context)
@@ -182,6 +189,7 @@ struct VoiceActionRunner {
                 guard workout.modelContext != nil, workout.endedAt == nil else { return }
                 timer.stop()
                 WorkoutService.finish(workout, in: context, at: date)
+                FinishFlow.shared.finishedElsewhere(workout)
             }
             return outcome
 

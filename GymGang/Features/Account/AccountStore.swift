@@ -36,6 +36,8 @@ final class AccountStore {
     private init() {}
 
     private var api: AccountAPI? { AccountConfig.server.map { AccountAPI(server: $0, token: token) } }
+    /// 朋友圈也用同一个登录；没登录时为空
+    var signedIn: AccountAPI? { profile == nil ? nil : api }
     private func connected() throws -> AccountAPI {
         guard let api else { throw AccountError.server }
         return api
@@ -45,6 +47,13 @@ final class AccountStore {
 
     func start(_ container: ModelContainer, syncs: Bool = true) {
         guard self.container == nil, AccountConfig.isAvailable else { return }
+        #if DEBUG
+        // 换一个开发账号：上次登录的不算
+        if let name = UserDefaults.standard.string(forKey: "devLogin"), AccountFiles.read(AccountProfile.self, AccountFiles.profile)?.identities.contains(where: { $0.subject == name }) != true {
+            AccountKeychain.delete()
+            [AccountFiles.profile, AccountFiles.sync].forEach(AccountFiles.delete)
+        }
+        #endif
         let saved = AccountFiles.read(AccountProfile.self, AccountFiles.profile)
         // 手机重启后还没解锁过，文件读不出来。不是没登录，等下次再说
         if saved == nil, AccountFiles.exists(AccountFiles.profile), !UIApplication.shared.isProtectedDataAvailable { return }
@@ -63,6 +72,7 @@ final class AccountStore {
         Task {
             for await path in NWPathMonitor() { networkChanged(path.status == .satisfied) }
         }
+        if profile != nil { MomentStore.shared.accountChanged() }
         if profile != nil, syncs {
             sync()
             Task { await checkApple() }
@@ -101,6 +111,7 @@ final class AccountStore {
         token = reply.token
         save(reply.user)
         sync()
+        MomentStore.shared.accountChanged()
     }
 
     private func save(_ profile: AccountProfile) {
@@ -116,6 +127,7 @@ final class AccountStore {
         BackgroundSync.cancel()
         AccountKeychain.delete()
         AccountFiles.delete(AccountFiles.profile)
+        MomentStore.shared.accountChanged()
     }
 
     /// 先把没传完的传上去，再退出。本机数据保留
@@ -226,6 +238,7 @@ final class AccountStore {
         defer { self.isOnline = isOnline }
         // 刚连上时往往还不稳，稍等一下
         if isOnline, !self.isOnline, failures > 0, profile != nil { schedule(after: 2) }
+        if isOnline, !self.isOnline { MomentStore.shared.outbox.send() }
     }
 
     /// 同一时间只跑一个，后来的排队

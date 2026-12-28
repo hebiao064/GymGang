@@ -1,32 +1,35 @@
 import type { IncomingMessage } from "node:http";
+import type { Card } from "./moments.ts";
 
 /** 隐私政策和用户协议。改了收集的内容或保留时间，要同时改这里、README 的「数据规则」和 App 的「关于」页 */
 type Page = { title: string; updated: string; sections: [heading: string, text: string][] };
-type Language = "en" | "zh";
+export type Language = "en" | "zh";
 
 const updated = "2026-12-27";
 const pages: Record<string, Record<Language, Page>> = {
   privacy: {
     en: { title: "GymGang Privacy Policy", updated: `Last updated ${updated}`, sections: [
       ["You can use GymGang without an account", "If you do not sign in, everything you record stays on your device and nothing is sent to us. The app has no ads and no analytics."],
-      ["What we store when you sign in", "The account ID and email address given by Google or Apple, your device type (such as iPhone), and the content you sync: workouts, exercises, templates, plans, diet, body data and settings, including pictures you added to exercises and foods."],
-      ["Uploaded only if you turn it on", "Progress photos, cycle tracking and coaching clients. If you turn one of these off, we delete it from the cloud immediately."],
+      ["What we store when you sign in", "The account ID and email address given by Google or Apple, your device type (such as iPhone), and the content you sync: workouts, exercises, templates, plans, diet, body data and settings, including pictures you added to exercises and foods. If you use Moments, also your name and avatar, posts, photos, likes, comments, friends, and reports you send."],
+      ["What others see in Moments", "When you are signed in, finishing a workout posts a summary to the public feed by default. You can change this to friends only, or turn it off, in the app under Profile → Moments. A post contains your name, avatar, text, photos and the workout's name, number of sets, duration, total weight and main lift. Public posts, with their likes and comments, are visible to everyone who is signed in, and anyone with the link can see the text and summary in a browser. Other posts are visible only to the friends you choose. Body weight, heart rate and location are never included."],
+      ["Uploaded only if you turn it on", "Progress photos (except those you put in a post), cycle tracking and coaching clients. If you turn one of these off, we delete it from the cloud immediately."],
       ["Never uploaded", "Workouts and weight read from Apple Health, heart rate and calories, and your lifting videos."],
       ["Voice logging", "When you record a set by voice, Apple's speech recognition turns what you say into text: on your device when it supports that, or on Apple's servers when it does not. We never receive the audio, and the app does not keep it."],
-      ["How we use it", "Only to sign you in, back up your records and sync them between your devices. We do not sell or share your data, and we do not use it for advertising."],
+      ["How we use it", "Only to sign you in, back up your records, sync them between your devices, and show your posts to the people you choose. When a post, comment or person is reported, we look at the reported content. We do not sell your data, and we do not use it for advertising."],
       ["Where it is kept", "On a cloud server run by our hosting provider. Connections are encrypted. Data on the server is not end-to-end encrypted, so the operator of the server could technically access it. Server logs contain only the request path, status and duration, not your IP address or content."],
-      ["Deleting your data", "In the app, open Profile → Account & sync → Delete account. Your account and cloud data are deleted immediately. Backups may keep a copy for up to 30 days. Records on your phone are kept until you delete the app."],
+      ["Deleting your data", "In the app, open Profile → Account & sync → Delete account. Your account and cloud data are deleted immediately. Backups may keep a copy for up to 30 days. Records on your phone are kept until you delete the app. You can also delete a single post at any time: it disappears immediately, and its photos are erased from the server within about a day."],
       ["Children", "GymGang accounts are not intended for children under 13."],
     ] },
     zh: { title: "GymGang 隐私政策", updated: `更新日期：${updated}`, sections: [
       ["不登录也能用", "不登录时，你的所有记录只保存在自己的设备上，不会发给我们。App 没有广告和统计代码。"],
-      ["登录后我们保存什么", "Google 或 Apple 提供的账号编号和邮箱、设备类型（如 iPhone），以及你同步的内容：训练、动作、模板、计划、饮食、身体数据和设置，包括你给动作和食物添加的图片。"],
-      ["你打开后才上传的", "进度照片、经期记录和学员资料。关闭后，云端的会立即删除。"],
+      ["登录后我们保存什么", "Google 或 Apple 提供的账号编号和邮箱、设备类型（如 iPhone），以及你同步的内容：训练、动作、模板、计划、饮食、身体数据和设置，包括你给动作和食物添加的图片。用朋友圈时，还有你的名字和头像、动态、照片、赞、评论、朋友关系和你提交的举报。"],
+      ["朋友圈里别人能看到什么", "登录后，每次练完默认会把训练摘要发到广场。你可以在 App 的「我的 → 朋友圈」里改成只给朋友看，或者关掉。一条动态包括你的名字、头像、文字、照片，以及训练的名称、组数、时长、总重量和主要动作的成绩。广场上的动态和下面的赞、评论，所有登录的人都能看到；拿到链接的人不登录也能在网页上看到文字和训练摘要。其他动态只有你选的朋友能看到。体重、心率和位置不会出现在动态里。"],
+      ["你打开后才上传的", "进度照片（你自己发到动态里的除外）、经期记录和学员资料。关闭后，云端的会立即删除。"],
       ["从不上传的", "从 Apple「健康」读取的训练和体重、心率和热量，以及动作分析视频。"],
       ["语音记组", "说一组时，语音由苹果的语音识别转成文字：设备支持时在本机完成，不支持时会发给苹果处理。我们收不到录音，App 也不保存录音。"],
-      ["用来做什么", "只用于登录、备份你的记录和在你的设备之间同步。我们不出售、不共享你的数据，也不用于广告。"],
+      ["用来做什么", "只用于登录、备份你的记录、在你的设备之间同步，以及把动态给你选的人看。有人举报动态、评论或个人时，我们会查看被举报的内容。我们不出售你的数据，也不用于广告。"],
       ["存在哪里", "存在云服务商的服务器上，传输过程加密。服务器上的数据没有端到端加密，服务器的运营者在技术上可以看到。服务器日志只记录请求路径、状态和耗时，不记录你的 IP 地址和内容。"],
-      ["怎么删除", "在 App 里打开「我的 → 账号与同步 → 注销账号」，账号和云端数据会立即删除，备份里的副本最多保留 30 天。手机上的记录会保留，直到你删除 App。"],
+      ["怎么删除", "在 App 里打开「我的 → 账号与同步 → 注销账号」，账号和云端数据会立即删除，备份里的副本最多保留 30 天。手机上的记录会保留，直到你删除 App。你也可以随时删掉单条动态：别人马上就看不到，照片大约一天内从服务器上清除。"],
       ["儿童", "GymGang 账号不面向 13 岁以下的儿童。"],
     ] },
   },
@@ -34,28 +37,72 @@ const pages: Record<string, Record<Language, Page>> = {
     en: { title: "GymGang Terms of Use", updated: `Last updated ${updated}`, sections: [
       ["Not medical advice", "Plans, calories, strength levels and cycle predictions are estimates based on general formulas. They are not medical advice. If you are injured, ill or pregnant, or feel chest tightness, dizziness or severe pain, stop training and see a doctor."],
       ["Your account", "Keep your Google or Apple account secure. Do not use the service to store illegal content, attack the server or disrupt other people's use. We may close accounts that do."],
-      ["Your content", "Your records belong to you. You allow us to store and transmit them only to provide backup and sync."],
+      ["Your content", "Your records belong to you. You allow us to store and transmit them only to provide backup and sync, and to show your posts to the people you choose."],
+      ["Community rules", "In Moments, do not post harassment, threats or hate; sexual or violent content; illegal goods, gambling, or the sale of drugs including steroids; spam or scams; or other people's photos and private information without their consent. There is no tolerance for objectionable content or abusive users."],
+      ["Reporting and blocking", "Tap ·· on a post, comment or profile to report it, or block the person so that neither of you sees the other. Public posts reported by several people are hidden until we have checked them. We remove content that breaks these rules and may stop the person from posting or close their account. If you think we made a mistake, contact us."],
       ["The service", "Sync is provided as is and may be interrupted or discontinued. Your phone keeps its own copy of your records, and you can export a backup in the app at any time."],
     ] },
     zh: { title: "GymGang 用户协议", updated: `更新日期：${updated}`, sections: [
       ["不是医疗建议", "训练计划、热量、力量水平和经期推算都是按通用公式得出的参考，不是医疗建议。如果你有伤病、正在怀孕，或训练时感到胸闷、头晕、剧烈疼痛，请停止训练并就医。"],
       ["你的账号", "请保管好你的 Google 或 Apple 账号。不要用本服务存放违法内容、攻击服务器或影响他人使用，否则我们可能关闭账号。"],
-      ["你的内容", "你的记录属于你。你只允许我们为了备份和同步而保存、传输它们。"],
+      ["你的内容", "你的记录属于你。你只允许我们为了备份和同步、以及把动态给你选的人看，而保存、传输它们。"],
+      ["社区规则", "在朋友圈里，不能发骚扰、威胁和仇恨的内容，色情和暴力的内容，违禁品、赌博和药物（包括类固醇）买卖，垃圾广告和诈骗，也不能未经同意发别人的照片和隐私。我们不容忍违规内容和辱骂他人的用户。"],
+      ["举报和拉黑", "点动态、评论或个人主页上的「··」可以举报；也可以拉黑对方，之后互相都看不到。公开动态被几个人举报后会先隐藏，等我们检查。违反规则的内容会被删除，发布的人可能被禁止发布或关闭账号。如果你觉得处理错了，请联系我们。"],
       ["关于服务", "同步服务按现状提供，可能中断或停止。手机上始终有一份你自己的记录，你也可以随时在 App 里导出备份。"],
     ] },
   },
 };
 
-const escape = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export function languageOf(req: IncomingMessage, url: URL): Language {
+  return /^zh/i.test(url.searchParams.get("lang") ?? String(req.headers["accept-language"] ?? "")) ? "zh" : "en";
+}
+
+function layout(language: Language, title: string, body: string, isPrivate = false): string {
+  return `<!DOCTYPE html><html lang="${language === "zh" ? "zh-Hans" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${isPrivate ? '<meta name="robots" content="noindex">' : ""}<title>${escape(title)}</title>
+<style>:root{color-scheme:light dark;--ink:#1b1b1b;--ink2:#5e5e5e;--page:#fff;--fill:#f6f6f6;--link:#1851b4}@media(prefers-color-scheme:dark){:root{--ink:#f0f0f0;--ink2:#b9b9b9;--page:#121212;--fill:#1f1f1f;--link:#8fb1f7}}
+body{font:17px/1.6 -apple-system,system-ui,sans-serif;max-width:42rem;margin:0 auto;padding:2rem 1.25rem 4rem;color:var(--ink);background:var(--page);overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.25}h2{font-size:1.1rem;margin:1.8rem 0 .3rem}p{margin:0}small{color:var(--ink2)}a{color:var(--link)}
+.text{white-space:pre-line;font-size:1.2rem;margin:.5rem 0 1.25rem}.card{background:var(--fill);border-radius:18px;padding:1rem 1.25rem}.card b{font-size:1.5rem}.button{display:block;background:#2c6bed;color:#fff;text-decoration:none;text-align:center;font-weight:600;border-radius:29px;line-height:58px;margin:2rem 0 1rem}footer{margin-top:3rem}</style></head>
+<body><p><a href="?lang=${language === "zh" ? "en" : "zh"}">${language === "zh" ? "English" : "简体中文"}</a></p>${body}</body></html>`;
+}
 
 /** contact 是邮箱或网址 */
-export function renderPage(name: string, req: IncomingMessage, url: URL, contact: string): string {
-  const asked = url.searchParams.get("lang") ?? String(req.headers["accept-language"] ?? "");
-  const language: Language = /^zh/i.test(asked) ? "zh" : "en", page = pages[name]![language];
-  const link = contact.includes("@") ? `mailto:${contact}` : contact;
-  const sections = [...page.sections.map(([h, t]) => `<h2>${escape(h)}</h2><p>${escape(t)}</p>`)];
+export function renderPage(name: string, language: Language, contact: string): string {
+  const page = pages[name]![language], link = contact.includes("@") ? `mailto:${contact}` : contact;
+  const sections = page.sections.map(([h, t]) => `<h2>${escape(h)}</h2><p>${escape(t)}</p>`);
   if (contact) sections.push(`<h2>${language === "zh" ? "联系我们" : "Contact"}</h2><p><a href="${escape(link)}">${escape(contact)}</a></p>`);
-  return `<!DOCTYPE html><html lang="${language === "zh" ? "zh-Hans" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(page.title)}</title>
-<style>:root{color-scheme:light dark}body{font:17px/1.6 -apple-system,system-ui,sans-serif;max-width:42rem;margin:0 auto;padding:2rem 1.25rem 4rem}h1{font-size:1.7rem;line-height:1.25}h2{font-size:1.1rem;margin:1.8rem 0 .3rem}p{margin:0}small{opacity:.65}</style></head>
-<body><p><a href="?lang=${language === "zh" ? "en" : "zh"}">${language === "zh" ? "English" : "简体中文"}</a></p><h1>${escape(page.title)}</h1><small>${escape(page.updated)}</small>${sections.join("")}</body></html>`;
+  return layout(language, page.title, `<h1>${escape(page.title)}</h1><small>${escape(page.updated)}</small>${sections.join("")}`);
+}
+
+// MARK: 分享出去的页面
+
+const about = {
+  en: { text: "A strength training log for iPhone and Apple Watch. Log sets by tapping or by voice, see what to load on the bar, and share workouts with friends.", open: "Open in GymGang", missing: "The button only works on an iPhone with GymGang installed.", privacy: "Privacy", terms: "Terms", friend: "A friend", invites: "invites you to train together" },
+  zh: { text: "iPhone 和 Apple Watch 上的力量训练记录。点一下或说一句就能记一组，看得到杠铃该装哪些片，练完可以和朋友分享。", open: "在 GymGang 里打开", missing: "装了 GymGang 的 iPhone 才能打开。", privacy: "隐私政策", terms: "用户协议", friend: "一位朋友", invites: "邀请你一起训练" },
+};
+const footer = (l: Language) => `<footer><small>${about[l].text}<br><a href="/privacy?lang=${l}">${about[l].privacy}</a> · <a href="/terms?lang=${l}">${about[l].terms}</a></small></footer>`;
+const button = (l: Language, link: string) => `<a class="button" href="${escape(link)}">${about[l].open}</a><p><small>${about[l].missing}</small></p>`;
+
+export const renderIntro = (l: Language): string => layout(l, "GymGang", `<h1>GymGang</h1><p>${about[l].text}</p><footer><small><a href="/privacy?lang=${l}">${about[l].privacy}</a> · <a href="/terms?lang=${l}">${about[l].terms}</a></small></footer>`);
+
+export function renderInvite(l: Language, code: string, name: string): string {
+  const title = `${name || about[l].friend} ${about[l].invites}`;
+  return layout(l, title, `<h1>${escape(title)}</h1>${button(l, `gymgang://friend/${code}`)}${footer(l)}`, true);
+}
+
+export function renderPost(l: Language, id: string, post: { author: string; text: string; card: Card | null }): string {
+  const name = post.author || about[l].friend, { text, card } = post;
+  const summary = card && `<div class="card">${card.name ? `<b>${escape(card.name)}</b><br>` : ""}${[statsText(l, card), liftText(card)].filter(Boolean).map(escape).join("<br>")}</div>`;
+  return layout(l, card?.name ? `${name} · ${card.name}` : name, `<h1>${escape(name)}</h1>${text ? `<p class="text">${escape(text)}</p>` : ""}${summary ?? ""}${button(l, `gymgang://post/${id}`)}${footer(l)}`, true);
+}
+
+function statsText(l: Language, card: Card): string {
+  const minutes = Math.round(card.seconds / 60), h = Math.floor(minutes / 60), m = minutes % 60, volume = Math.round(card.isPounds ? card.volumeKg / 0.45359237 : card.volumeKg);
+  const duration = l === "zh" ? [h && `${h} 小时`, m && `${m} 分钟`] : [h && `${h} h`, m && `${m} min`];
+  return [card.sets && (l === "zh" ? `${card.sets} 组` : `${card.sets} sets`), duration.filter(Boolean).join(" "), volume && `${volume.toLocaleString("en-US")} ${card.isPounds ? "lb" : "kg"}`].filter(Boolean).join(" · ");
+}
+function liftText({ lift, weightKg, reps, isPounds }: Card): string {
+  const weight = Math.round((isPounds ? weightKg / 0.45359237 : weightKg) * 10) / 10;
+  return lift && [lift, weight && `${weight} ${isPounds ? "lb" : "kg"}`, reps && `× ${reps}`].filter(Boolean).join(" ");
 }

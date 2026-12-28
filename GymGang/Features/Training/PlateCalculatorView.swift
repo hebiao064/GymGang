@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// 每种器材各记一个杠重，单位分 kg 和 lb 两套
@@ -8,6 +9,8 @@ enum BarWeight {
     static func fallback(_ equipment: Equipment, isPounds: Bool) -> Double {
         equipment == .barbell ? (isPounds ? 45 : 20) : 0
     }
+
+    static func common(isPounds: Bool) -> [Double] { isPounds ? [0, 25, 35, 45, 55] : [0, 7, 10, 15, 20, 25] }
 
     static func current(for equipment: Equipment, unit: WeightUnit) -> Double {
         let pounds = unit == .lb
@@ -42,115 +45,157 @@ private struct PlateCalculatorForm: View {
         self.isPounds = isPounds
         self.weights = Array(Set(weights.filter { $0 > 0 })).sorted()
         _bar = AppStorage(wrappedValue: BarWeight.fallback(equipment, isPounds: isPounds), BarWeight.key(equipment, isPounds: isPounds))
-        _missing = AppStorage(wrappedValue: "", "training.missingPlates.\(isPounds ? "lb" : "kg")")
+        _missing = AppStorage(wrappedValue: PlateRack.usuallyMissing(isPounds: isPounds), PlateRack.key(isPounds: isPounds))
         _targetKg = State(initialValue: initial)
     }
 
     private var label: String { isPounds ? "lb" : "kg" }
-    private var allPlates: [Double] { isPounds ? PlateCalculator.lbPlates : PlateCalculator.kgPlates }
-    private var missingSet: Set<String> { Set(missing.split(separator: ",").map(String.init)) }
-    private var plates: [Double] { allPlates.filter { !missingSet.contains(SetValues.number($0)) } }
     private var target: Double { isPounds ? WeightUnit.lb.fromKg(targetKg) : targetKg }
 
     var body: some View {
-        let result = PlateCalculator.solve(target: target, bar: bar, plates: plates)
-        Form {
-            Section {
-                VStack(spacing: 12) {
-                    if let result {
-                        BarbellSide(plates: result.perSide)
-                        Text(result.perSide.isEmpty ? tr("不用加片") : tr("每侧 ") + summary(result.perSide))
-                            .font(.headline)
-                            .multilineTextAlignment(.center)
-                        if abs(result.total - target) > 0.01 {
-                            Text(tr("现有的片最接近 \(SetValues.number(result.total)) \(label)")).font(.subheadline).foregroundStyle(.orange)
-                        }
-                    } else {
-                        Text(tr("目标重量比杠还轻")).foregroundStyle(.secondary).frame(minHeight: 80)
-                    }
+        let result = PlateCalculator.solve(target: target, bar: bar, plates: PlateRack.plates(isPounds: isPounds, missing: missing))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                BarbellView(plates: result?.perSide ?? [], isPounds: isPounds).frame(height: 112).padding(.vertical, 12)
+                Text(result.map { $0.perSide.isEmpty ? tr("不用加片") : tr("每边 \(PlateRack.summary($0.perSide))") } ?? tr("目标重量比杠还轻"))
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                if let result, abs(result.total - target) > 0.01 {
+                    Text(tr("现有的片最接近 \(SetValues.number(result.total)) \(label)")).font(.subheadline).foregroundStyle(Color.ink2).frame(maxWidth: .infinity).padding(.top, 4)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            }
-            Section(tr("目标重量")) {
+                SmallHeader(tr("目标重量"))
                 HStack {
                     WeightField(kg: $targetKg)
-                    Text(unit.label).foregroundStyle(.secondary)
+                    Text(unit.label).foregroundStyle(Color.ink2)
                 }
-                .listRowSeparator(.hidden)
-                if weights.count > 1 {
-                    ChipPicker(options: weights.map { ($0, unit.text($0)) }, selection: $targetKg)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 0))
-                }
-            }
-            Section(tr("杠重")) {
+                if weights.count > 1 { ChipPicker(options: weights.map { ($0, unit.text($0)) }, selection: $targetKg).padding(.top, 8) }
+                SmallHeader(tr("杠重"))
                 HStack {
                     DecimalField(title: tr("杠重"), value: $bar, fraction: 2, alignment: .center).fontWeight(.medium).fieldBox()
-                    Text(label).foregroundStyle(.secondary)
+                    Text(label).foregroundStyle(Color.ink2)
                 }
-                .listRowSeparator(.hidden)
-                ChipPicker(options: (isPounds ? [0, 25, 35, 45, 55] : [0, 7, 10, 15, 20, 25]).map { ($0, "\(SetValues.number($0)) \(label)") }, selection: $bar)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 0))
+                ChipPicker(options: BarWeight.common(isPounds: isPounds).map { ($0, "\(SetValues.number($0)) \(label)") }, selection: $bar).padding(.top, 8)
+                SmallHeader(tr("有哪些片"))
+                PlateRackGrid(missing: $missing, isPounds: isPounds)
             }
-            Section(tr("可用的片（\(label)）")) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
-                    ForEach(allPlates, id: \.self) { plate in
-                        let on = plates.contains(plate)
-                        Button { toggle(plate) } label: {
-                            Text(SetValues.number(plate))
-                                .font(.body.monospacedDigit().weight(on ? .semibold : .regular))
-                                .foregroundStyle(on ? Color.accentColor : .secondary)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(on ? Color.accentColor.opacity(0.14) : Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 4)
-            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
         }
+        .pageBackground()
         .navigationTitle(tr("杠铃片计算器"))
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
     }
+}
 
-    /// 「20×2 + 5」
-    private func summary(_ plates: [Double]) -> String {
-        Set(plates).sorted(by: >).map { size in
-            let n = plates.filter { $0 == size }.count
-            return SetValues.number(size) + (n > 1 ? "×\(n)" : "")
+/// 「我的 → 杠铃和片」：用磅还是公斤，杠多重，健身房有哪些片
+struct GymEquipmentView: View {
+    @Environment(\.modelContext) private var context
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                SegmentPicker(title: tr("重量单位"), options: WeightUnit.allCases.reversed().map { ($0, $0.title) }, selection: $unit).padding(.top, 14)
+                RackForm(isPounds: unit == .lb).id(unit == .lb)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 32)
         }
-        .joined(separator: " + ") + " \(label)"
+        .pageBackground()
+        .navigationTitle(tr("杠铃和片"))
+        .navigationBarTitleDisplayMode(.inline)
+        // 小组件和手表也按这个单位显示
+        .onChange(of: unit) { old, new in UnitSwitch.changed(from: old, to: new, in: context) }
     }
 
-    private func toggle(_ plate: Double) {
-        var set = missingSet
-        let key = SetValues.number(plate)
-        if set.contains(key) { set.remove(key) } else { set.insert(key) }
-        missing = set.sorted().joined(separator: ",")
+    private struct RackForm: View {
+        let isPounds: Bool
+        @AppStorage private var bar: Double
+        @AppStorage private var missing: String
+
+        init(isPounds: Bool) {
+            self.isPounds = isPounds
+            _bar = AppStorage(wrappedValue: BarWeight.fallback(.barbell, isPounds: isPounds), BarWeight.key(.barbell, isPounds: isPounds))
+            _missing = AppStorage(wrappedValue: PlateRack.usuallyMissing(isPounds: isPounds), PlateRack.key(isPounds: isPounds))
+        }
+
+        var body: some View {
+            let label = isPounds ? "lb" : "kg", options = BarWeight.common(isPounds: isPounds).filter { $0 > 0 }
+            VStack(alignment: .leading, spacing: 0) {
+                Menu {
+                    Picker(tr("杠铃杆"), selection: $bar) {
+                        ForEach(options.contains(bar) ? options : (options + [bar]).sorted(), id: \.self) { Text("\(PlateRack.text($0)) \(label)").tag($0) }
+                    }
+                } label: {
+                    PlainRow(title: tr("杠铃杆"), detail: twin) { EmptyView() } trailing: {
+                        Text("\(PlateRack.text(bar)) \(label)").foregroundStyle(Color.ink2)
+                        Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(Color.ink2)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 14)
+                SmallHeader(tr("你的健身房有哪些片"))
+                PlateRackGrid(missing: $missing, isPounds: isPounds)
+                Text(tr("点一下就能去掉或加上。只用你有的片来配重。")).font(.subheadline).foregroundStyle(Color.ink2).padding(.top, 12)
+            }
+        }
+
+        private var twin: String {
+            isPounds ? (bar == 45 ? tr("约等于 20 kg") : tr("约等于 \(PlateRack.text((bar / 2.2046).rounded())) kg")) : (bar == 20 ? tr("约等于 45 lb") : tr("约等于 \(PlateRack.text((bar * 2.2046).rounded())) lb"))
+        }
     }
 }
 
-/// 杠铃一侧的示意图，从里到外由大到小
-private struct BarbellSide: View {
-    let plates: [Double]
+/// 点一下去掉或加上的片，按真实大小画
+private struct PlateRackGrid: View {
+    @Binding var missing: String
+    let isPounds: Bool
 
     var body: some View {
-        let largest = max(plates.first ?? 1, 1)
-        HStack(spacing: 2) {
-            Capsule().fill(Color(.systemGray3)).frame(width: 40, height: 10)
-            RoundedRectangle(cornerRadius: 2).fill(Color(.systemGray)).frame(width: 8, height: 26)
-            // 片特别多时只画前 10 片，数量以文字为准
-            ForEach(Array(plates.prefix(10).enumerated()), id: \.offset) { _, plate in
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(Color.accentColor.opacity(0.45 + 0.55 * plate / largest))
-                    .frame(width: 18, height: 36 + 54 * plate / largest)
+        let on = PlateRack.plates(isPounds: isPounds, missing: missing), label = isPounds ? "lb" : "kg"
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
+            ForEach(PlateRack.all(isPounds: isPounds), id: \.self) { plate in
+                let has = on.contains(plate)
+                Button { missing = PlateRack.toggled(plate, in: missing) } label: {
+                    VStack(spacing: 2) {
+                        PlateDisc(plate: plate, isPounds: isPounds, isOn: has)
+                        Text("\(PlateRack.text(plate)) \(label)").font(.footnote).foregroundStyle(Color.ink2)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(PlateRack.text(plate)) \(label)")
+                .accessibilityAddTraits(has ? .isSelected : [])
             }
-            Capsule().fill(Color(.systemGray3)).frame(width: 28, height: 10)
         }
-        .frame(height: 92)
-        .accessibilityHidden(true)
+        .sensoryFeedback(.selection, trigger: missing)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
+/// 正面看一片：大字是本单位，小字是对应的另一种。没有的画成虚线
+struct PlateDisc: View {
+    let plate: Double
+    let isPounds: Bool
+    var isOn = true
+    private let side: CGFloat = 76
+
+    var body: some View {
+        let size = side * CGFloat(PlateRack.size(plate, isPounds: isPounds).diameter) - 2, isBig = size > side * 0.54
+        ZStack {
+            if isOn { Circle().fill(Color.plate) } else { Circle().strokeBorder(Color.sleeve, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])) }
+            if isBig {
+                if isOn { Circle().strokeBorder(Color.page.opacity(0.25), lineWidth: 1).padding(size * 0.07) }
+                Circle().fill(isOn ? Color.page : .clear).strokeBorder(isOn ? Color.clear : .sleeve, lineWidth: 1).frame(width: 7, height: 7)
+                Text(PlateRack.text(plate)).font(.system(size: size * 0.22, weight: .bold)).offset(y: -size * 0.24)
+                Text("\(PlateRack.text(PlateRack.twin(plate, isPounds: isPounds))) \(isPounds ? "KG" : "LB")").font(.system(size: max(8.5, size * 0.12), weight: .semibold)).offset(y: size * 0.22)
+            } else {
+                Text(PlateRack.text(plate)).font(.system(size: max(9, size * 0.32), weight: .bold))
+            }
+        }
+        .foregroundStyle(isOn ? Color.page : .ink2)
+        .frame(width: size, height: size)
+        .frame(width: side, height: side)
     }
 }

@@ -40,12 +40,11 @@ struct ActiveProgramView: View {
             // 停用且已练完的计划没有可用的选项
             if program.isActive || progress.pending > 0 { ToolbarItem(placement: .topBarTrailing) { menu(progress) } }
         }
-        .safeAreaInset(edge: .bottom) {
+        .bottomBar {
             if program.isActive, let next = program.nextDay {
                 let today = Calendar.training.isDateInToday(next.date)
-                WideButton(title: today ? tr("开始今天的「\(next.displayTitle)」") : next.isOverdue ? tr("补练「\(next.displayTitle)」") : tr("提前练「\(next.displayTitle)」"), systemImage: "play.fill") { request = .day(next) }
+                Button(today ? tr("开始今天的「\(next.displayTitle)」") : next.isOverdue ? tr("补练「\(next.displayTitle)」") : tr("提前练「\(next.displayTitle)」")) { request = .day(next) }
                     .disabled(next.items.isEmpty)
-                    .padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
             }
         }
         .startsTraining($request)

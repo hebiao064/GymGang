@@ -24,37 +24,50 @@ final class GymGangUITests: XCTestCase {
         add(shot)
     }
 
-    /// 改重量 → 打勾 → 休息计时 → 完成训练 → 再次开始时带出新重量
+    /// 改重量 → 完成 → 休息 → 结束 → 总结 → 再次开始时带出新重量
     @MainActor
     func testLogSetFinishAndPrefill() {
         let app = launch("-openWorkout", "YES")
-        let weights = app.textFields.matching(NSPredicate(format: "label BEGINSWITH '重量'"))
-        let third = weights.element(boundBy: 2)
-        XCTAssertTrue(third.waitForExistence(timeout: wait))
-        third.tap()
-        third.typeText("62.5")
-        XCTAssertEqual(third.value as? String, "62.5")
+        let title = app.staticTexts["setTitle"], weight = app.textFields.matching(NSPredicate(format: "label BEGINSWITH '重量'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        XCTAssertTrue(title.label.hasPrefix("第 3 组"), title.label)
+        snap("set")
+        weight.tap()
+        weight.typeText("62.5")
+        XCTAssertEqual(weight.value as? String, "62.5")
         snap("keyboard")
         app.buttons["收起键盘"].tap()
+        // 加减各按一次，回到原来的重量
+        app.buttons["增加 2.5 kg"].tap()
+        XCTAssertEqual(weight.value as? String, "65")
+        app.buttons["减少 2.5 kg"].tap()
+        XCTAssertEqual(weight.value as? String, "62.5")
 
-        app.buttons["完成这一组"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["跳过"].waitForExistence(timeout: wait))
+        app.buttons["完成这一组"].tap()
+        XCTAssertTrue(app.buttons["跳过休息"].waitForExistence(timeout: wait))
         snap("rest")
-        app.buttons["跳过"].tap()
-        XCTAssertTrue(app.buttons["跳过"].waitForNonExistence(timeout: wait))
+        app.buttons["跳过休息"].tap()
+        XCTAssertTrue(app.buttons["跳过休息"].waitForNonExistence(timeout: wait))
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        XCTAssertTrue(title.label.hasPrefix("第 4 组"), title.label)
 
         app.buttons["完成训练"].tap()
-        app.alerts.buttons["完成"].tap()
-        XCTAssertTrue(app.buttons["返回首页"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
         snap("summary")
-        app.buttons["返回首页"].tap()
-        XCTAssertTrue(app.buttons["开始自由训练"].waitForExistence(timeout: wait))
+        // 还没练完，回去接着练
+        app.buttons["接着练"].tap()
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        app.buttons["完成训练"].tap()
+        app.buttons["finishWorkout"].tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        snap("done")
 
-        app.buttons["开始"].firstMatch.tap()
+        app.tabBars.buttons["训练库"].tap()
+        app.buttons["开始推日"].tap()
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
-        if permission.waitForExistence(timeout: 8) { permission.buttons.element(boundBy: 1).tap() }
-        XCTAssertTrue(app.staticTexts["已完成 0 组"].waitForExistence(timeout: wait))
-        XCTAssertEqual(weights.element(boundBy: 2).value as? String, "62.5")
+        if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '第 3 组，62.5'")).firstMatch.waitForExistence(timeout: wait))
     }
 
     /// 点麦克风 → 听 → 记下 → 撤销，再从锁屏卡片上记一次
@@ -64,18 +77,20 @@ final class GymGangUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let microphone = app.buttons["说一组"]
         XCTAssertTrue(microphone.waitForExistence(timeout: wait))
-        let done = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '已完成'")).firstMatch
-        let before = done.label
+        // 每记一组，做完的格子多一个
+        let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'"))
+        let before = done.count
         microphone.tap()
         XCTAssertTrue(app.buttons["说完了"].waitForExistence(timeout: wait))
         snap("voice-listening")
         let undo = app.buttons["撤销"]
         XCTAssertTrue(undo.waitForExistence(timeout: 12))
         snap("voice-logged")
-        XCTAssertNotEqual(done.label, before)
+        XCTAssertTrue(app.buttons["跳过休息"].exists, "记上了就开始休息")
         undo.tap()
         XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
-        XCTAssertEqual(done.label, before)
+        XCTAssertTrue(app.buttons["跳过休息"].waitForNonExistence(timeout: wait))
+        XCTAssertEqual(done.count, before)
 
         XCUIDevice.shared.press(.home)
         XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
@@ -94,7 +109,9 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(lockButton.exists)
         snap("voice-lock-after")
         app.activate()
-        XCTAssertNotEqual(done.label, before)
+        if app.buttons["跳过休息"].waitForExistence(timeout: 5) { app.buttons["跳过休息"].tap() }
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        XCTAssertEqual(done.count, before + 1)
     }
 
     /// 训练页开着时说「结束训练」：等几秒，然后换成总结页
@@ -113,7 +130,7 @@ final class GymGangUITests: XCTestCase {
         microphone.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: 10))
         XCTAssertTrue(microphone.waitForNonExistence(timeout: 12))
-        XCTAssertTrue(app.buttons["分享海报"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
         snap("voice-finished")
     }
 
@@ -139,25 +156,42 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(springboard.buttons["撤销"].waitForNonExistence(timeout: 15))
         XCTAssertTrue(lockButton.waitForNonExistence(timeout: 10), "训练结束后卡片要收起")
         app.activate()
-        XCTAssertTrue(app.buttons["分享海报"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
     }
 
     @MainActor
     func testDiscardWorkout() {
         let app = launch("-openWorkout", "YES")
-        XCTAssertTrue(app.buttons["完成训练"].waitForExistence(timeout: wait))
+        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '推日，训练时长'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        title.tap()
+        XCTAssertTrue(app.navigationBars["更多"].waitForExistence(timeout: wait))
         let discard = app.buttons["放弃本次训练"]
-        for _ in 0..<12 where !(discard.exists && discard.isHittable) { app.swipeUp() }
+        for _ in 0..<6 where !(discard.waitForExistence(timeout: 2) && discard.isHittable) { app.swipeUp() }
+        snap("more")
         discard.tap()
         let confirm = app.buttons["放弃训练"]
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
         confirm.tap()
-        XCTAssertTrue(app.buttons["开始自由训练"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["回到训练"].waitForNonExistence(timeout: wait))
+    }
+
+    /// 没在训练时按话筒问一句、再说开始
+    @MainActor
+    func testVoiceOnToday() {
+        let app = launch("-tab", "1", "-say", "上次卧推多少")
+        let microphone = app.buttons["mic"].firstMatch
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        microphone.tap()
+        let answer = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '卧推' AND label CONTAINS 'kg'")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: wait))
+        snap("voice-answer")
     }
 
     @MainActor
     func testEditRoutine() {
-        let app = launch("-tab", "0")
+        let app = launch("-tab", "1")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: wait))
         row.tap()
@@ -168,15 +202,22 @@ final class GymGangUITests: XCTestCase {
         add.tap()
         let pick = app.staticTexts["俯卧撑"]
         XCTAssertTrue(pick.waitForExistence(timeout: wait))
-        pick.tap()
-        XCTAssertTrue(app.navigationBars["选择动作"].waitForNonExistence(timeout: wait))
+        // 电脑很忙时，刚滚过去的那一下会被当成停住滚动
+        for _ in 0..<3 where app.navigationBars["选择动作"].exists {
+            pick.tap()
+            _ = app.navigationBars["选择动作"].waitForNonExistence(timeout: 5)
+        }
+        XCTAssertFalse(app.navigationBars["选择动作"].exists)
         app.buttons["完成"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '俯卧撑'")).firstMatch.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
     @MainActor
     func testExerciseDetail() {
         let app = launch("-tab", "1")
+        let chest = app.buttons.matching(NSPredicate(format: "label CONTAINS '看胸的'")).firstMatch
+        XCTAssertTrue(chest.waitForExistence(timeout: wait))
+        chest.tap()
         let row = app.staticTexts["杠铃卧推"]
         XCTAssertTrue(row.waitForExistence(timeout: wait))
         row.tap()
@@ -190,9 +231,9 @@ final class GymGangUITests: XCTestCase {
     /// 内置计划 → 启用 → 替换正在进行的计划 → 进入新计划
     @MainActor
     func testActivatePlan() {
-        let app = launch("-tab", "0")
-        let library = app.buttons["内置计划"]
-        XCTAssertTrue(library.waitForExistence(timeout: wait))
+        let app = launch("-tab", "1")
+        let library = app.buttons["看别的计划"]
+        for _ in 0..<6 where !(library.waitForExistence(timeout: 2) && library.isHittable) { app.swipeUp() }
         library.tap()
         let cover = app.buttons.matching(NSPredicate(format: "label CONTAINS '全身三练'")).firstMatch
         for _ in 0..<8 where !(cover.waitForExistence(timeout: 2) && cover.isHittable) { app.swipeUp() }
@@ -258,7 +299,7 @@ final class GymGangUITests: XCTestCase {
         app.buttons["存为模板"].tap()
         XCTAssertTrue(app.alerts.buttons["保存"].waitForExistence(timeout: wait))
         app.alerts.buttons["保存"].tap()
-        XCTAssertTrue(app.alerts["已存为模板，可以在「训练」页找到"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.alerts["已存为模板，可以在「训练库」找到"].waitForExistence(timeout: wait))
         app.alerts.buttons["好"].tap()
         app.buttons["再练一次"].tap()
         XCTAssertTrue(app.alerts.buttons["打开当前训练"].waitForExistence(timeout: wait))
@@ -301,11 +342,14 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(demo.value as? String, "播放中")
     }
 
-    /// 训练中点动作图看示范，关掉后回到训练
+    /// 训练中从动作的菜单看示范，关掉后回到训练
     @MainActor
     func testDemoDuringWorkout() {
         let app = launch("-openWorkout", "YES")
-        let thumb = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '看' AND label ENDSWITH '的动作示范'")).firstMatch
+        let thumb = app.buttons.matching(NSPredicate(format: "label == '看动作示范'")).firstMatch
+        let settings = app.buttons["杠铃卧推设置"]
+        XCTAssertTrue(settings.waitForExistence(timeout: wait))
+        settings.tap()
         XCTAssertTrue(thumb.waitForExistence(timeout: wait))
         thumb.tap()
         let demo = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH '动作示范' AND value == '播放中'")).firstMatch
@@ -323,8 +367,8 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-keepLanguage", "YES", "-tab", "4")
         func choose(_ title: String, settings: String) {
             let row = app.buttons[settings].firstMatch
-            // 入口在列表靠下，要滚到能点的位置
-            _ = app.cells.firstMatch.waitForExistence(timeout: wait)
+            // 入口在最下面，要滚到能点的位置
+            _ = app.buttons["identity"].waitForExistence(timeout: wait)
             for _ in 0..<6 where !(row.exists && row.isHittable) { app.swipeUp() }
             XCTAssertTrue(row.isHittable)
             row.tap()
@@ -338,16 +382,16 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: wait))
         choose("English", settings: "设置")
         XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: wait))
-        XCTAssertFalse(app.tabBars.buttons["历史"].exists)
+        XCTAssertFalse(app.tabBars.buttons["记录"].exists)
         snap("english")
         choose("简体中文", settings: "Settings")
-        XCTAssertTrue(app.tabBars.buttons["历史"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.tabBars.buttons["记录"].waitForExistence(timeout: wait))
     }
 
     /// 英文界面走一遍：开始训练、打勾、完成
     @MainActor
     func testEnglishWorkout() {
-        let app = launch("-appLanguage", "en", "-openWorkout", "YES")
+        let app = launch("-appLanguage", "en", "-openWorkout", "YES", "-nickname", "Alex")
         XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: wait))
         snap("workout-en")
         let chinese = NSPredicate(format: "label MATCHES '.*[\\u4e00-\\u9fff].*'")
@@ -357,8 +401,173 @@ final class GymGangUITests: XCTestCase {
             XCTAssertEqual(query.matching(chinese).allElementsBoundByIndex.map(\.label).filter { label in !own.contains { label.contains($0) } }, [])
         }
         app.buttons["Finish workout"].firstMatch.tap()
-        app.alerts.buttons["Finish"].tap()
-        XCTAssertTrue(app.buttons["Back to home"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
         snap("summary-en")
+        XCTAssertEqual(app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label), [])
+        app.buttons["finishWorkout"].tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        for (index, name) in ["today", "library", "moments", "history", "me"].enumerated() {
+            let tab = app.tabBars.buttons.element(boundBy: index)
+            tab.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: NSPredicate(format: "isSelected == YES"), evaluatedWith: tab)], timeout: wait), .completed, name)
+            sleep(1)
+            snap("\(name)-en")
+            let left = app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label).filter { label in !own.contains { label.contains($0) } }
+            XCTAssertEqual(left, [], name)
+        }
+    }
+
+    // MARK: 朋友圈，要先在本机运行开发服务器（Server/README.md），没有就跳过
+
+    private static let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"] ?? "http://localhost:8787"
+
+    /// 直接调接口的另一个用户
+    private struct Person {
+        var name = "", token = "", id = "", code = ""
+        init(_ login: String, name: String) async throws {
+            self.name = name
+            token = try await call("POST", "/v1/auth/dev", ["name": login, "device": "test"])["token"] as? String ?? ""
+            let profile = try await call("PUT", "/v1/moments/me", ["name": name])["profile"] as? [String: Any]
+            (id, code) = (profile?["id"] as? String ?? "", profile?["code"] as? String ?? "")
+        }
+        @discardableResult
+        func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
+            var request = URLRequest(url: URL(string: GymGangUITests.server + path)!)
+            request.httpMethod = method
+            if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+            let (data, response) = try await URLSession.shared.data(for: request)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "\(method) \(path) \(String(decoding: data, as: UTF8.self))")
+            return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        }
+        func post(_ text: String, _ scope: String) async throws { try await call("PUT", "/v1/moments/posts/\(UUID().uuidString.lowercased())", ["text": text, "scope": scope]) }
+    }
+
+    /// 「我的」里每一页都能打开、能回来
+    @MainActor
+    func testOpenProfilePages() {
+        let app = launch("-tab", "4", "-dietEnabled", "YES", "-coachEnabled", "YES", "-cycleEnabled", "YES")
+        XCTAssertTrue(app.buttons["identity"].waitForExistence(timeout: wait))
+        for title in ["朋友圈", "杠铃和片", "语音", "身体数据", "月报与年报", "Apple 健康", "间歇计时", "动作视频分析", "经期", "饮食", "学员管理", "账号与备份", "设置"] {
+            // 标签栏上也有「朋友圈」，后面没有说明文字
+            let format = title == "朋友圈" ? "label BEGINSWITH %@ AND label != %@" : "label == %@ OR label BEGINSWITH %@"
+            let row = app.buttons.matching(NSPredicate(format: format, title, title)).firstMatch
+            for _ in 0..<5 where !(row.exists && row.isHittable) { app.swipeUp() }
+            row.tap()
+            let back = app.navigationBars.buttons["BackButton"].firstMatch
+            XCTAssertTrue(back.waitForExistence(timeout: 15), title)
+            snap("page-\(title)")
+            back.tap()
+            XCTAssertTrue(back.waitForNonExistence(timeout: 15), title)
+        }
+    }
+
+    /// 对方申请 → 接受 → 看得到只给朋友的动态 → 权限 → 写一条选人看的 → 消息
+    @MainActor
+    func testFriends() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let id = UUID().uuidString.prefix(6).lowercased(), login = "me-\(id)"
+        let me = try await Person(login, name: "测试员"), other = try await Person("other-\(id)", name: "小满\(id)")
+        try await other.call("PUT", "/v1/moments/friends/\(me.id)")
+        try await other.post("只给朋友看 \(id)", "friends")
+
+        let app = launch("-tab", "4", "-server", Self.server, "-devLogin", login, "-moments.tab", "friends")
+        let friends = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '朋友, ' OR label BEGINSWITH '朋友，' OR label CONTAINS '个新请求'")).firstMatch
+        XCTAssertTrue(friends.waitForExistence(timeout: wait))
+        snap("me")
+        friends.tap()
+        XCTAssertTrue(app.buttons["接受"].waitForExistence(timeout: wait))
+        snap("friends")
+        app.buttons["接受"].tap()
+        XCTAssertTrue(app.staticTexts["全部朋友"].waitForExistence(timeout: wait))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "只给朋友看 \(id)")).firstMatch.waitForExistence(timeout: wait))
+        snap("person")
+        app.buttons["朋友权限"].tap()
+        let hide = app.switches["不让 TA 看我的朋友圈"].firstMatch
+        XCTAssertTrue(hide.waitForExistence(timeout: wait))
+        snap("permissions")
+
+        app.tabBars.buttons["朋友圈"].tap()
+        XCTAssertTrue(app.staticTexts["只给朋友看 \(id)"].waitForExistence(timeout: wait))
+        snap("friends-feed")
+        app.buttons["compose"].press(forDuration: 1.2)
+        app.buttons["只发文字"].tap()
+        let text = app.descendants(matching: .any)["composeText"].firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: wait))
+        text.tap()
+        text.typeText("悄悄话 \(id)")
+        app.buttons["scope"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '部分朋友可见'")).firstMatch.waitForExistence(timeout: wait))
+        snap("scope")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH '部分朋友可见'")).firstMatch.tap()
+        let pick = app.navigationBars["部分朋友可见"]
+        XCTAssertTrue(pick.waitForExistence(timeout: wait))
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", other.name)).firstMatch.tap()
+        snap("pick")
+        pick.buttons.firstMatch.tap()
+        app.navigationBars["谁可以看"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["scope"].waitForExistence(timeout: wait))
+        snap("compose")
+        app.buttons["publish"].tap()
+        XCTAssertTrue(app.staticTexts["悄悄话 \(id)"].waitForExistence(timeout: wait))
+
+        // 对方看得到，去点个赞、评论一句
+        let feed = try await other.call("GET", "/v1/moments/feed?tab=friends"), posts = feed["posts"] as? [[String: Any]] ?? []
+        let post = try XCTUnwrap(posts.first { $0["text"] as? String == "悄悄话 \(id)" }?["id"] as? String)
+        try await other.call("PUT", "/v1/moments/posts/\(post)/like")
+        try await other.call("PUT", "/v1/moments/posts/\(post)/comments/\(UUID().uuidString.lowercased())", ["text": "收到"])
+        app.swipeDown()
+        let notices = app.buttons["notices"]
+        XCTAssertTrue(notices.waitForExistence(timeout: wait))
+        notices.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '收到'")).firstMatch.waitForExistence(timeout: wait))
+        snap("notices")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(notices.waitForNonExistence(timeout: wait), "看过就不再提醒")
+    }
+
+    /// 练完默认发到广场 → 广场上看得到 → 赞、评论 → 删除
+    @MainActor
+    func testPostWorkoutToPlaza() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let name = "ui-\(UUID().uuidString.prefix(8))"
+        let app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", name, "-moments.tab", "plaza", "-nickname", "测试员")
+        let title = app.staticTexts["setTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        app.buttons["完成训练"].tap()
+        let finish = app.buttons["finishWorkout"]
+        XCTAssertTrue(finish.waitForExistence(timeout: wait))
+        XCTAssertEqual(finish.label, "完成，发到广场", "默认发到广场")
+        let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
+        caption.tap()
+        caption.typeText(words)
+        app.buttons["收起键盘"].tap()
+        snap("summary-post")
+        finish.tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+
+        app.tabBars.buttons["朋友圈"].tap()
+        XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: wait))
+        snap("plaza")
+        let actions = app.buttons["momentActions"].firstMatch
+        actions.tap()
+        app.buttons["赞"].firstMatch.tap()
+        actions.tap()
+        XCTAssertTrue(app.buttons["取消"].waitForExistence(timeout: wait))
+        snap("actions")
+        app.buttons["评论"].firstMatch.tap()
+        let field = app.descendants(matching: .any)["commentField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: wait))
+        field.typeText("自己顶一下")
+        snap("commenting")
+        app.buttons["发送"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch.waitForExistence(timeout: wait))
+        snap("commented")
+        app.buttons["删除"].firstMatch.tap()
+        snap("delete")
+        app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last?.tap()
+        XCTAssertTrue(app.staticTexts[words].waitForNonExistence(timeout: wait))
     }
 }

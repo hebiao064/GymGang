@@ -254,7 +254,12 @@ final class WatchTests: XCTestCase {
         let program = ProgramService.activate(PlanDraft(name: "计划", summary: "", weeks: 1, base: [PlanDay(title: "推", items: [PlannedExercise("bench_press", 2, 5)])]),
                                               start: Date(), weekdays: Set(1...7), autoPostpone: true, in: context)
 
+        defaults.set("0.5,25", forKey: PlateRack.key(isPounds: false))
         let library = WatchLibraryBuilder.make(in: context, defaults: defaults)
+        // 手表画杠铃片要用
+        XCTAssertNotNil(library.exercise("bench_press")?.bar)
+        XCTAssertNil(library.exercise("db_fly")?.bar)
+        XCTAssertEqual(library.missingPlates, "0.5,25")
         XCTAssertEqual(library.routines.map(\.name), ["推日"])
         XCTAssertEqual(library.exercise("bench_press")?.last.map(\.weightKg), [80, 85])
         XCTAssertEqual(library.recentKeys, ["bench_press"])

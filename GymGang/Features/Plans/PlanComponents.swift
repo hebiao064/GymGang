@@ -23,7 +23,7 @@ private struct StartTrainingModifier: ViewModifier {
             .onChange(of: request != nil) {
                 guard let request else { return }
                 self.request = nil
-                if let workout = context.activeWorkout { running = workout } else { start(request) }
+                if let workout = context.activeWorkout { running = workout } else { session.start(request, in: context) }
             }
             // 提前或补练完回来，计划日期要对齐到今天
             .onChange(of: session.presented == nil) { _, closed in if closed { ProgramService.sync(in: context) } }
@@ -34,10 +34,13 @@ private struct StartTrainingModifier: ViewModifier {
                 Text(tr("「\(workout.displayName)」还在进行中，完成或放弃后才能开始新的训练。"))
             }
     }
+}
 
-    private func start(_ request: StartRequest) {
+extension Session {
+    func start(_ request: StartRequest, in context: ModelContext) {
         RestTimer.requestPermission()
-        session.presented = switch request {
+        if let last = context.activeWorkout, FinishFlow.shared.isFinishing(last) { FinishFlow.shared.complete(last, in: context) }
+        presented = switch request {
         case .free: WorkoutService.start(routine: nil, in: context)
         case .routine(let routine): WorkoutService.start(routine: routine, in: context)
         case .day(let day): WorkoutService.start(name: day.title, planned: day.items, programDay: day, in: context)
@@ -278,31 +281,6 @@ struct WeekdayPicker: View {
                 .accessibilityLabel(WeekdayText.short(day))
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
-        }
-    }
-}
-
-/// 占满整行的操作按钮
-struct WideButton: View {
-    let title: String
-    var systemImage: String?
-    var isProminent = true
-    let action: () -> Void
-    var body: some View {
-        Group {
-            if isProminent { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
-        }
-        .buttonBorderShape(.roundedRectangle(radius: 14))
-        .controlSize(.large)
-    }
-    private var button: some View {
-        Button(action: action) {
-            // 不用 Label：列表里它的图标会被染成主题色，在同色按钮上看不见
-            HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
-                Text(title)
-            }
-                .font(.headline).frame(maxWidth: .infinity)
         }
     }
 }

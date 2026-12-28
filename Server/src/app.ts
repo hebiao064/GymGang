@@ -2,9 +2,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Accounts, type AnyIdentity, type Session } from "./accounts.ts";
 import type { Config } from "./config.ts";
 import { openDB } from "./db.ts";
+import { WordFilter } from "./filter.ts";
 import { HttpError, optionalString, RateLimiter, readJSON, sendJSON, Slots, string } from "./http.ts";
 import { type Provider, Verifier } from "./identity.ts";
-import { renderPage } from "./pages.ts";
+import { Moments, parseDraft, parsePage, parseReport, parseText, parseTime, UUID } from "./moments.ts";
+import { type Language, languageOf, renderIntro, renderInvite, renderPage, renderPost } from "./pages.ts";
 import { MAX_BLOB, parseChanges, parseOptional, parseShas, Sync } from "./sync.ts";
 
 type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
@@ -15,7 +17,9 @@ type UserHandler = (c: Context, session: Session) => Promise<unknown> | unknown;
 export function createApp(config: Config): { server: Server; accounts: Accounts; sync: Sync; close: () => Promise<void>; maintain: () => Promise<void> } {
   const db = openDB(config.dataDir);
   const accounts = new Accounts(db, config), sync = new Sync(db, config.dataDir, config.maxUserBytes), verifier = new Verifier(config);
-  const signInLimit = new RateLimiter(30), userLimit = new RateLimiter(1200);
+  const moments = new Moments(db, new WordFilter(config.dataDir));
+  const signInLimit = new RateLimiter(30), userLimit = new RateLimiter(1200), pageLimit = new RateLimiter(120);
+  const postLimit = new RateLimiter(10), commentLimit = new RateLimiter(20), friendLimit = new RateLimiter(20), reportLimit = new RateLimiter(10);
   // App 自己最多同时 4 个请求，几台设备一起用也够；写入要把整批读进内存，单独限制
   const slots = new Slots(16), writing = new Slots(2);
 
@@ -39,13 +43,32 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
     userLimit.take(session.userID);
     return slots.run(session.userID, () => handler(c, session));
   }]);
+  const moment = (method: string, path: string, handler: UserHandler, limit?: RateLimiter) => user(method, new RegExp(`^/v1/moments/${path}$`), (c, s) => {
+    limit?.take(s.userID);
+    moments.ensure(s.userID);
+    return handler(c, s);
+  });
+  /** 内容随时可能被删掉或改成不公开，不让浏览器和中间的缓存留着 */
+  const page = (path: RegExp, render: (c: Context, language: Language) => string) => open("GET", path, (c) => {
+    const html = render(c, languageOf(c.req, c.url));
+    c.res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cache-control": "no-store", vary: "accept-language" }).end(html);
+    return undefined;
+  });
   const providers = config.devLogin ? "(apple|google|dev)" : "(apple|google)";
 
   open("GET", /^\/healthz$/, () => { db.prepare("SELECT 1").get(); return { ok: true }; });
-  open("GET", /^\/(privacy|terms)$/, (c) => {
-    c.res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'", "x-content-type-options": "nosniff", vary: "accept-language" })
-      .end(renderPage(c.params[0]!, c.req, c.url, config.contact));
-    return undefined;
+  page(/^\/(privacy|terms)$/, (c, language) => renderPage(c.params[0]!, language, config.contact));
+  page(/^\/$/, (_, language) => renderIntro(language));
+  // 不公开的、还没到时间的、删掉的都显示同一页，看不出区别
+  page(new RegExp(`^/w/(${UUID})$`), (c, language) => {
+    pageLimit.take(address(c.req));
+    const post = moments.publicPost(c.params[0]!);
+    return post ? renderPost(language, c.params[0]!, post) : renderIntro(language);
+  });
+  page(/^\/u\/([a-z0-9]{10})$/, (c, language) => {
+    pageLimit.take(address(c.req));
+    const name = moments.inviter(c.params[0]!);
+    return name === undefined ? renderIntro(language) : renderInvite(language, c.params[0]!, name);
   });
   open("POST", /^\/v1\/auth\/challenge$/, (c) => { signInLimit.take(address(c.req)); return { nonce: accounts.challenge() }; });
   open("POST", new RegExp(`^/v1/auth/${providers}$`), async (c) => {
@@ -70,6 +93,40 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   user("POST", /^\/v1\/blobs\/missing$/, async (c, s) => sync.missingBlobs(s.userID, parseShas((await readJSON(c.req)).shas)));
   user("PUT", /^\/v1\/blobs\/([0-9a-f]{64})$/, async (c, s) => { await sync.putBlob(s.userID, c.params[0]!, c.url.searchParams.get("kind") ?? "", c.req); return {}; });
   user("GET", /^\/v1\/blobs\/([0-9a-f]{64})$/, async (c, s) => { await sync.sendBlob(s.userID, c.params[0]!, c.res); return undefined; });
+
+  // 朋友圈，规则见 moments.ts
+  const sha = "([0-9a-f]{64})", id = `(${UUID})`;
+  moment("GET", "me", (_, s) => moments.me(s.userID));
+  moment("PUT", "me", async (c, s) => moments.update(s.userID, await readJSON(c.req)));
+  moment("GET", "feed", (c, s) => {
+    const tab = c.url.searchParams.get("tab") ?? "plaza";
+    if (tab !== "plaza" && tab !== "friends") throw new HttpError(400, "bad_request", "tab 不对");
+    return moments.feed(s.userID, tab, parsePage(c.url.searchParams, 20));
+  });
+  moment("GET", `people/${id}`, (c, s) => moments.person(s.userID, c.params[0]!));
+  moment("GET", `people/${id}/posts`, (c, s) => moments.personPosts(s.userID, c.params[0]!, parsePage(c.url.searchParams, 20)));
+  moment("PUT", `people/${id}/settings`, async (c, s) => moments.setSettings(s.userID, c.params[0]!, await readJSON(c.req)));
+  moment("GET", `posts/${id}`, (c, s) => moments.post(s.userID, c.params[0]!));
+  moment("PUT", `posts/${id}`, async (c, s) => moments.save(s.userID, c.params[0]!, parseDraft(await readJSON(c.req, 256 * 1024))), postLimit);
+  moment("DELETE", `posts/${id}`, (c, s) => { moments.remove(s.userID, c.params[0]!); return {}; });
+  moment("PUT", `posts/${id}/like`, (c, s) => moments.like(s.userID, c.params[0]!, true));
+  moment("DELETE", `posts/${id}/like`, (c, s) => moments.like(s.userID, c.params[0]!, false));
+  moment("PUT", `posts/${id}/comments/${id}`, async (c, s) => {
+    const body = await readJSON(c.req), text = parseText(body.text, 300);
+    if (!text) throw new HttpError(400, "bad_request", "评论是空的");
+    return moments.comment(s.userID, c.params[0]!, c.params[1]!, text, optionalString(body, "replyTo", 36));
+  }, commentLimit);
+  moment("DELETE", `posts/${id}/comments/${id}`, (c, s) => { moments.removeComment(s.userID, c.params[0]!, c.params[1]!); return {}; });
+  moment("GET", `photos/${id}/${sha}`, async (c, s) => { await sync.sendBlob(moments.photoOwner(s.userID, c.params[0]!, c.params[1]!), c.params[1]!, c.res, "image/jpeg"); return undefined; });
+  moment("GET", `avatars/${id}/${sha}`, async (c, s) => { await sync.sendBlob(moments.avatarOwner(s.userID, c.params[0]!, c.params[1]!), c.params[1]!, c.res, "image/jpeg"); return undefined; });
+  moment("GET", "notices", (c, s) => moments.notices(s.userID, parsePage(c.url.searchParams, 30)));
+  moment("POST", "notices/read", async (c, s) => moments.markRead(s.userID, parseTime((await readJSON(c.req)).upTo)));
+  moment("GET", "friends", (_, s) => moments.friends(s.userID));
+  moment("GET", "codes/([a-z0-9]{1,20})", (c, s) => moments.byCode(s.userID, c.params[0]!), friendLimit);
+  moment("PUT", `friends/${id}`, (c, s) => moments.request(s.userID, c.params[0]!), friendLimit);
+  moment("POST", `friends/${id}/accept`, (c, s) => moments.accept(s.userID, c.params[0]!));
+  moment("DELETE", `friends/${id}`, (c, s) => moments.leave(s.userID, c.params[0]!));
+  moment("POST", "reports", async (c, s) => { moments.report(s.userID, parseReport(await readJSON(c.req))); return {}; }, reportLimit);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -98,7 +155,7 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   });
   server.requestTimeout = 120_000;
 
-  const maintain = async () => { signInLimit.sweep(); userLimit.sweep(); accounts.sweep(); await sync.sweep(); await accounts.revokePending(); };
+  const maintain = async () => { for (const limit of [signInLimit, userLimit, pageLimit, postLimit, commentLimit, friendLimit, reportLimit]) limit.sweep(); accounts.sweep(); await sync.sweep(); await accounts.revokePending(); };
   const close = async () => { await new Promise<void>((done) => { server.close(() => done()); server.closeIdleConnections(); }); db.close(); };
   return { server, accounts, sync, close, maintain };
 }

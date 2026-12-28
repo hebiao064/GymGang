@@ -96,7 +96,8 @@ final class WatchBridge {
     private func syncLive(force: Bool = false) {
         guard isWatchReady, let context else { return }
         let workout = withObservationTracking {
-            context.activeWorkout.map { mirror.snapshot(of: $0) }
+            // 点了「结束」、正在看总结时，手表也停下来
+            context.activeWorkout.flatMap { FinishFlow.shared.isFinishing($0) ? nil : mirror.snapshot(of: $0) }
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleLive() }
         }
@@ -186,6 +187,10 @@ final class WatchBridge {
             try? context.save()
             return
         }
+        if FinishFlow.shared.isFinishing(workout) {
+            (workout.calories, workout.averageHeartRate) = (0, 0)
+            return fill(workout, result)
+        }
         guard !workout.completedSets.isEmpty else { return }
         let showing = session?.presented === workout
         if showing { session?.presented = nil }
@@ -200,6 +205,8 @@ final class WatchBridge {
             restTimer?.stop()
             fill(workout, result)
             WorkoutService.finish(workout, in: context, at: result.endedAt)
+            // 手机上正看着就在总结页里选，否则按默认的发
+            if !showing || UIApplication.shared.applicationState != .active { FinishFlow.shared.finishedElsewhere(workout) }
             if showing { session?.presented = workout }
         }
     }

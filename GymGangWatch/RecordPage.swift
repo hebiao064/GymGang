@@ -74,24 +74,28 @@ private struct SetPanel: View {
     private var defaultField: SetField? { entry.trackingMode.usesReps ? .reps : SetField.fields(for: entry.trackingMode).first }
 
     var body: some View {
-        let mode = entry.trackingMode
+        let mode = entry.trackingMode, plates = store.library.plates(entry.key, kg: set.values.weightKg)
         VStack(spacing: 5) {
             Button(action: showSets) { header(mode) }
                 .buttonStyle(.plain)
                 .accessibilityHint(tr("查看和调整所有组"))
             HStack(spacing: 5) {
                 ForEach(SetField.fields(for: mode), id: \.self) { field in
-                    ValueTile(field: field, mode: mode, unit: store.unit, values: set.values, isActive: isActive, focus: $focus) { value in
+                    ValueTile(field: field, mode: mode, unit: store.unit, isBarbell: plates != nil, values: set.values, isActive: isActive, focus: $focus) { value in
                         var v = set.values
                         field.write(value, to: &v, unit: store.unit)
                         training.setValues(v)
                     }
                 }
             }
+            // 40 毫米的表盘放不下
+            if let plates, WKInterfaceDevice.current().screenBounds.height > 210 {
+                BarbellView(plates: plates, isPounds: store.unit == .lb).frame(height: 24).padding(.horizontal, 4)
+            }
             HStack(spacing: 5) {
                 if !mode.usesReps {
                     Button { training.startTiming() } label: {
-                        Image(systemName: "stopwatch").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .rect(cornerRadius: 14))
+                        Image(systemName: "stopwatch").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .capsule)
                     }
                     .accessibilityLabel(tr("开始计时"))
                 }
@@ -100,7 +104,7 @@ private struct SetPanel: View {
                         .font(.headline)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.brand, in: .rect(cornerRadius: 14))
+                        .background(Color.brand, in: .capsule)
                 }
                 .disabled(!set.values.isFilled(mode))
                 .opacity(set.values.isFilled(mode) ? 1 : 0.4)
@@ -115,28 +119,29 @@ private struct SetPanel: View {
 
     private func header(_ mode: WatchMode) -> some View {
         let superset = training.workout?.supersetLetters[entry.superset]
-        let last = previous(mode)
-        return VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                if let superset {
-                    Text(superset).font(.caption2.bold()).padding(.horizontal, 5).background(Color.brand.opacity(0.4), in: .capsule).accessibilityLabel(tr("超级组 \(superset)"))
-                }
-                Text(entry.displayName).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                Text(entry.progress(of: set))
-                    .foregroundStyle(set.values.isWarmup ? Color.orange : Color.secondary)
-                if let last { Text(tr("上次 \(last)")).foregroundStyle(.secondary) }
+        let last = previous(mode), position = entry.position(of: set)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(position.title).font(.title3.bold())
+                Text(position.total).font(.caption2).foregroundStyle(Color.ink2)
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
-                    Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
+                    Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
                 }
             }
-            .font(.caption2.monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            HStack(spacing: 4) {
+                if let superset {
+                    Text(superset).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).accessibilityLabel(tr("超级组 \(superset)"))
+                }
+                Text(entry.displayName)
+                if let last { Text(tr("上次 \(last)")).foregroundStyle(Color.ink2).layoutPriority(1) }
+                Spacer(minLength: 0)
+            }
+            .font(.caption2)
         }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
         .contentShape(.rect)
     }
@@ -163,6 +168,7 @@ private struct ValueTile: View {
     let field: SetField
     let mode: WatchMode
     let unit: WatchUnit
+    let isBarbell: Bool
     let values: WatchValues
     let isActive: Bool
     let focus: FocusState<SetField?>.Binding
@@ -170,7 +176,7 @@ private struct ValueTile: View {
     @State private var crown = 0.0
 
     private var value: Double { field.value(values, unit: unit) }
-    private var step: Double { field.step(mode, unit: unit) }
+    private var step: Double { field.step(mode, unit: unit, isBarbell: isBarbell) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -226,8 +232,13 @@ private struct RestPanel: View {
                 .tint(.brand)
                 .accessibilityHidden(true)
             if let entry = training.entry, let set = training.set {
-                Text(tr("接下来：\(entry.displayName) \(entry.title(of: set)) \(set.values.text(entry.trackingMode, unit: store.unit))"))
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8)
+                let position = entry.position(of: set)
+                VStack(spacing: 0) {
+                    Text(tr("接下来\(position.title)，\(position.total)")).font(.caption.weight(.semibold))
+                    Text(verbatim: "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))").font(.caption2).foregroundStyle(Color.ink2)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
             Spacer(minLength: 0)
             HStack(spacing: 5) {
@@ -245,7 +256,7 @@ private struct RestPanel: View {
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(prominent ? Color.white : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 14))
+                .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -276,12 +287,12 @@ private struct TimingPanel: View {
             Spacer(minLength: 0)
             HStack(spacing: 5) {
                 Button { training.stopTiming() } label: {
-                    Image(systemName: "xmark").font(.headline).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .rect(cornerRadius: 14))
+                    Image(systemName: "xmark").font(.headline).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .capsule)
                 }
                 .accessibilityLabel(tr("取消计时"))
                 Button { training.finishTiming() } label: {
                     Text(tr("停止并完成")).font(.headline).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 44).background(Color.brand, in: .rect(cornerRadius: 14))
+                        .frame(maxWidth: .infinity, minHeight: 44).background(Color.brand, in: .capsule)
                 }
                 .layoutPriority(1)
             }

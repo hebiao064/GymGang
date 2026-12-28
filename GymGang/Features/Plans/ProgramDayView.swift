@@ -84,13 +84,7 @@ struct ProgramDayView: View {
         .navigationTitle(day.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { KeyboardDismissToolbar() }
-        .safeAreaInset(edge: .bottom) {
-            if isEditable {
-                WideButton(title: tr("开始训练"), systemImage: "play.fill") { request = .day(day) }
-                    .disabled(items.isEmpty)
-                    .padding(.horizontal, 16).padding(.vertical, 10).background(.bar)
-            }
-        }
+        .bottomBar { if isEditable { Button(tr("开始训练")) { request = .day(day) }.disabled(items.isEmpty) } }
         .startsTraining($request)
         .onChange(of: items) {
             day.items = items

@@ -16,6 +16,10 @@ struct WorkoutMoreView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    LabeledContent(tr("名称")) { NameField(tr("名称"), name: $workout.name).multilineTextAlignment(.trailing) }
+                    TextField(tr("写点心得…"), text: $workout.note, axis: .vertical).lineLimit(1...5)
+                }
                 Section(tr("训练感受")) {
                     FeelingPicker(feeling: $workout.feeling).listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                 }
@@ -61,7 +65,7 @@ struct WorkoutMoreView: View {
         let name = templateName.trimmingCharacters(in: .whitespaces)
         do {
             let routine = try WorkoutService.saveAsRoutine(workout, name: name.isEmpty ? trKey("我的模板") : storedName(name, original: workout.name), in: context)
-            templateMessage = tr("已保存「\(routine.displayName)」，可以在「训练」页找到。")
+            templateMessage = tr("已保存「\(routine.displayName)」，可以在「训练库」找到。")
         } catch {
             templateMessage = tr("没有保存成功：\(error.localizedDescription)")
         }
@@ -77,36 +81,5 @@ struct DiscardButton: View {
             .confirmationDialog(tr("放弃后，本次记录会被删除"), isPresented: $confirming, titleVisibility: .visible) {
                 Button(tr("放弃训练"), role: .destructive, action: action)
             }
-    }
-}
-
-struct WorkoutNoteView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Binding var note: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        NavigationStack {
-            TextEditor(text: $note)
-                .focused($focused)
-                .scrollContentBackground(.hidden)
-                .padding(12)
-                .overlay(alignment: .topLeading) {
-                    if note.isEmpty {
-                        Text(tr("今天状态怎么样？哪些动作有进步，下次要注意什么？"))
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 17)
-                            .padding(.vertical, 20)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .accessibilityLabel(tr("训练心得"))
-                .pageBackground()
-                .navigationTitle(tr("训练心得"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("好", "done")) { dismiss() } } }
-        }
-        .onAppear { focused = true }
     }
 }

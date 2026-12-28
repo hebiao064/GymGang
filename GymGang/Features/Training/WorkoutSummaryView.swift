@@ -1,133 +1,168 @@
 import SwiftData
 import SwiftUI
 
-/// 训练完成后的总结
+/// 练完了：看成绩、写两句，选发到哪里。没点「完成」之前都能回去接着练。
 struct WorkoutSummaryView: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @Bindable var workout: Workout
-    let finishDate: Date
+    let workout: Workout
     let onClose: () -> Void
-    @State private var summary: WorkoutSummary?
-    @State private var sharing = false
+    @State private var facts: Facts?
+    @State private var records: [WorkoutSummary.Record] = []
+    @State private var sharing: WeChatShareView.Place?
+    @State private var signingIn = false
+    @FocusState private var writing: Bool
+    private var flow: FinishFlow { .shared }
+
+    /// 打开时一次算好，之后不再读会被删除的组
+    private struct Facts {
+        var title: String, date: Date, card: MomentCard, load: GearLoad?, lift: String, canResume: Bool
+    }
 
     var body: some View {
-        // 用 ZStack 而不是 Group：内容切换时 task 不会重跑
         ZStack {
-            if workout.endedAt != nil { content } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            if let facts, let draft = flow.draft { content(facts, draft) } else { Color.page }
         }
         .pageBackground()
-        .task {
-            guard summary == nil else { return }
-            // 在这里才真正结束训练：此时训练中页面已移除，不会再读取被删除的组
-            if workout.endedAt == nil { WorkoutService.finish(workout, in: context, at: finishDate) }
-            let loaded = await WorkoutSummary.load(workoutID: workout.id, container: context.container)
-            withAnimation { summary = loaded }
+        .onAppear(perform: open)
+        .onDisappear { VoiceLogger.shared.page = nil }
+        .task { records = await WorkoutSummary.load(workoutID: workout.id, container: context.container).records }
+        .sheet(item: $sharing) { place in
+            if let facts { WeChatShareView(place: place, card: facts.card, date: facts.date, publicPostID: flow.draft?.scope == .everyone ? flow.draft?.postID.uuidString.lowercased() : nil) }
         }
-        .sheet(isPresented: $sharing) { SharePosterView(workout: workout) }
+        .sheet(isPresented: $signingIn, onDismiss: { if MomentStore.shared.isSignedIn { flow.draft?.scope = MomentPref.scope } }) { NavigationStack { AccountView() } }
     }
 
-    private var content: some View {
-        let totals = WorkoutSummary.Totals(workout)
-        return ScrollView {
-            VStack(spacing: 14) {
-                VStack(spacing: 6) {
-                    Image(systemName: "checkmark.seal.fill").font(.system(size: 52)).foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                    Text(tr("训练完成")).font(.title.bold())
-                    Text("\(workout.displayName) · \(clockText(workout.startedAt))–\(clockText(workout.endedAt ?? finishDate))")
-                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                }
-                .padding(.vertical, 12)
+    private func content(_ facts: Facts, _ draft: FinishFlow.Draft) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tr("\(facts.title)，练完了")).font(.system(size: 40, weight: .bold)).lineLimit(2).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+                if !facts.lift.isEmpty { Text(facts.lift).foregroundStyle(Color.ink2).padding(.top, 4) }
+                if let load = facts.load { GearStage(load: load, height: 84).padding(.top, 18) }
+                SummaryStats(sets: facts.card.sets, seconds: facts.card.seconds, volumeKg: facts.card.volumeKg, unit: unit).padding(.top, 24)
+                if !records.isEmpty { recordLines.padding(.top, 18) }
+                note(draft).padding(.top, 24)
+                if AccountConfig.isAvailable { share(draft).padding(.top, 18) }
                 HStack(spacing: 8) {
-                    StatTile(value: durationText(totals.duration), label: tr("时长"))
-                    StatTile(value: unit.volume(totals.volumeKg), label: tr("容量"))
-                    StatTile(value: "\(totals.sets)", label: tr("组数"))
+                    Button { sharing = .friend } label: { Label(tr("微信好友"), systemImage: "message") }
+                    Button { sharing = .timeline } label: { Label(tr("微信朋友圈"), systemImage: "camera.aperture") }
                 }
-                .card()
-                if let summary, !summary.records.isEmpty { records(summary.records) }
-                if let last = summary?.last { comparison(totals, last: last) }
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionTitle(tr("训练感受"))
-                    FeelingPicker(feeling: $workout.feeling)
-                    TextField(tr("写点心得…"), text: $workout.note, axis: .vertical).lineLimit(1...6).frame(minHeight: 44)
-                }
-                .card()
+                .buttonStyle(.pill)
+                .padding(.top, 14)
             }
-            .padding(16)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 12) {
-                Button { sharing = true } label: {
-                    Label(tr("分享海报"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.bordered)
-                Button(action: close) { Text(tr("返回首页")).frame(maxWidth: .infinity, minHeight: 32) }
-                    .buttonStyle(.borderedProminent)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                if facts.canResume { Button(tr("接着练")) { flow.resume(workout) }.font(.body).foregroundStyle(Color.ink).frame(minHeight: 48).contentShape(.rect) }
+                Spacer()
+                if writing { Button(tr("收起键盘")) { writing = false }.font(.body).foregroundStyle(Color.link).frame(minHeight: 48) }
             }
-            .fontWeight(.semibold)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.bar)
+            .buttonStyle(.plain)
+            .frame(minHeight: 48)
+            .padding(.horizontal, 20)
+            .background(Color.page)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !writing {
+                VStack(spacing: 14) {
+                    HStack { Spacer(); MicKey() }
+                    Button(draft.scope.map { tr("完成，发到\($0.title)") } ?? tr("完成", "finish")) { complete() }.buttonStyle(.main).accessibilityIdentifier("finishWorkout")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+                .background(alignment: .bottom) { Color.page.frame(height: 82).ignoresSafeArea() }
+            }
+        }
+        .overlay(alignment: .bottom) { VoicePanel() }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var recordLines: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(records.prefix(3)) { record in
+                Text("\(Text(tr("新纪录")).fontWeight(.semibold))   \(record.exercise) \(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").font(.subheadline).foregroundStyle(Color.ink)
+            }
         }
     }
 
-    private func close() {
+    private func note(_ draft: FinishFlow.Draft) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 4) {
+                TextField(tr("写点什么…"), text: Binding(get: { flow.draft?.text ?? "" }, set: { flow.draft?.text = String($0.prefix(500)) }), axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($writing)
+                    .padding(.vertical, 13)
+                    .accessibilityIdentifier("momentText")
+                if AccountConfig.isAvailable { PhotoAdder(photos: Binding(get: { flow.draft?.photos ?? [] }, set: { flow.draft?.photos = $0 })) { Image(systemName: "camera").font(.title3).foregroundStyle(Color.ink).frame(width: 44, height: 48).contentShape(.rect) } }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 4)
+            .background(Color.fill2, in: .rect(cornerRadius: 18))
+            if !draft.photos.isEmpty {
+                ScrollView(.horizontal) { HStack(spacing: 6) { ForEach(draft.photos, id: \.sha) { photo in DraftPhoto(photo: photo) { flow.draft?.photos.removeAll { $0 == photo } } } } }.scrollIndicators(.hidden)
+            }
+        }
+    }
+
+    @ViewBuilder private func share(_ draft: FinishFlow.Draft) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if MomentStore.shared.isSignedIn {
+                SegmentPicker(title: tr("发到哪里"), options: [(MomentScope?.some(.everyone), tr("广场")), (.friends, tr("朋友")), (nil, tr("不发"))], selection: Binding(get: { flow.draft?.scope }, set: { flow.draft?.scope = $0 }))
+                Text(draft.scope?.explanation ?? tr("只保存在训练记录里")).font(.subheadline).foregroundStyle(Color.ink2)
+            } else {
+                Button { signingIn = true } label: { Text("\(tr("只保存在训练记录里"))  \(Text(tr("登录后可以发到广场")).foregroundStyle(Color.link))").font(.subheadline).foregroundStyle(Color.ink2).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: 操作
+
+    private func open() {
+        flow.begin(workout, at: workout.endedAt ?? Date())
+        if MomentStore.shared.isSignedIn { UserDefaults.standard.set(true, forKey: MomentPref.knowsSharing) }
+        VoiceLogger.shared.page = heard
+        guard facts == nil, let card = flow.draft?.card else { return }
+        let entry = MomentCard.mainEntry(workout), best = entry.flatMap(MomentCard.best)
+        var lift = ""
+        if let entry, let best {
+            lift = "\(entry.title) \(SpokenSetWriter.summary([best.values], mode: entry.mode, unit: unit))"
+            // 上次同一个动作最重的一组
+            if entry.mode == .weightReps || entry.mode == .bodyweight, let last = entry.exercise?.finishedEntries.first(where: { $0.workout !== workout }).flatMap(MomentCard.best), best.weightKg > last.weightKg + 0.01, last.weightKg > 0 {
+                lift = tr("\(lift)，比上次多 \(unit.number(best.weightKg - last.weightKg))")
+            }
+        }
+        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, load: entry.flatMap { entry in entry.mode.usesReps ? best.map { GearLoad(exercise: entry.exercise, kg: $0.weightKg, unit: unit) } : nil }, lift: lift, canResume: workout.endedAt == nil)
+    }
+
+    private func complete() {
         TrainingKeyboard.hide()
-        try? context.save()
+        VoiceLogger.shared.cancel()
+        flow.complete(workout, in: context)
         onClose()
     }
 
-    private func records(_ records: [WorkoutSummary.Record]) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(tr("个人纪录")) { Text(tr("\(records.count) 项")).font(.subheadline).foregroundStyle(.secondary) }
-            ForEach(records) { record in
-                HStack(spacing: 12) {
-                    Image(systemName: "trophy.fill").foregroundStyle(.orange).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(record.exercise).font(.subheadline.weight(.semibold)).lineLimit(2)
-                        Text(record.pr.title).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(record.pr.text(record.pr.value, unit: unit)).font(.subheadline.bold().monospacedDigit())
-                        Text(tr("之前 \(record.pr.text(record.pr.previous, unit: unit))")).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    }
-                    .lineLimit(1)
-                }
-                .accessibilityElement(children: .combine)
-            }
+    /// 说「发到朋友」「不发」「接着练」照做，别的话写进文字里
+    private func heard(_ text: String) -> VoiceLogger.Note? {
+        func says(_ pattern: String) -> Bool { text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil }
+        func done(_ text: String) -> VoiceLogger.Note { .init(exercise: "", detail: text) }
+        // l10n: 以下是要听懂的说法，不是界面文字
+        if facts?.canResume == true, says(#"接着练|继续练|还没练完|\bkeep (going|training)\b|\bnot done\b"#) {
+            Task { VoiceLogger.shared.dismiss(); flow.resume(workout) }
+            return done(tr("接着练"))
         }
-        .card()
-    }
-
-    private func comparison(_ now: WorkoutSummary.Totals, last: (date: Date, totals: WorkoutSummary.Totals)) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(tr("和上次相比")) {
-                Text(last.date.formatted(.dateTime.month().day().locale(.app))).font(.subheadline).foregroundStyle(.secondary)
-            }
-            row(tr("容量"), now.volumeKg, last.totals.volumeKg) { unit.volume($0) }
-            row(tr("组数"), Double(now.sets), Double(last.totals.sets)) { tr("\(Int($0)) 组") }
-            row(tr("时长"), now.duration, last.totals.duration) { durationText($0) }
+        if says(#"^\s*(不发|别发|不要发)|\bdon'?t (post|share)\b"#) { flow.draft?.scope = nil; return done(tr("不发，只保存在训练记录里")) }
+        if MomentStore.shared.isSignedIn {
+            if says(#"^\s*(发到?|改成?)(给)?朋友|\b(post|share) (it )?(to|with) friends\b"#) { flow.draft?.scope = .friends; return done(tr("好，发到朋友")) }
+            if says(#"^\s*(发到?|改成?)广场|\b(post|share) (it )?(to|with) (the )?(plaza|everyone)\b"#) { flow.draft?.scope = .everyone; return done(tr("好，发到广场")) }
         }
-        .card()
-    }
-
-    private func row(_ title: String, _ now: Double, _ last: Double, text: (Double) -> String) -> some View {
-        let delta = now - last
-        let same = text(abs(delta)) == text(0)
-        return HStack {
-            Text(title)
-            Spacer()
-            Text(tr("上次 \(text(last))")).foregroundStyle(.secondary)
-            Text(same ? tr("持平") : "\(delta > 0 ? "+" : "−")\(text(abs(delta)))")
-                .fontWeight(.semibold)
-                .foregroundStyle(delta > 0 && !same ? Color.accentColor : .secondary)
-                .frame(minWidth: 84, alignment: .trailing)
-        }
-        .font(.subheadline.monospacedDigit())
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .accessibilityElement(children: .combine)
+        if says(#"^\s*(完成|好了|结束)[。.!！]?\s*$|^\s*(done|finish)[.!]?\s*$"#) { Task { complete() }; return done(tr("完成", "finish")) }
+        let old = flow.draft?.text ?? ""
+        flow.draft?.text = String((old.isEmpty ? text : old + "\n" + text).prefix(500))
+        return done(tr("写上了"))
     }
 }

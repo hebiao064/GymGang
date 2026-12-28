@@ -12,13 +12,14 @@ struct VoiceIntent: Equatable {
 /// 把一句话变成 VoiceAction。常用说法靠规则，马上有结果，没有网络也行；规则不认识的交给大模型分类，再在这里核对。
 @MainActor
 struct VoiceInterpreter {
-    let workout: Workout
+    /// 没在训练时为空，只能问以前的成绩
+    let workout: Workout?
     /// 可以加进训练的全部动作
     let library: [Exercise]
     /// 没说动作名时指的是哪个
     let current: WorkoutEntry?
 
-    init(workout: Workout, current: WorkoutEntry?, context: ModelContext) {
+    init(workout: Workout?, current: WorkoutEntry?, context: ModelContext) {
         self.workout = workout
         self.current = current
         library = ((try? context.fetch(FetchDescriptor<Exercise>())) ?? []).filter { !$0.isHidden && !$0.isArchived }
@@ -157,7 +158,7 @@ struct VoiceInterpreter {
     }
 
     private func lastDone(_ entry: WorkoutEntry?) -> SetEntry? {
-        (entry?.sortedSets ?? workout.completedSets).filter { $0.isCompleted && $0.completedAt != nil }.max { ($0.completedAt!, $0.order) < ($1.completedAt!, $1.order) }
+        (entry?.sortedSets ?? workout?.completedSets ?? []).filter { $0.isCompleted && $0.completedAt != nil }.max { ($0.completedAt!, $0.order) < ($1.completedAt!, $1.order) }
     }
 
     // MARK: - 核对大模型的回答
@@ -286,7 +287,7 @@ struct VoiceInterpreter {
         var exercise: Exercise? { if case .exercise(let e) = what { e } else { nil } }
     }
 
-    private var entries: [WorkoutEntry] { workout.sortedEntries }
+    private var entries: [WorkoutEntry] { workout?.sortedEntries ?? [] }
 
     /// 先在训练里找，再到动作库里找。「上斜卧推」里也有「卧推」，所以取最长的；一样长时以训练里的为准。
     func mention(in text: String) -> Mention? {

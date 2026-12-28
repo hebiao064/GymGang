@@ -58,15 +58,7 @@ struct ExerciseDetailView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .pageBackground()
-        .safeAreaInset(edge: .bottom) {
-            if let onPick {
-                Button(action: onPick) { Text(tr("选择这个动作")).font(.headline).frame(maxWidth: .infinity, minHeight: 32) }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(.bar)
-            }
-        }
+        .bottomBar { if let onPick { Button(tr("选择这个动作"), action: onPick) } }
         .navigationTitle(exercise.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

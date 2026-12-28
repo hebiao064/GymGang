@@ -1,134 +1,139 @@
 import SwiftData
 import SwiftUI
 
-/// 训练中页面。结束后原地换成总结页。
+/// 训练中页面。点「结束」后原地换成总结页，还能回来接着练。
 struct ActiveWorkoutView: View {
     @Environment(Session.self) private var session
     @Bindable var workout: Workout
-    @State private var finishDate: Date?
 
     var body: some View {
-        if let date = workout.endedAt ?? finishDate {
-            WorkoutSummaryView(workout: workout, finishDate: date) { session.presented = nil }
+        if workout.endedAt != nil || FinishFlow.shared.isFinishing(workout) {
+            WorkoutSummaryView(workout: workout) { session.presented = nil }
         } else {
-            TrainingView(workout: workout) { finishDate = $0 }
+            TrainingView(workout: workout)
         }
     }
 }
 
+/// 一次只显示一组：第几组、多重、几个。做完就换成休息倒计时，再换成下一组。
 private struct TrainingView: View {
     @Environment(\.modelContext) private var context
     @Environment(Session.self) private var session
     @Environment(RestTimer.self) private var timer
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @AppStorage(TrainingPref.countdown) private var countdown = true
     @Bindable var workout: Workout
-    /// 参数是训练结束时刻；真正的保存在总结页里做，那时本页已不再读取会被删除的组
-    let onFinish: (Date) -> Void
 
-    @State private var expanded: Set<PersistentIdentifier> = []
     @State private var previous = PreviousSets()
+    /// 正在改的、已经做完的一组
+    @State private var fixing: SetEntry?
+    /// 刚记上的一组，提示几秒
+    @State private var logged: Logged?
     @State private var sheet: Sheet?
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
-    @State private var scrollTarget: String?
     @State private var editing = false
-    @State private var confirmFinish = false
     @State private var nothingDone = false
+    @State private var asksEnd = false
 
+    private struct Logged: Equatable {
+        let id = UUID()
+        let set: SetEntry
+        let text: String
+        static func == (a: Logged, b: Logged) -> Bool { a.id == b.id }
+    }
     private enum Sheet: Identifiable {
-        case pick, more, note, settings(WorkoutEntry), demo(Exercise, MotionSubject)
+        case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
         var id: String {
             switch self {
+            case .all: "all"
             case .pick: "pick"
             case .more: "more"
-            case .note: "note"
             case .settings(let entry): "settings-\(entry.persistentModelID.hashValue)"
             case .demo(_, let subject): "demo-\(subject.key)"
             }
         }
     }
+    private enum Page {
+        case empty
+        case set(SetEntry, WorkoutEntry)
+        case rest(TrainingFlow.Step?)
+        /// 选中的动作已经做完了
+        case entryDone(WorkoutEntry)
+        case allDone
+    }
+
+    private var page: Page {
+        let entries = workout.sortedEntries
+        guard !entries.isEmpty else { return .empty }
+        if let fixing, let entry = fixing.entry, entries.contains(where: { $0 === entry }) { return .set(fixing, entry) }
+        let step = TrainingFlow.next(in: workout)
+        if timer.endDate != nil { return .rest(step) }
+        if let step { return .set(step.set, step.entry) }
+        if let chosen = VoiceLogger.shared.chosen(in: workout) { return .entryDone(chosen) }
+        return .allDone
+    }
 
     var body: some View {
-        let entries = workout.sortedEntries
-        let letters = SupersetRule.letters(entries.map(\.supersetID))
+        let page = page
         VStack(spacing: 0) {
-            WorkoutHeader(workout: workout)
-            ScrollViewReader { proxy in
-                List {
-                    if entries.isEmpty {
-                        ContentUnavailableView(tr("还没有动作"), systemImage: "dumbbell", description: Text(tr("点下方的加号，从动作库里挑选")))
-                            .listRowBackground(Color.clear)
-                    }
-                    ForEach(entries) { entry in
-                        EntryCard(entry: entry, previous: expanded.contains(entry.persistentModelID) ? previous.sets(for: entry.exercise) : [], superset: letters[entry.supersetID], expanded: isExpanded(entry)) {
-                            sheet = .settings(entry)
-                        } openDemo: {
-                            sheet = .demo($0, $1)
-                        } onSetCompleted: {
-                            expandNext(after: entry)
-                        }
-                    }
-                    Section {
-                        DiscardButton(action: discard).frame(maxWidth: .infinity)
-                    }
-                    .listRowBackground(Color.clear)
+            header
+            GeometryReader { geo in
+                ScrollView {
+                    content(page, isShort: geo.size.height < 560)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
                 }
-                .listStyle(.insetGrouped)
-                .listSectionSpacing(12)
-                .environment(\.defaultMinListRowHeight, 10)
-                .contentMargins(.top, 12, for: .scrollContent)
+                .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: scrollTarget) {
-                    guard let target = scrollTarget else { return }
-                    scrollTarget = nil
-                    // 等新卡片真正出现在列表里再滚动
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(150))
-                        withAnimation { proxy.scrollTo(target, anchor: .top) }
-                    }
-                }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(page) }
+        .overlay(alignment: .bottom) { VoicePanel() }
         .pageBackground()
-        .onAppear {
-            if expanded.isEmpty { expandNext(after: nil) }
-            VoiceLogger.shared.openWorkout = workout
-        }
+        .onAppear { VoiceLogger.shared.openWorkout = workout }
         .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
-        .onChange(of: VoiceLogger.shared.finishRequest) { _, date in
-            guard let date else { return }
-            VoiceLogger.shared.finishRequest = nil
-            finish(at: date)
-        }
-        .onChange(of: VoiceLogger.shared.logCount) {
-            guard let entry = VoiceLogger.shared.lastEntry, entry.workout === workout else { return }
-            expanded.insert(entry.persistentModelID)
-            expandNext(after: entry)
-        }
+        .onChange(of: VoiceLogger.shared.logCount) { fixing = nil }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in editing = true }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in editing = false }
-        .alert(tr("完成训练？"), isPresented: $confirmFinish) {
-            Button(tr("继续训练"), role: .cancel) {}
-            Button(tr("完成", "finish")) { finish(at: Date()) }
-            if let forgotten = forgottenEnd {
-                Button(tr("按 \(momentText(forgotten)) 结束")) { finish(at: forgotten) }
-            }
-        } message: {
-            Text(finishMessage)
+        .sensoryFeedback(.success, trigger: workout.completedSets.count) { $0 < $1 }
+        .task(id: logged) {
+            guard logged != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { withAnimation { logged = nil } }
         }
         .alert(tr("还没有完成的组"), isPresented: $nothingDone) {
             Button(tr("继续训练"), role: .cancel) {}
+            Button(tr("放弃训练"), role: .destructive, action: discard)
         } message: {
-            Text(tr("做完一组后点右侧的圆圈打勾，才会记录下来。"))
+            Text(tr("做完一组点「完成」，才会记录下来。"))
+        }
+        .confirmationDialog(tr("什么时候练完的？"), isPresented: $asksEnd, titleVisibility: .visible, presenting: forgottenEnd) { end in
+            Button(tr("按 \(momentText(end)) 结束")) { finish(at: end) }
+            Button(tr("现在结束")) { finish(at: Date()) }
+        } message: { end in
+            Text(tr("最后一组是 \(momentText(end)) 做完的。"))
         }
         .sheet(item: $sheet, onDismiss: runAfterClose) { sheet in
             switch sheet {
+            case .all:
+                WorkoutEntriesView(workout: workout) { action in
+                    switch action {
+                    case .choose(let entry):
+                        fixing = nil
+                        VoiceLogger.shared.choose(entry)
+                        self.sheet = nil
+                    case .settings(let entry): closeSheet { self.sheet = .settings(entry) }
+                    case .add: closeSheet { self.sheet = .pick }
+                    case .more: closeSheet { self.sheet = .more }
+                    case .discard: closeSheet(then: discard)
+                    }
+                }
             case .pick:
                 NavigationStack { ExerciseListView { add($0) } }
             case .more:
                 WorkoutMoreView(workout: workout) { closeSheet(then: discard) }
-            case .note:
-                WorkoutNoteView(note: $workout.note)
             case .settings(let entry):
                 EntrySettingsView(entry: entry, workout: workout) { action in
                     closeSheet { perform(action, on: entry) }
@@ -139,63 +144,201 @@ private struct TrainingView: View {
         }
     }
 
-    @ViewBuilder private var bottomBar: some View {
-        VStack(spacing: 8) {
-            VoiceBar().padding(.horizontal, 12)
-            if timer.endDate != nil {
-                RestBar().padding(.horizontal, 12).transition(.move(edge: .bottom).combined(with: .opacity))
+    // MARK: - 顶部
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            IconButton(tr("最小化"), "chevron.down") { session.presented = nil }.frame(width: 64)
+            Button { sheet = .more } label: {
+                HStack(spacing: 10) {
+                    Text(workout.displayName).fontWeight(.semibold).lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(durationText(workout.duration)).monospacedDigit().foregroundStyle(Color.ink2).fixedSize()
+                    }
+                }
+                .font(.callout)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(.rect)
             }
+            .accessibilityLabel(tr("\(workout.displayName)，训练时长 \(durationText(workout.duration))"))
+            .accessibilityHint(tr("更多"))
+            Button(action: end) { Text(tr("结束")).font(.body).frame(width: 64, height: 48).contentShape(.rect) }
+                .accessibilityLabel(tr("完成训练"))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.ink)
+        .padding(.horizontal, 4)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    // MARK: - 中间
+
+    @ViewBuilder private func content(_ page: Page, isShort: Bool) -> some View {
+        switch page {
+        case .empty:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(tr("先选一个动作")).font(.largeTitle.bold())
+                Text(tr("从训练库里挑，或者按话筒说「加深蹲，4 组 8 个」。")).font(.subheadline).foregroundStyle(Color.ink2)
+            }
+            .padding(.top, 32)
+        case .set(let set, let entry):
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, previous: previous(for: set, in: entry), superset: superset(entry)) { pick in
+                select(pick, in: entry)
+            } onSettings: {
+                sheet = .settings(entry)
+            } onDemo: {
+                if let exercise = entry.exercise, let subject = MotionSubject(exercise) { sheet = .demo(exercise, subject) }
+            } onDelete: {
+                delete(set, from: entry)
+            } onUncheck: {
+                fixing = nil
+                WorkoutService.setCompleted(set, false, timer: timer)
+            } onUnit: { switchUnit() }
+        case .rest(let step):
+            RestPage(step: step, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false)
+        case .entryDone(let entry):
+            VStack(alignment: .leading, spacing: 0) {
+                Text(entry.title).font(.title3.weight(.semibold)).padding(.top, 10)
+                Text(tr("做完了")).font(.system(size: 46, weight: .bold))
+                SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 12)
+            }
+        case .allDone:
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tr("都做完了")).font(.system(size: 46, weight: .bold))
+                Text(tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组")).foregroundStyle(Color.ink2)
+            }
+            .padding(.top, 38)
+        }
+    }
+
+    // MARK: - 底部
+
+    private func bottomBar(_ page: Page) -> some View {
+        VStack(spacing: 14) {
             if editing {
                 HStack {
                     Spacer()
-                    Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") { TrainingKeyboard.hide() }
-                        .font(.subheadline.weight(.medium))
-                        .frame(minHeight: 44)
+                    Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") { TrainingKeyboard.hide() }.buttonStyle(.pill)
                 }
-                .padding(.horizontal, 16)
-                .background(.bar)
+                .padding(.bottom, 8)
             } else {
-                toolbar
+                if let logged, fixing == nil {
+                    Button { withAnimation { (fixing, self.logged) = (logged.set, nil) } } label: {
+                        Text("\(logged.text)   \(Text(tr("改")).fontWeight(.semibold))")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
+                            .background(Color(hex: 0x3B3B3B), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
+                }
+                HStack(spacing: 12) {
+                    Button { sheet = .all } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("下一个动作")).font(.footnote).foregroundStyle(Color.ink2)
+                            Text(nextTitle).font(.body).foregroundStyle(Color.ink).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(tr("全部动作"))
+                    .accessibilityIdentifier("allEntries")
+                    MicKey()
+                }
+                mainButton(page)
             }
         }
-        .animation(.snappy, value: timer.endDate == nil)
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .background(Color.page)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .animation(.snappy, value: logged)
     }
 
-    private var toolbar: some View {
-        HStack(spacing: 0) {
-            BarButton(title: tr("最小化"), icon: "arrow.down.right.and.arrow.up.left") { session.presented = nil }
-            BarButton(title: tr("更多"), icon: "square.grid.2x2") { sheet = .more }
-            BarButton(title: tr("加动作"), icon: "plus.circle.fill", prominent: true) { sheet = .pick }
-                .accessibilityLabel(tr("添加动作"))
-            BarButton(title: tr("说一组"), icon: "mic.fill", action: VoiceBar.record)
-                .accessibilityHint(tr("说出重量和次数来记录"))
-            BarButton(title: tr("写心得"), icon: "square.and.pencil") { sheet = .note }
-            BarButton(title: tr("完成", "finish"), icon: "checkmark.circle") {
-                if workout.completedSets.isEmpty { nothingDone = true } else { confirmFinish = true }
+    private var nextTitle: String {
+        guard let current = fixing?.entry ?? TrainingFlow.next(in: workout)?.entry else { return tr("没有了") }
+        return TrainingFlow.following(current, in: workout)?.title ?? tr("没有了")
+    }
+
+    @ViewBuilder private func mainButton(_ page: Page) -> some View {
+        switch page {
+        case .empty: Button(tr("添加动作")) { sheet = .pick }.buttonStyle(.main)
+        case .rest: Button(tr("跳过休息")) { timer.stop() }.buttonStyle(.quiet)
+        case .entryDone(let entry): Button(tr("再加一组")) { WorkoutService.addSet(to: entry, in: context) }.buttonStyle(.main)
+        case .allDone: Button(tr("结束训练"), action: end).buttonStyle(.main)
+        case .set(let set, _) where set === fixing:
+            Button(tr("改好了")) {
+                fixing = nil
+                try? context.save()
             }
-            .accessibilityLabel(tr("完成训练"))
+            .buttonStyle(.main)
+        case .set(let set, let entry) where entry.mode == .duration:
+            let running = SetStopwatch.shared.set === set
+            Button(running ? tr("停") : tr("开始计时")) { toggleStopwatch(set) }.buttonStyle(.main)
+        case .set(let set, let entry):
+            Button(tr("完成")) { complete(set, entry) }
+                .buttonStyle(.main)
+                .disabled(!set.values.isFilled(entry.mode))
+                .accessibilityLabel(tr("完成这一组"))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.bar)
     }
 
-    // MARK: - 展开
+    // MARK: - 做完一组
 
-    private func isExpanded(_ entry: WorkoutEntry) -> Binding<Bool> {
-        let id = entry.persistentModelID
-        return Binding(get: { expanded.contains(id) }, set: { if $0 { expanded.insert(id) } else { expanded.remove(id) } })
+    private var lastDone: SetEntry? { workout.completedSets.max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) } }
+
+    private func complete(_ set: SetEntry, _ entry: WorkoutEntry) {
+        let text = tr("\(TrainingFlow.title(set, in: entry))记上了，\(SpokenSetWriter.summary([set.values], mode: entry.mode, unit: unit))")
+        withAnimation(.snappy) {
+            WorkoutService.setCompleted(set, true, timer: timer)
+            logged = Logged(set: set, text: text)
+        }
     }
 
-    /// 当前动作还有没做的组时什么也不做；否则展开下一个没做完的动作（超级组整组展开）
-    private func expandNext(after current: WorkoutEntry?) {
-        func hasPending(_ entry: WorkoutEntry) -> Bool { (entry.sets ?? []).contains { !$0.isCompleted } }
-        if let current, hasPending(current) { return }
-        let entries = workout.sortedEntries
-        let start = current.flatMap { c in entries.firstIndex { $0 === c } } ?? 0
-        guard let next = (entries[start...] + entries[..<start]).first(where: hasPending) else { return }
-        let group = next.supersetID.isEmpty ? [next] : entries.filter { $0.supersetID == next.supersetID }
-        withAnimation { expanded.formUnion(group.map(\.persistentModelID)) }
+    private func toggleStopwatch(_ set: SetEntry) {
+        if SetStopwatch.shared.set === set { return SetStopwatch.shared.stop() }
+        let timer = timer
+        timer.stop()
+        SetStopwatch.shared.start(set, target: countdown ? set.durationSeconds : 0) { set, end in
+            WorkoutService.setCompleted(set, true, at: end, timer: timer)
+        }
+    }
+
+    private func select(_ set: SetEntry, in entry: WorkoutEntry) {
+        TrainingKeyboard.hide()
+        logged = nil
+        // 没做的组按顺序来，点了也只是回到该做的那组
+        fixing = set.isCompleted ? set : nil
+        if !set.isCompleted, VoiceLogger.shared.current(in: workout) !== entry { VoiceLogger.shared.choose(entry) }
+    }
+
+    private func delete(_ set: SetEntry, from entry: WorkoutEntry) {
+        TrainingKeyboard.hide()
+        if set === fixing { fixing = nil }
+        logged = nil
+        if SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
+        WorkoutService.remove(set, from: entry, in: context)
+        try? context.save()
+    }
+
+    private func switchUnit() {
+        TrainingKeyboard.hide()
+        UnitSwitch.toggle(in: context)
+    }
+
+    private func superset(_ entry: WorkoutEntry) -> String? {
+        entry.supersetID.isEmpty ? nil : SupersetRule.letters(workout.sortedEntries.map(\.supersetID))[entry.supersetID]
+    }
+
+    /// 上次训练里同一序号的组；热身组不对比
+    private func previous(for set: SetEntry, in entry: WorkoutEntry) -> SetValues? {
+        guard set.kind != .warmup else { return nil }
+        let sets = previous.sets(for: entry.exercise), i = TrainingFlow.index(set, in: entry) - 1
+        return i < sets.count ? sets[i] : nil
     }
 
     // MARK: - 操作
@@ -212,35 +355,35 @@ private struct TrainingView: View {
     }
 
     private func add(_ exercise: Exercise) {
+        // 正在做的动作还没做完，新加的排在后面，不打断
+        let wasBusy = TrainingFlow.next(in: workout) != nil
         let entry = WorkoutService.add(exercise, to: workout, in: context)
-        expanded.insert(entry.persistentModelID)
-        scrollTarget = EntryCard.headerID(entry)
+        if !wasBusy { VoiceLogger.shared.choose(entry) }
     }
 
     private func perform(_ action: EntrySettingsView.Action, on entry: WorkoutEntry) {
         if SetStopwatch.shared.set?.entry === entry { SetStopwatch.shared.cancel() }
+        (fixing, logged) = (nil, nil)
+        let isCurrent = VoiceLogger.shared.current(in: workout) === entry
         switch action {
         case .replace(let exercise):
-            let new = withAnimation { WorkoutService.replace(entry, with: exercise, in: workout, context: context) }
-            expanded.insert(new.persistentModelID)
-            scrollTarget = EntryCard.headerID(new)
+            let new = WorkoutService.replace(entry, with: exercise, in: workout, context: context)
+            if isCurrent { VoiceLogger.shared.choose(new) }
         case .remove:
-            withAnimation { WorkoutService.remove(entry, from: workout, in: context) }
+            WorkoutService.remove(entry, from: workout, in: context)
+            try? context.save()
         }
     }
 
-    /// 离最后一组已经很久，多半是忘了点完成
+    /// 离最后一组已经很久，多半是忘了点结束
     private var forgottenEnd: Date? {
         guard let last = workout.completedSets.compactMap(\.completedAt).max(),
               last > workout.startedAt, Date().timeIntervalSince(last) > 30 * 60 else { return nil }
         return last
     }
 
-    private var finishMessage: String {
-        let pending = (workout.entries ?? []).flatMap { $0.sets ?? [] }.filter { !$0.isCompleted }.count
-        var text = pending > 0 ? tr("还有 \(pending) 组没打勾，不会保存。") : tr("全部 \(workout.completedSets.count) 组都已完成。")
-        if let forgottenEnd { text += tr("最后一组是 \(momentText(forgottenEnd)) 做完的，可以按这个时间结束。") }
-        return text
+    private func end() {
+        if workout.completedSets.isEmpty { nothingDone = true } else if forgottenEnd != nil { asksEnd = true } else { finish(at: Date()) }
     }
 
     private func finish(at date: Date) {
@@ -248,7 +391,8 @@ private struct TrainingView: View {
         SetStopwatch.shared.cancel()
         VoiceLogger.shared.cancel()
         timer.stop()
-        onFinish(date)
+        // 真正的保存在总结页里做，那时本页已不再读取会被删除的组
+        FinishFlow.shared.begin(workout, at: date)
     }
 
     private func discard() {
@@ -257,6 +401,25 @@ private struct TrainingView: View {
         timer.stop()
         session.pendingDiscard = workout
         session.presented = nil
+    }
+}
+
+/// 训练中点单位换磅或公斤，没做的组换成能装出来的重量
+@MainActor
+enum UnitSwitch {
+    private static let otherKey = "training.otherUnit"
+    static func toggle(in context: ModelContext) {
+        let defaults = UserDefaults.standard
+        let old = defaults.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
+        // 用斤的人换回来时还是斤
+        let new = defaults.string(forKey: otherKey).flatMap(WeightUnit.init).flatMap { $0 == old ? nil : $0 } ?? (old == .lb ? .kg : .lb)
+        defaults.set(old.rawValue, forKey: otherKey)
+        defaults.set(new.rawValue, forKey: Pref.unit)
+        changed(from: old, to: new, in: context)
+    }
+    static func changed(from old: WeightUnit, to new: WeightUnit, in context: ModelContext) {
+        if let workout = context.activeWorkout { TrainingFlow.convertPending(in: workout, from: old, to: new) }
+        AppEvents.refresh(in: context)
     }
 }
 
@@ -276,315 +439,4 @@ private final class PreviousSets {
 /// 不是今天就带上日期，避免隔夜的时间看不出是哪天
 func momentText(_ date: Date) -> String {
     Calendar.current.isDateInToday(date) ? clockText(date) : "\(date.formatted(.dateTime.month().day().locale(.app))) \(clockText(date))"
-}
-
-// MARK: - 顶部
-
-private struct WorkoutHeader: View {
-    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @ScaledMetric(relativeTo: .largeTitle) private var clockSize = 44
-    @Bindable var workout: Workout
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center, spacing: 12) {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(durationText(workout.duration))
-                        .font(.system(size: min(clockSize, 64), weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .accessibilityLabel(tr("训练时长 \(durationText(workout.duration))"))
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(tr("已完成 \(workout.completedSets.count) 组"))
-                    Text(tr("容量 \(unit.volume(workout.volumeKg))"))
-                }
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            }
-            HStack(spacing: 8) {
-                Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityHidden(true)
-                NameField(tr("训练名称"), name: $workout.name)
-                    .font(.title3.weight(.semibold))
-                    .submitLabel(.done)
-                    .frame(minHeight: 44)
-                    .accessibilityLabel(tr("训练名称"))
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-    }
-}
-
-// MARK: - 动作卡片
-
-private struct EntryCard: View {
-    @Environment(\.modelContext) private var context
-    @AppStorage(TrainingPref.recordRPE) private var recordRPE = false
-    @AppStorage(TrainingPref.countdown) private var countdown = true
-    @Bindable var entry: WorkoutEntry
-    let previous: [SetValues]
-    /// 所在超级组的编号，nil 表示不在超级组里
-    let superset: String?
-    @Binding var expanded: Bool
-    let openSettings: () -> Void
-    let openDemo: (Exercise, MotionSubject) -> Void
-    let onSetCompleted: () -> Void
-
-    var body: some View {
-        let sets = entry.sortedSets
-        let showsRPE = recordRPE || sets.contains { $0.rpe > 0 }
-        let marked = superset != nil
-        // 组的行背景会变色，所以背景逐行设置，不放在 Section 上
-        Section {
-            Group {
-                header(sets).id(Self.headerID(entry))
-                if expanded {
-                    notes
-                    if entry.mode == .duration {
-                        Picker(tr("计时方式"), selection: $countdown) {
-                            Text(tr("倒计时")).tag(true)
-                            Text(tr("正计时")).tag(false)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    SetColumnHeader(mode: entry.mode, showsRPE: showsRPE)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 6))
-                }
-            }
-            .listRowBackground(CardBackground(marked: marked))
-            if expanded {
-                ForEach(sets) { set in
-                    ActiveSetRow(set: set, mode: entry.mode, number: number(of: set, in: sets), previous: previous(for: set, in: sets), showsRPE: showsRPE, marked: marked, onCompleted: onSetCompleted)
-                        .swipeActions(allowsFullSwipe: false) {
-                            if sets.count > 1 {
-                                Button(tr("删除"), role: .destructive) { delete(set) }
-                            }
-                        }
-                }
-                Button { WorkoutService.addSet(to: entry, in: context) } label: {
-                    Label(tr("加一组"), systemImage: "plus").font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .listRowBackground(CardBackground(marked: marked))
-            }
-        }
-        .listRowSeparator(.hidden)
-    }
-
-    /// 列表按表头行定位
-    static func headerID(_ entry: WorkoutEntry) -> String { "card-\(entry.persistentModelID.hashValue)" }
-
-    private func header(_ sets: [SetEntry]) -> some View {
-        let done = sets.filter(\.isCompleted).count
-        return HStack(spacing: 4) {
-            if let exercise = entry.exercise, let subject = MotionSubject(exercise) {
-                Button { openDemo(exercise, subject) } label: {
-                    ExerciseThumb(exercise: exercise, size: 56).overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "play.circle.fill").font(.footnote).symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor).padding(3)
-                    }
-                }
-                .accessibilityLabel(tr("看\(entry.title)的动作示范"))
-            } else {
-                ExerciseThumb(exercise: entry.exercise, size: 56)
-            }
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let superset {
-                            Label(tr("超级组 \(superset)"), systemImage: "link")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.14), in: .capsule)
-                        }
-                        Text(entry.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-                        Text(tr("\(sets.count) 组")).font(.subheadline).foregroundStyle(.secondary)
-                        SetDots(done: sets.map(\.isCompleted))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.leading, 8)
-                .contentShape(.rect)
-            }
-            .accessibilityLabel(tr("\(entry.title)，\(superset.map { tr("超级组 \($0)，") } ?? "")已完成 \(done) 组，共 \(sets.count) 组"))
-            .accessibilityHint(expanded ? tr("收起") : tr("展开"))
-            Divider().frame(height: 28)
-            Button(action: openSettings) {
-                Image(systemName: "gearshape.fill").font(.title3).foregroundStyle(Color.accentColor).frame(width: 48, height: 48).contentShape(.rect)
-            }
-            .accessibilityLabel(tr("\(entry.title)设置"))
-        }
-        .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 8))
-    }
-
-    @ViewBuilder private var notes: some View {
-        let pinned = entry.exercise?.note ?? ""
-        if !pinned.isEmpty || !entry.note.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                if !pinned.isEmpty { Label(pinned, systemImage: "pin.fill").accessibilityLabel(tr("置顶备注：\(pinned)")) }
-                if !entry.note.isEmpty { Label(entry.note, systemImage: "text.bubble").accessibilityLabel(tr("本次备注：\(entry.note)")) }
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private func number(of set: SetEntry, in sets: [SetEntry]) -> Int {
-        sets.filter { $0.kind == .normal && $0.order <= set.order }.count
-    }
-
-    /// 上次训练里同一序号的组；热身组不对比
-    private func previous(for set: SetEntry, in sets: [SetEntry]) -> SetValues? {
-        guard set.kind != .warmup else { return nil }
-        let i = sets.filter { $0.kind != .warmup && $0.order < set.order }.count
-        return i < previous.count ? previous[i] : nil
-    }
-
-    private func delete(_ set: SetEntry) {
-        TrainingKeyboard.hide()
-        if SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
-        WorkoutService.remove(set, from: entry, in: context)
-    }
-}
-
-/// 一个圆点代表一组，做完的填满
-private struct SetDots: View {
-    let done: [Bool]
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 8, maximum: 8), spacing: 6)], alignment: .leading, spacing: 6) {
-            ForEach(Array(done.enumerated()), id: \.offset) { _, on in
-                Circle().fill(on ? Color.accentColor : Color(.systemFill)).frame(width: 8, height: 8)
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct CardBackground: View {
-    /// 超级组的卡片左侧画一条色带
-    let marked: Bool
-    var tint = Color.clear
-    var body: some View {
-        Color(.secondarySystemGroupedBackground)
-            .overlay(tint)
-            .overlay(alignment: .leading) { if marked { Color.accentColor.frame(width: 4) } }
-    }
-}
-
-private struct ActiveSetRow: View {
-    @Environment(RestTimer.self) private var timer
-    @Bindable var set: SetEntry
-    let mode: TrackingMode
-    let number: Int
-    let previous: SetValues?
-    let showsRPE: Bool
-    let marked: Bool
-    let onCompleted: () -> Void
-
-    var body: some View {
-        let running = SetStopwatch.shared.set === set
-        SetRow(values: $set.values, mode: mode, number: number, previous: previous, showsRPE: showsRPE, live: set) {
-            Button {
-                if running {
-                    SetStopwatch.shared.stop()
-                } else {
-                    WorkoutService.setCompleted(set, !set.isCompleted, timer: timer)
-                }
-            } label: {
-                Image(systemName: set.isCompleted ? "checkmark.circle.fill" : "circle")
-                    .font(.title2)
-                    .foregroundStyle(set.isCompleted ? Color.green : Color.secondary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.rect)
-            }
-            .disabled(!set.isCompleted && !running && !set.values.isFilled(mode))
-            .accessibilityLabel(set.isCompleted ? tr("取消完成") : tr("完成这一组"))
-        }
-        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 6))
-        .listRowBackground(CardBackground(marked: marked, tint: Color.green.opacity(set.isCompleted ? 0.12 : 0)))
-        .sensoryFeedback(.success, trigger: set.isCompleted) { _, done in done }
-        .onChange(of: set.isCompleted) { if set.isCompleted { onCompleted() } }
-    }
-}
-
-// MARK: - 底部
-
-private struct BarButton: View {
-    let title: String
-    let icon: String
-    var prominent = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(prominent ? .title : .title3)
-                    .foregroundStyle(prominent ? Color.accentColor : Color.primary)
-                    .frame(height: 32)
-                Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    }
-}
-
-private struct RestBar: View {
-    @Environment(RestTimer.self) private var timer
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
-            let shown = timer.displaySeconds(at: context.date)
-            let progress = min(1, shown / max(timer.total, 1))
-            HStack(spacing: 8) {
-                ZStack {
-                    Circle().stroke(Color(.systemFill), lineWidth: 4)
-                    Circle().trim(from: 0, to: progress).stroke(Color.accentColor, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
-                }
-                .frame(width: 32, height: 32)
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(durationText(shown)).font(.title2.bold().monospacedDigit())
-                    Text(timer.title.isEmpty ? tr("休息") : tr("休息 · \(timer.title)")).font(.caption).foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
-                adjustButton("−15", -15).accessibilityLabel(tr("减少 15 秒"))
-                adjustButton("+15", 15).accessibilityLabel(tr("增加 15 秒"))
-                Button { timer.stop() } label: {
-                    Text(tr("跳过"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
-                        .background(Color.accentColor, in: .rect(cornerRadius: 12))
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(12)
-        .background(.regularMaterial, in: .rect(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-    }
-
-    private func adjustButton(_ title: String, _ delta: TimeInterval) -> some View {
-        Button { timer.adjust(delta) } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium).monospacedDigit())
-                .frame(minWidth: 48, minHeight: 44)
-                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12))
-        }
-    }
 }

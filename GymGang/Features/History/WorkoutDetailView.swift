@@ -82,7 +82,7 @@ struct WorkoutDetailView: View {
             Button(tr("取消"), role: .cancel) {}
             Button(tr("保存")) {
                 HistoryActions.saveRoutine(from: workout, name: routineName, in: context)
-                notice = tr("已存为模板，可以在「训练」页找到")
+                notice = tr("已存为模板，可以在「训练库」找到")
             }
         } message: {
             Text(tr("保存动作、组数、次数和休息时间；重量在开始训练时沿用上次的。"))

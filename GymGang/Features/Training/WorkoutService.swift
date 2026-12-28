@@ -63,14 +63,15 @@ enum WorkoutService {
         context.insert(entry)
         entry.workout = workout
         let planned = sets.first { $0.kind != .warmup }?.weightKg ?? 0
-        let work = exercise.mode == .weightReps ? (planned > 0 ? planned : last.first?.weightKg ?? 0) : 0
-        let warmups = sets.filter { $0.kind == .warmup }.count
         let unit = UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
+        let work = exercise.mode == .weightReps ? TrainingFlow.prefill(planned > 0 ? planned : last.first?.weightKg ?? 0, unit: unit, isBarbell: exercise.equipment == .barbell) : 0
+        let warmups = sets.filter { $0.kind == .warmup }.count
         let bar = exercise.equipment == .barbell ? BarWeight.current(for: .barbell, unit: unit) : 0
         var n = 0, w = 0
         for (i, p) in sets.enumerated() {
             let previous = p.kind == .warmup ? nil : (n < last.count ? last[n] : last.last)
             var weight = p.weightKg > 0 ? p.weightKg : previous?.weightKg ?? 0
+            if exercise.mode.usesReps, p.kind != .warmup { weight = TrainingFlow.prefill(weight, unit: unit, isBarbell: exercise.equipment == .barbell) }
             if p.kind == .warmup {
                 if weight == 0 { weight = WarmupPlan.weight(workKg: work, index: w, count: warmups, stepKg: WarmupPlan.stepKg(unit), minKg: bar) }
                 w += 1
@@ -149,7 +150,9 @@ enum WorkoutService {
         let autoRest = UserDefaults.standard.object(forKey: Pref.autoRest) as? Bool ?? true
         // 组内倒计时可能在后台就结束了，回到前台才补记，这时不再开始休息
         if autoRest, Date().timeIntervalSince(date) < 5, let seconds = restAfter(set) {
-            timer.start(seconds, title: set.entry?.title ?? "")
+            // 休息时要看的是接下来做什么
+            let next = set.entry?.workout.flatMap(TrainingFlow.next)
+            timer.start(seconds, title: (next?.entry ?? set.entry)?.title ?? "", next: next.map(TrainingFlow.position))
         } else {
             timer.stop()
         }

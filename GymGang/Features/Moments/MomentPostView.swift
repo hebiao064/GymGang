@@ -1,0 +1,440 @@
+import SwiftUI
+
+/// 正在回复哪一条；comment 为空就是评论动态本身
+struct MomentReply: Equatable {
+    var postID: String
+    var comment: MomentComment?
+}
+
+/// 时间线里的一条
+struct MomentPostView: View {
+    let post: MomentPost
+    let open: (MomentRoute) -> Void
+    @Binding var composing: MomentCompose?
+    let onComment: (MomentComment?) -> Void
+    @State private var isActing = false
+    @State private var isDeleting = false
+    @State private var reporting: MomentReport?
+    @State private var shown: PhotoViewer.Page?
+    private var store: MomentStore { .shared }
+    private var isMine: Bool { post.author.relation == .me }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button { open(.person(post.author)) } label: { Avatar(person: post.author) }.buttonStyle(.plain).accessibilityLabel(tr("看\(post.author.shownName)的朋友圈"))
+            VStack(alignment: .leading, spacing: 0) {
+                Button { open(.person(post.author)) } label: { Text(post.author.shownName).fontWeight(.semibold).foregroundStyle(Color.link).lineLimit(1) }.buttonStyle(.plain).accessibilityHidden(true)
+                MomentContent(post: post) { shown = $0 }
+                meta
+                if post.likes.count > 0 || !post.comments.isEmpty { talk }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 14)
+        .overlay(alignment: .bottom) { Color.hairline.frame(height: 1) }
+        .confirmationDialog(tr("删除这条动态？"), isPresented: $isDeleting, titleVisibility: .visible) {
+            Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post) } }
+            Button(tr("取消"), role: .cancel) {}
+        } message: { if post.card != nil { Text(tr("训练记录还在，只删掉朋友圈里的这条。")) } }
+        .momentReport($reporting)
+        .fullScreenCover(item: $shown) { PhotoViewer(photos: post.photos, postID: post.id, page: $0.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("moment")
+    }
+
+    // MARK: 时间和操作
+
+    private var meta: some View {
+        HStack(spacing: 0) {
+            Text(when).font(.footnote).foregroundStyle(Color.ink2).lineLimit(2)
+            if isMine {
+                Button(tr("编辑")) { composing = MomentCompose(post) }.padding(.leading, 6).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                Button(tr("删除")) { isDeleting = true }.frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            Spacer(minLength: 4)
+            Button { withAnimation(.easeOut(duration: 0.18)) { isActing.toggle() } } label: {
+                HStack(spacing: 5) { ForEach(0..<2, id: \.self) { _ in Circle().frame(width: 5, height: 5) } }.foregroundStyle(Color.link).frame(width: 36, height: 24).background(Color.fill, in: .rect(cornerRadius: 8)).frame(width: 48, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel(tr("赞和评论"))
+            .accessibilityIdentifier("momentActions")
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.link)
+        .buttonStyle(.plain)
+        .frame(minHeight: 44)
+        .overlay(alignment: .trailing) { if isActing { actions.padding(.trailing, 50).transition(.scale(scale: 0.4, anchor: .trailing).combined(with: .opacity)) } }
+    }
+
+    private var when: String {
+        if let ms = post.publishesAt {
+            let date = Date(ms: ms)
+            if date > .now { return tr("\(date.formatted(date: .omitted, time: .shortened)) 发出") }
+        }
+        return [momentAgo(post.date), isMine && post.scope != .everyone ? post.scope.title : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var actions: some View {
+        HStack(spacing: 0) {
+            action(post.likes.mine ? tr("取消", "unlike") : tr("赞"), post.likes.mine ? "heart.fill" : "heart") { Task { await store.like(post.id) } }
+            Color.white.opacity(0.18).frame(width: 1, height: 24)
+            action(tr("评论"), "bubble") { onComment(nil) }
+            if post.author.relation != .me, post.author.relation != .friend {
+                Color.white.opacity(0.18).frame(width: 1, height: 24)
+                action(tr("举报"), "exclamationmark.triangle") { reporting = .init(target: .post(post.id)) }
+            }
+        }
+        .background(Color(hex: 0x3B3B3B), in: .rect(cornerRadius: 12))
+        .fixedSize()
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+    private func action(_ title: String, _ symbol: String, _ run: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { isActing = false }
+            run()
+        } label: {
+            HStack(spacing: 6) { Image(systemName: symbol); Text(title) }.font(.subheadline).foregroundStyle(.white).padding(.horizontal, 12).frame(height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 赞和评论
+
+    private var talk: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if post.likes.count > 0 {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Image(systemName: "heart").font(.footnote).foregroundStyle(Color.link).accessibilityLabel(tr("赞"))
+                    Text(likes).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if post.likes.count > 0, !post.comments.isEmpty { Color.hairline.frame(height: 1).padding(.vertical, 3) }
+            if post.commentCount > post.comments.count { Text(tr("只显示最近 \(post.comments.count) 条评论")).font(.footnote).foregroundStyle(Color.ink2) }
+            ForEach(post.comments) { comment in
+                Text(line(comment))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture { onComment(comment) }
+                    .contextMenu {
+                        if comment.author.id != store.me?.profile.id { Button(tr("回复"), systemImage: "arrowshape.turn.up.left") { onComment(comment) } }
+                        Button(tr("复制"), systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.text }
+                        if comment.author.id != store.me?.profile.id { Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .comment(comment.id)) } }
+                        if comment.canDelete { Button(tr("删除"), systemImage: "trash", role: .destructive) { Task { await store.deleteComment(comment, in: post.id) } } }
+                    }
+                    .accessibilityHint(tr("回复"))
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Color.ink)
+        .tint(Color.link)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.fill2, in: .rect(cornerRadius: 12))
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == Self.scheme, let person = people[url.lastPathComponent] else { return .systemAction }
+            open(.person(person))
+            return .handled
+        })
+    }
+
+    private static let scheme = "gymgang-person"
+    private var people: [String: MomentPerson] {
+        Dictionary((post.likes.names + post.comments.flatMap { [$0.author] + ($0.replyTo.map { [$0] } ?? []) } + post.mentions).map { ($0.id, $0) }) { a, b in a.relation == .none ? b : a }
+    }
+    private func name(_ person: MomentPerson) -> AttributedString {
+        var text = AttributedString(person.shownName)
+        text.link = URL(string: "\(Self.scheme)://person/\(person.id)")
+        text.font = .subheadline.weight(.semibold)
+        text.foregroundColor = .link
+        return text
+    }
+    /// 「北川、阿棠 等 38 人」
+    private var likes: AttributedString {
+        let names = post.likes.names.prefix(8)
+        var text = AttributedString()
+        for person in names {
+            if !text.characters.isEmpty { text += AttributedString(tr("、")) }
+            text += name(person)
+        }
+        if post.likes.count > names.count { text += AttributedString(names.isEmpty ? tr("\(post.likes.count) 人", "likes") : tr(" 等 \(post.likes.count) 人")) }
+        return text
+    }
+    private func line(_ comment: MomentComment) -> AttributedString {
+        var text = name(comment.author)
+        if let to = comment.replyTo { text += AttributedString(tr(" 回复 ", "comment")) + name(to) }
+        return text + AttributedString(tr("：") + comment.text)
+    }
+}
+
+/// 文字、照片和训练卡片
+struct MomentContent: View {
+    let post: MomentPost
+    var isCompact = false
+    let show: (PhotoViewer.Page) -> Void
+    @State private var isExpanded = false
+    private var isLong: Bool { post.text.count > 160 || post.text.filter(\.isNewline).count > 6 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            if !post.text.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(post.text).lineSpacing(3).lineLimit(isLong && !isExpanded ? 6 : nil).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    if isLong { Button(isExpanded ? tr("收起") : tr("全文")) { isExpanded.toggle() }.buttonStyle(.plain).foregroundStyle(Color.link).frame(minHeight: 36) }
+                }
+            }
+            if !post.photos.isEmpty { photos }
+            if let card = post.card { MomentCardView(card: card) }
+            if !post.mentions.isEmpty { Text(tr("提醒了 \(post.mentions.map(\.shownName).joined(separator: tr("、")))")).font(.footnote).foregroundStyle(Color.ink2) }
+        }
+        .foregroundStyle(Color.ink)
+        .padding(.top, isCompact ? 0 : 3)
+    }
+
+    @ViewBuilder private var photos: some View {
+        if post.photos.count == 1 {
+            let photo = post.photos[0], size = Self.single(photo)
+            cell(0, photo.sha).frame(width: size.width, height: size.height).clipShape(.rect(cornerRadius: 10))
+        } else {
+            // 四张排成两行两列，其余一行三张
+            let columns = post.photos.count == 4 ? 2 : 3
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(76), spacing: 4), count: columns), alignment: .leading, spacing: 4) {
+                ForEach(Array(post.photos.enumerated()), id: \.offset) { index, photo in cell(index, photo.thumb).frame(width: 76, height: 76).clipShape(.rect(cornerRadius: 6)) }
+            }
+            .fixedSize()
+        }
+    }
+    private func cell(_ index: Int, _ sha: String) -> some View {
+        MomentImageView(source: .photo(post: post.id, sha: sha)).contentShape(.rect).onTapGesture { show(.init(id: index)) }
+            .accessibilityElement()
+            .accessibilityLabel(tr("照片 \(index + 1)，共 \(post.photos.count) 张"))
+            .accessibilityAddTraits([.isImage, .isButton])
+    }
+    /// 横图宽 190，竖图高 220，比例最多 1.8
+    static func single(_ photo: MomentPhoto) -> CGSize {
+        let ratio = min(1.8, max(0.56, CGFloat(max(1, photo.w)) / CGFloat(max(1, photo.h))))
+        return ratio >= 1 ? CGSize(width: 190, height: 190 / ratio) : CGSize(width: 220 * ratio, height: 220)
+    }
+}
+
+/// 全屏看照片：左右翻，双指放大，点一下关掉
+struct PhotoViewer: View {
+    struct Page: Identifiable { let id: Int }
+    @Environment(\.dismiss) private var dismiss
+    let photos: [MomentPhoto]
+    let postID: String
+    @State var page: Int
+
+    var body: some View {
+        TabView(selection: $page) {
+            ForEach(Array(photos.enumerated()), id: \.offset) { index, photo in
+                ZoomablePhoto(photo: photo, postID: postID) { dismiss() }.tag(index)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .always : .never))
+        .background(.black)
+        .ignoresSafeArea()
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: { Image(systemName: "xmark").font(.body.weight(.semibold)).foregroundStyle(.white).frame(width: 44, height: 44).background(.white.opacity(0.18), in: .circle) }.buttonStyle(.plain).padding(.trailing, 16).accessibilityLabel(tr("关闭"))
+        }
+        .statusBarHidden()
+    }
+}
+
+private struct ZoomablePhoto: View {
+    let photo: MomentPhoto
+    let postID: String
+    let close: () -> Void
+    @State private var scale: CGFloat = 1
+    @GestureState private var pinch: (scale: CGFloat, anchor: UnitPoint) = (1, .center)
+
+    var body: some View {
+        MomentImageView(source: .photo(post: postID, sha: photo.sha), mode: .fit, background: .clear)
+            .aspectRatio(CGFloat(max(1, photo.w)) / CGFloat(max(1, photo.h)), contentMode: .fit)
+            .scaleEffect(scale)
+            .scaleEffect(pinch.scale, anchor: pinch.anchor)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect)
+            .onTapGesture(count: 2) { withAnimation(.snappy) { scale = scale > 1 ? 1 : 2 } }
+            .onTapGesture(perform: close)
+            .gesture(MagnifyGesture().updating($pinch) { value, state, _ in state = (min(max(value.magnification, 1), 5), value.startAnchor) })
+            .animation(.snappy, value: pinch.scale == 1)
+            .accessibilityLabel(tr("照片"))
+    }
+}
+
+// MARK: 举报
+
+struct MomentReport: Identifiable {
+    let id = UUID()
+    let target: AccountAPI.Target
+}
+
+extension View {
+    func momentReport(_ item: Binding<MomentReport?>) -> some View { sheet(item: item) { MomentReportView(report: $0) } }
+}
+
+private struct MomentReportView: View {
+    @Environment(\.dismiss) private var dismiss
+    let report: MomentReport
+    @State private var reason = ""
+    @State private var text = ""
+    @State private var isBusy = false
+    @State private var isDone = false
+    private static var reasons: [(String, String)] { [("spam", tr("广告或骗人")), ("abuse", tr("骂人或骚扰")), ("sexual", tr("色情")), ("violence", tr("暴力或危险")), ("other", tr("其他", "report"))] }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if isDone {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(tr("收到了")).font(.title2.bold())
+                        Text(tr("我们会尽快查看。你不会再看到这条内容。")).foregroundStyle(Color.ink2)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Self.reasons, id: \.0) { item in RadioRow(title: item.1, isOn: reason == item.0) { reason = item.0 } }
+                        TextField(tr("补充说明（可不填）"), text: $text, axis: .vertical).lineLimit(2...5).padding(14).background(Color.fill2, in: .rect(cornerRadius: 14)).padding(20)
+                    }
+                }
+            }
+            .pageBackground()
+            .safeAreaInset(edge: .bottom) {
+                Button(isDone ? tr("好", "done") : tr("提交")) { isDone ? dismiss() : submit() }.buttonStyle(.main).disabled(!isDone && (reason.isEmpty || isBusy)).padding(.horizontal, 20).padding(.vertical, 12).background(Color.page)
+            }
+            .navigationTitle(tr("举报"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { if !isDone { Button(tr("取消")) { dismiss() } } } }
+        }
+    }
+    private func submit() {
+        isBusy = true
+        Task {
+            if await MomentStore.shared.report(report.target, reason: reason, text: String(text.prefix(300))) { isDone = true } else { dismiss() }
+            isBusy = false
+        }
+    }
+}
+
+/// 单选的一行
+struct RadioRow: View {
+    let title: String
+    var detail = ""
+    let isOn: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            PlainRow(title: title, detail: detail, height: detail.isEmpty ? 54 : 66) {
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(isOn ? Color.brand : .sleeve)
+            }
+            .padding(.horizontal, 20)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: 评论输入
+
+extension View {
+    func replyBar(_ reply: Binding<MomentReply?>) -> some View { modifier(ReplyBar(reply: reply)) }
+}
+
+private struct ReplyBar: ViewModifier {
+    @Environment(Session.self) private var session
+    @Binding var reply: MomentReply?
+    @State private var text = ""
+    @State private var isSending = false
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { if let reply { bar(reply) } }
+            .onChange(of: reply) { old, new in
+                session.isCommenting = new != nil
+                if new?.postID != old?.postID { text = "" }
+                isFocused = new != nil
+            }
+            // 收起键盘就算不写了；写了一半的先留着
+            .onChange(of: isFocused) { if !isFocused, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isSending { reply = nil } }
+            .onDisappear { session.isCommenting = false }
+    }
+
+    private func bar(_ reply: MomentReply) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(prompt(reply), text: $text, axis: .vertical).lineLimit(1...4).focused($isFocused).padding(.horizontal, 16).padding(.vertical, 11).background(Color.fill, in: .rect(cornerRadius: 22)).accessibilityIdentifier("commentField")
+            Button(tr("发送")) { send(reply) }.buttonStyle(MainButtonStyle(height: 44)).frame(width: 78).disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.page)
+        .overlay(alignment: .top) { Color.hairline.frame(height: 1) }
+        .onAppear { isFocused = true }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+    private func prompt(_ reply: MomentReply) -> String {
+        if let comment = reply.comment, comment.author.id != MomentStore.shared.me?.profile.id { return tr("回复\(comment.author.shownName)") }
+        return MomentStore.shared.posts[reply.postID].map { $0.author.relation == .me ? tr("评论") : tr("评论\($0.author.shownName)") } ?? tr("评论")
+    }
+    private func send(_ target: MomentReply) {
+        let body = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        guard !body.isEmpty, !isSending else { return }
+        isSending = true
+        // 回复自己的评论就当成普通评论
+        let to = target.comment.flatMap { $0.author.id == MomentStore.shared.me?.profile.id ? nil : $0 }
+        Task {
+            if await MomentStore.shared.comment(target.postID, body, replyTo: to) {
+                text = ""
+                reply = nil
+            }
+            isSending = false
+        }
+    }
+}
+
+/// 还没发出去的一条
+struct MomentWaitingView: View {
+    let item: MomentOutbox.Item
+    @Binding var composing: MomentCompose?
+    private var store: MomentStore { .shared }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let me = store.me?.person { Avatar(person: me) }
+            VStack(alignment: .leading, spacing: 9) {
+                Text(store.me?.person.shownName ?? "").fontWeight(.semibold).foregroundStyle(Color.link)
+                if !item.text.isEmpty { Text(item.text).fixedSize(horizontal: false, vertical: true) }
+                if !item.photos.isEmpty { HStack(spacing: 4) { ForEach(item.photos.prefix(3), id: \.sha) { photo in MomentImageView(source: MomentOutbox.photoFile(photo.thumb).map { .local($0) } ?? .photo(post: item.postID, sha: photo.thumb)).frame(width: 76, height: 76).clipShape(.rect(cornerRadius: 6)) } } }
+                if let card = item.card { MomentCardView(card: card) }
+                HStack(spacing: 0) {
+                    Text(status).font(.footnote).foregroundStyle(item.failure == nil ? Color.ink2 : .danger).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if item.failure != nil { Button(tr("重试")) { store.outbox.retry(item.id) }.frame(minWidth: 44, minHeight: 44) }
+                    Button(tr("编辑")) { composing = MomentCompose(item) }.frame(minWidth: 44, minHeight: 44)
+                    Button(tr("删除")) { withAnimation { store.outbox.discard(item.id) } }.frame(minWidth: 44, minHeight: 44)
+                }
+                .font(.footnote)
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.link)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 16)
+        .padding(.top, 16)
+        .overlay(alignment: .bottom) { Color.hairline.frame(height: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("waitingMoment")
+    }
+
+    private var status: String {
+        if let failure = item.failure { return tr("没发出去：\(AccountError(code: failure).localizedDescription)") }
+        if let at = item.publishAt, at > .now { return tr("\(at.formatted(date: .omitted, time: .shortened)) 发出") }
+        return tr("联网后发出")
+    }
+}

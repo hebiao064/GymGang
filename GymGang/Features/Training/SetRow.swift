@@ -138,7 +138,7 @@ struct SetRow<Trailing: View>: View {
                 ForEach(SetKind.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
-            Picker(values.rpe > 0 ? "RPE \(SetValues.number(values.rpe))" : tr("记录 RPE"), selection: $values.rpe) { rpeOptions }
+            Picker(values.rpe > 0 ? "RPE \(SetValues.number(values.rpe))" : tr("记录 RPE"), selection: $values.rpe) { RPEOptions() }
                 .pickerStyle(.menu)
         } label: {
             Text(values.kind.badge ?? "\(number)")
@@ -177,7 +177,7 @@ struct SetRow<Trailing: View>: View {
 
     private var rpeMenu: some View {
         Menu {
-            Picker("RPE", selection: $values.rpe) { rpeOptions }.pickerStyle(.inline)
+            Picker("RPE", selection: $values.rpe) { RPEOptions() }.pickerStyle(.inline)
         } label: {
             Text(values.rpe > 0 ? SetValues.number(values.rpe) : "—")
                 .font(.subheadline.monospacedDigit())
@@ -187,10 +187,5 @@ struct SetRow<Trailing: View>: View {
         }
         .accessibilityLabel("RPE")
         .accessibilityValue(values.rpe > 0 ? SetValues.number(values.rpe) : tr("没填"))
-    }
-
-    @ViewBuilder private var rpeOptions: some View {
-        Text(tr("不记录")).tag(0.0)
-        ForEach(Array(stride(from: 10.0, through: 6.0, by: -0.5)), id: \.self) { Text(SetValues.number($0)).tag($0) }
     }
 }

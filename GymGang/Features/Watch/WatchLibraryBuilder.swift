@@ -34,10 +34,13 @@ enum WatchLibraryBuilder {
         let exercises = ((try? context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.name)]))) ?? [])
             .filter { used.contains($0.refKey) || (!$0.isHidden && !$0.isArchived) }
         let history = lastSets(in: context)
+        let weightUnit = WeightUnit(rawValue: library.unit) ?? .kg
+        library.missingPlates = defaults.string(forKey: PlateRack.key(isPounds: weightUnit == .lb))
+        let bar = BarWeight.current(for: .barbell, unit: weightUnit)
         library.exercises = exercises.map { e in
             let key = e.refKey
             let last = history.sets[key] ?? (used.contains(key) ? values(e.finishedEntries.first) : [])
-            return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, note: e.note, last: last)
+            return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, note: e.note, last: last, bar: e.equipment == .barbell ? bar : nil)
         }
         // 热身组没写重量时按正式重量推算；找不到的动作手机上也会跳过
         let byKey = Dictionary(exercises.map { ($0.refKey, $0) }, uniquingKeysWith: { a, _ in a })

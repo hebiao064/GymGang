@@ -30,7 +30,7 @@ T = {
     "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
     "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
     "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
-    "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍摄进度照片、训练视频和扫描食品条码。",
+    "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍朋友圈照片、进度照片和训练视频，以及扫朋友的二维码和食品条码。",
     "INFOPLIST_KEY_NSMicrophoneUsageDescription": "用于听你说出重量和次数来记录一组，录制训练视频时也会一并录下声音。",
     "INFOPLIST_KEY_NSSpeechRecognitionUsageDescription": "用于把你说的重量和次数转成文字。优先在手机上识别，手机不支持时由苹果的服务器识别。",
     "INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription": "用于把分享海报和分析视频存到相册。"}),

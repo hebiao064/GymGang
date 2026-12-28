@@ -78,6 +78,11 @@ enum WeightUnit: String, CaseIterable, Identifiable {
     func number(_ kg: Double) -> String {
         fromKg(kg).formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US")))
     }
+    /// 杠铃、哑铃的重量。按公斤记的换成磅会带零头（75 kg = 165.35 lb），没有这样的片，显示整数
+    func load(_ kg: Double) -> String {
+        let value = fromKg(kg), quarter = value * 4
+        return self == .lb && abs(quarter - quarter.rounded()) > 0.02 ? "\(Int(value.rounded()))" : number(kg)
+    }
     func text(_ kg: Double) -> String { "\(number(kg)) \(label)" }
     func volume(_ kg: Double) -> String {
         "\(fromKg(kg).formatted(.number.precision(.fractionLength(0)).locale(.app))) \(label)"

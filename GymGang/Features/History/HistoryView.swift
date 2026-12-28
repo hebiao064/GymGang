@@ -57,15 +57,8 @@ struct HistoryView: View {
         @Bindable var nav = nav
         HistoryMonthView(month: nav.month, sessions: sessions, isLoaded: isLoaded)
             .environment(nav)
-            .navigationTitle(tr("历史"))
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { HistorySearchView() } label: { Label(tr("搜索训练"), systemImage: "magnifyingglass") }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(tr("补录训练", "action"), systemImage: "plus") { nav.isAdding = true }
-                }
-            }
+            .navigationTitle(tr("记录"))
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: Request(month: nav.month, version: version)) { await load() }
             .onDataSaved { version += 1 }
             .sheet(isPresented: $nav.isAdding, onDismiss: openEditor) {
@@ -154,6 +147,7 @@ private struct HistoryMonthView: View {
 
 private struct HistoryMonthPage: View {
     @Environment(HistoryNavigator.self) private var nav
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let month: Date
     let days: [Date: HistoryDay]
     let totals: HistoryTotals
@@ -161,98 +155,174 @@ private struct HistoryMonthPage: View {
     let previousName: String
     let isLoaded: Bool
     @State private var managing = false
+    @State private var opened: Extra?
+    private enum Extra: String, Identifiable { case stats, reports, search; var id: String { rawValue } }
 
     private var isCurrentMonth: Bool { Calendar.training.isDate(month, equalTo: Date(), toGranularity: .month) }
+    private var isThisYear: Bool { Calendar.training.isDate(month, equalTo: Date(), toGranularity: .year) }
     private var plannedCount: Int {
         days.reduce(0) { $0 + (Calendar.training.isDate($1.key, equalTo: month, toGranularity: .month) ? $1.value.plans.count : 0) }
     }
-
-    var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    calendar
-                    if let day = nav.day { HistoryDaySection(day: day, data: days[day] ?? HistoryDay()).id("day") }
-                    if month <= Date() {
-                        VStack(alignment: .leading, spacing: 14) {
-                            SectionTitle(isCurrentMonth ? tr("本月汇总") : tr("\(MonthText.short(Calendar.training.component(.month, from: month)))汇总"))
-                            HistoryTotalsGrid(totals: totals, previous: previous, previousName: previousName)
-                                .redacted(reason: isLoaded ? [] : .placeholder)
-                        }
-                        .card()
-                    } else {
-                        // 还没到的月份没有可汇总的，和上月比只会显示 −100%
-                        Text(plannedCount == 0 ? tr("这个月还没有安排训练") : tr("这个月安排了 \(plannedCount) 次训练"))
-                            .font(.subheadline).foregroundStyle(.secondary).card()
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .onChange(of: nav.day) { _, day in
-                guard day != nil else { return }
-                // 等当天列表排好版再滚动，露出列表的同时尽量保留日历
-                Task {
-                    try? await Task.sleep(for: .milliseconds(60))
-                    withAnimation { proxy.scrollTo("day", anchor: .bottom) }
-                }
-            }
-        }
-        .safeAreaInset(edge: .bottom) { if !isCurrentMonth { backButton } }
-        .pageBackground()
-        .sheet(isPresented: $managing) { HistoryManageView(month: month) }
+    /// 没选哪天时列出这个月的全部训练，新的在前
+    private var sessions: [HistorySession] {
+        days.filter { Calendar.training.isDate($0.key, equalTo: month, toGranularity: .month) }.flatMap(\.value.sessions).sorted { $0.start > $1.start }
     }
 
-    private var calendar: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 4) {
-                HistoryPager(title: HistoryText.month(month), unit: tr("月")) { move($0) }
-                Spacer(minLength: 0)
-                NavigationLink(tr("月/年报")) { ReportsView() }.fixedSize().frame(minHeight: 44)
-                Divider().frame(height: 16).padding(.horizontal, 4)
-                Button(tr("管理")) { managing = true }.fixedSize().frame(minWidth: 44, minHeight: 44)
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                let parts = Calendar.training.dateComponents([.year, .month], from: month)
+                PageTitle(isThisYear ? MonthText.short(parts.month ?? 1) : MonthText.year(parts.year ?? 0, parts.month ?? 1)) { buttons }
+                HistoryCalendar(month: month, days: days, selected: nav.day) { day in withAnimation(.snappy) { nav.toggle(day) } }
+                    .id(month)
+                    .transition(.asymmetric(insertion: .move(edge: nav.isForward ? .trailing : .leading).combined(with: .opacity), removal: .opacity))
+                    .contentShape(.rect)
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                        let dx = drag.translation.width
+                        guard abs(dx) > 60, abs(dx) > abs(drag.translation.height) * 2 else { return }
+                        move(dx < 0 ? 1 : -1)
+                    })
+                    .padding(.top, 8)
+                if let day = nav.day {
+                    HistoryDaySection(day: day, data: days[day] ?? HistoryDay()).padding(.top, 14)
+                } else if month <= Date() {
+                    stats.redacted(reason: isLoaded ? [] : .placeholder).padding(.top, 22)
+                    if !sessions.isEmpty {
+                        SmallHeader(tr("训练", "count"))
+                        ForEach(sessions) { SessionRow(session: $0) }
+                    }
+                    KeyLiftRows()
+                } else {
+                    Text(plannedCount == 0 ? tr("这个月还没有安排训练") : tr("这个月安排了 \(plannedCount) 次训练")).font(.subheadline).foregroundStyle(Color.ink2).padding(.top, 22)
+                }
             }
-            .buttonStyle(.borderless)
-            .lineLimit(1)
-            HistoryCalendar.weekdays
-            Divider()
-            HistoryCalendar(month: month, days: days, selected: nav.day) { day in withAnimation(.snappy) { nav.toggle(day) } }
-                .id(month)
-                .transition(.asymmetric(insertion: .move(edge: nav.isForward ? .trailing : .leading).combined(with: .opacity), removal: .opacity))
+            .padding(.horizontal, 20)
+            .padding(.bottom, 20)
         }
-        // 七列小格子放不下特大字号
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .padding(.horizontal, 8)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(.rect(cornerRadius: 18))
-        .contentShape(.rect)
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-            let dx = drag.translation.width
-            guard abs(dx) > 60, abs(dx) > abs(drag.translation.height) * 2 else { return }
-            move(dx < 0 ? 1 : -1)
-        })
+        .pageBackground()
+        .sheet(isPresented: $managing) { HistoryManageView(month: month) }
+        .navigationDestination(item: $opened) { page in
+            switch page {
+            case .stats: StatsView()
+            case .reports: ReportsView()
+            case .search: HistorySearchView()
+            }
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            if !isCurrentMonth { Button(tr("回到本月")) { withAnimation(.snappy) { nav.showMonth(of: Date()) } }.font(.callout).foregroundStyle(Color.link).frame(minHeight: 44).padding(.trailing, 4) }
+            IconButton(tr("上个月"), "chevron.left") { move(-1) }
+            IconButton(tr("下个月"), "chevron.right") { move(1) }
+            Menu {
+                Button(tr("统计"), systemImage: "chart.bar") { opened = .stats }
+                Button(tr("月报与年报"), systemImage: "doc.text") { opened = .reports }
+                Button(tr("搜索训练"), systemImage: "magnifyingglass") { opened = .search }
+                Divider()
+                Button(tr("补录训练", "action"), systemImage: "plus") { nav.isAdding = true }
+                Button(tr("管理"), systemImage: "checklist") { managing = true }
+            } label: { Image(systemName: "ellipsis").font(.title3.weight(.medium)).foregroundStyle(Color.ink).frame(width: 48, height: 48).contentShape(.rect) }
+                .accessibilityLabel(tr("更多"))
+        }
+        .padding(.trailing, -12)
+    }
+
+    private var stats: some View {
+        HStack(alignment: .top, spacing: 0) {
+            stat("\(totals.days)", "", tr("训练天数"), Double(totals.days), Double(previous.days))
+            stat(HistoryText.compact(totals.duration / 3600), tr("小时", "axis"), tr("总时长"), totals.duration, previous.duration)
+            stat(unit.fromKg(totals.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)), unit.label, tr("总重量"), totals.volumeKg, previous.volumeKg)
+        }
+    }
+    private func stat(_ value: String, _ unit: String, _ label: String, _ now: Double, _ before: Double) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(value).font(.title2.weight(.semibold).monospacedDigit())
+                if !unit.isEmpty { Text(unit).font(.footnote).foregroundStyle(Color.ink2) }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            Text(label).font(.footnote).foregroundStyle(Color.ink2)
+            if before > 0, now > 0 {
+                let change = Int(((now - before) / before * 100).rounded())
+                Text(change == 0 ? tr("和\(previousName)持平") : tr("比\(previousName) \(change > 0 ? "+" : "−")\(abs(change))%")).font(.caption.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func move(_ months: Int) { withAnimation(.snappy) { nav.shift(months) } }
+}
 
-    private var backButton: some View {
-        let isPast = month < Date()
-        return Button { withAnimation(.snappy) { nav.showMonth(of: Date()) } } label: {
-            HStack(spacing: 8) {
-                if !isPast { Image(systemName: "arrow.left") }
-                Text(tr("回到本月"))
-                if isPast { Image(systemName: "arrow.right") }
+/// 一次训练：主项的器械、名称、日期
+private struct SessionRow: View {
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    let session: HistorySession
+    var showsDate = true
+
+    var body: some View {
+        NavigationLink { HistoryWorkoutPage(id: session.id) } label: {
+            PlainRow(title: session.name, detail: [showsDate ? HistoryText.day(session.start) : HistoryText.time(session.start), tr("\(session.setCount) 组"), HistoryText.hours(session.duration)].joined(separator: " · ")) {
+                GearThumb(load)
             }
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 20)
-            .frame(minHeight: 44)
-            .background(.regularMaterial, in: .capsule)
-            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
         }
-        .buttonStyle(.borderless)
-        .padding(.bottom, 8)
+        .buttonStyle(.plain)
+    }
+    private var load: GearLoad {
+        func gear(_ lift: HistoryLift) -> Equipment { PlanMath.catalog[lift.key]?.equipment ?? .other }
+        let lift = session.lifts.first { gear($0) == .barbell && $0.mode == .weightReps } ?? session.lifts.first
+        return GearLoad(mode: lift?.mode ?? .weightReps, equipment: lift.map(gear) ?? .other, kg: lift?.workingSets.map(\.weightKg).max(), unit: unit)
+    }
+}
+
+/// 重点动作的估算 1RM 和变化
+private struct KeyLiftRows: View {
+    @Environment(\.modelContext) private var context
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @Query(filter: #Predicate<Exercise> { $0.isKeyLift && !$0.isArchived }, sort: [SortDescriptor(\Exercise.keyLiftOrder), SortDescriptor(\Exercise.name)]) private var lifts: [Exercise]
+    @State private var values: [UUID: (now: Double, before: Double, kg: Double)] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SmallHeader(tr("重点动作"))
+            if lifts.isEmpty {
+                Button { KeyLifts.addBigThree(in: context) } label: { PlainRow(title: tr("添加三大项"), detail: tr("在这里看估算 1RM 的变化")) { Image(systemName: "plus").font(.title3).foregroundStyle(Color.ink).frame(width: 44) } }.buttonStyle(.plain)
+            }
+            ForEach(lifts) { lift in
+                let value = values[lift.id]
+                NavigationLink { ExerciseDetailView(exercise: lift) } label: {
+                    PlainRow(title: lift.displayName, detail: value.map(text) ?? tr("还没有记录")) { GearThumb(lift, kg: value?.kg, unit: unit) }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .task(id: lifts.map(\.id)) { load() }
+        .onDataSaved { load() }
+    }
+
+    private func text(_ value: (now: Double, before: Double, kg: Double)) -> String {
+        let step = unit == .lb ? 5.0 : 2.5
+        func rounded(_ kg: Double) -> Double { (unit.fromKg(kg) / step).rounded() * step }
+        let now = rounded(value.now), change = value.before > 0 ? now - rounded(value.before) : 0
+        let head = tr("估算 1RM \(PlateRack.text(now)) \(unit.label)")
+        return change == 0 ? head : change > 0 ? tr("\(head)，比上月多 \(PlateRack.text(change))") : tr("\(head)，比上月少 \(PlateRack.text(-change))")
+    }
+
+    /// 最近一个月最好的一次，和再往前一个月比
+    private func load() {
+        let now = Date(), month: TimeInterval = 30 * 86400
+        var result: [UUID: (now: Double, before: Double, kg: Double)] = [:]
+        for lift in lifts where lift.mode == .weightReps {
+            let entries = lift.finishedEntries
+            func best(_ list: [WorkoutEntry]) -> Double { list.map { Stats.bestOneRepMax(($0.sets ?? []).filter(\.isCompleted).map(\.record)) }.max() ?? 0 }
+            func age(_ entry: WorkoutEntry) -> TimeInterval { now.timeIntervalSince(entry.workout?.startedAt ?? .distantPast) }
+            let recent = entries.filter { age($0) < month }, shown = recent.isEmpty ? Array(entries.prefix(1)) : recent
+            guard best(shown) > 0 else { continue }
+            result[lift.id] = (best(shown), best(entries.filter { age($0) >= month && age($0) < 2 * month }), shown.first.flatMap(MomentCard.best)?.weightKg ?? 0)
+        }
+        values = result
     }
 }
 
@@ -272,16 +342,7 @@ private struct HistoryDaySection: View {
             if data.sessions.isEmpty && data.plans.isEmpty {
                 Text(day <= Date() ? tr("这天没有训练记录") : tr("这天没有安排训练")).font(.subheadline).foregroundStyle(.secondary)
             }
-            ForEach(data.sessions) { session in
-                NavigationLink { HistoryWorkoutPage(id: session.id) } label: {
-                    HStack {
-                        HistoryRow(session: session)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(.plain)
-                if session.id != data.sessions.last?.id { Divider() }
-            }
+            ForEach(data.sessions) { SessionRow(session: $0, showsDate: false) }
             ForEach(data.plans) { plan in
                 NavigationLink { HistoryPlanPage(id: plan.id) } label: {
                     HStack {
@@ -300,6 +361,5 @@ private struct HistoryDaySection: View {
                 .buttonStyle(.plain)
             }
         }
-        .card()
     }
 }

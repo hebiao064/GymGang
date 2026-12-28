@@ -1,0 +1,257 @@
+import Foundation
+import Observation
+
+enum MomentTab: String, CaseIterable, Identifiable, Hashable {
+    case plaza, friends
+    var id: String { rawValue }
+    var title: String { self == .plaza ? tr("广场") : tr("朋友") }
+}
+
+enum MomentPref {
+    static let autoPost = "moments.autoPost"       // Bool，练完自动发，默认 true
+    static let autoScope = "moments.autoScope"     // MomentScope，自动发到哪里，默认广场
+    static let knowsSharing = "moments.knowsSharing" // Bool，在总结页见过「发到广场」。没见过的，手表和锁屏结束训练时不替 TA 发
+    static let tab = "moments.tab"                 // MomentTab，上次看的页
+    static var isAutoPosting: Bool { UserDefaults.standard.object(forKey: autoPost) as? Bool ?? true }
+    static var scope: MomentScope { UserDefaults.standard.string(forKey: autoScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
+}
+
+/// 朋友圈的内容。同一条动态只存一份，各页只记 id，赞一下处处都变。
+@MainActor @Observable
+final class MomentStore {
+    static let shared = MomentStore()
+
+    struct Feed: Equatable {
+        var ids: [String] = []
+        var next: Int?
+        var isLoading = false
+        /// 从服务器读到过
+        var isLoaded = false
+        var error: AccountError?
+    }
+
+    private(set) var me: MomentMe?
+    private(set) var posts: [String: MomentPost] = [:]
+    private(set) var feeds: [MomentTab: Feed] = [:]
+    private(set) var unread = 0
+    /// 刚才的操作没成功，弹一次说明
+    var problem: String?
+    let outbox = MomentOutbox()
+
+    var isSignedIn: Bool { AccountStore.shared.profile != nil }
+    private var api: AccountAPI? { AccountStore.shared.signedIn }
+
+    private init() { outbox.published = { [weak self] in self?.published($0) } }
+
+    // MARK: 账号
+
+    /// 登录、退出和启动时调用
+    func accountChanged() {
+        guard isSignedIn else { return reset() }
+        me = AccountFiles.read(MomentMe.self, Self.meFile)
+        if me?.profile.id != AccountStore.shared.profile?.id {
+            let kept = outbox.items.first?.userID == AccountStore.shared.profile?.id
+            if !kept, me != nil { reset() }
+            me = nil
+        }
+        for tab in MomentTab.allCases {
+            guard let saved = AccountFiles.read([MomentPost].self, Self.feedFile(tab)), feeds[tab]?.isLoaded != true else { continue }
+            keep(saved)
+            feeds[tab] = Feed(ids: saved.map(\.id))
+        }
+        Task { await loadMe() }
+        outbox.send()
+    }
+
+    private func reset() {
+        (me, posts, feeds, unread) = (nil, [:], [:], 0)
+        outbox.clear()
+        MomentImage.clearCache()
+        FriendsCache.clear()
+        ([Self.meFile] + MomentTab.allCases.map(Self.feedFile)).forEach(AccountFiles.delete)
+    }
+
+    private static let meFile = "moments-me.json"
+    private static func feedFile(_ tab: MomentTab) -> String { "moments-\(tab.rawValue).json" }
+
+    func loadMe() async {
+        guard let api, let loaded = try? await api.moments() else { return }
+        setMe(loaded)
+        // 本机起过名字而云端还没有，就带上去
+        let nickname = (UserDefaults.standard.string(forKey: Pref.nickname) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !loaded.profile.name.isEmpty { UserDefaults.standard.set(loaded.profile.name, forKey: Pref.nickname) } else if !nickname.isEmpty { try? await setName(nickname) }
+    }
+    private func setMe(_ me: MomentMe) {
+        (self.me, unread) = (me, me.unread)
+        AccountFiles.write(me, Self.meFile)
+    }
+
+    func setName(_ name: String) async throws {
+        guard let api else { return }
+        setMe(try await api.setMoments(name: name))
+        UserDefaults.standard.set(me?.profile.name ?? name, forKey: Pref.nickname)
+        for (id, post) in posts where post.author.id == me?.profile.id { posts[id]?.author.name = me?.profile.name ?? "" }
+    }
+    func setAvatar(_ data: Data?) async throws {
+        guard let api else { return }
+        guard let data else { return setMe(try await api.setMoments(avatar: .some(nil))) }
+        guard let image = await Task.detached(operation: { MomentImage.encode(data, maxPixel: 480) }).value else { throw AccountError.server }
+        try await api.uploadMoment(image.data, sha: image.sha)
+        MomentImage.store(image.data, image.sha)
+        setMe(try await api.setMoments(avatar: .some(image.sha)))
+        for (id, post) in posts where post.author.id == me?.profile.id { posts[id]?.author.avatar = image.sha }
+    }
+    func setLookBack(_ days: Int) async {
+        guard let api else { return }
+        await attempt { self.setMe(try await api.setMoments(lookBackDays: days)) }
+    }
+
+    // MARK: 广场和朋友
+
+    /// 等着发的排在最前面；已经传上去的以服务器为准
+    func waiting(_ tab: MomentTab) -> [MomentOutbox.Item] {
+        outbox.items.filter { $0.userID == me?.profile.id && !$0.isDeletion && (tab == .friends || $0.scope == .everyone) }.reversed()
+    }
+    func list(_ tab: MomentTab) -> [MomentPost] {
+        let hidden = Set(outbox.items.map(\.postID))
+        return (feeds[tab]?.ids ?? []).compactMap { hidden.contains($0) ? nil : posts[$0] }
+    }
+
+    func refresh(_ tab: MomentTab) async {
+        guard let api, feeds[tab]?.isLoading != true else { return }
+        feeds[tab, default: Feed()].isLoading = true
+        defer { feeds[tab]?.isLoading = false }
+        do {
+            let page = try await api.feed(tab, before: nil)
+            keep(page.posts)
+            feeds[tab]?.ids = page.posts.map(\.id)
+            feeds[tab]?.next = page.next
+            feeds[tab]?.isLoaded = true
+            feeds[tab]?.error = nil
+            if let unread = page.unread { self.unread = unread }
+            AccountFiles.write(page.posts, Self.feedFile(tab))
+        } catch { if !Task.isCancelled, !(error is CancellationError) { feeds[tab]?.error = error as? AccountError ?? .server } }
+    }
+
+    func more(_ tab: MomentTab) async {
+        guard let api, let before = feeds[tab]?.next, feeds[tab]?.isLoading != true else { return }
+        feeds[tab]?.isLoading = true
+        defer { feeds[tab]?.isLoading = false }
+        guard let page = try? await api.feed(tab, before: before) else { return }
+        keep(page.posts)
+        let known = Set(feeds[tab]?.ids ?? [])
+        feeds[tab]?.ids += page.posts.map(\.id).filter { !known.contains($0) }
+        feeds[tab]?.next = page.next
+    }
+
+    func keep(_ list: [MomentPost]) { for post in list { posts[post.id] = post } }
+
+    private func published(_ post: MomentPost) {
+        posts[post.id] = post
+        for tab in MomentTab.allCases {
+            var ids = feeds[tab]?.ids ?? []
+            ids.removeAll { $0 == post.id }
+            if tab == .friends || (post.scope == .everyone && post.publishesAt == nil) { ids.insert(post.id, at: ids.firstIndex { (posts[$0]?.at ?? 0) <= post.at } ?? ids.count) }
+            feeds[tab, default: Feed()].ids = ids
+        }
+    }
+
+    // MARK: 赞、评论、删除
+
+    func like(_ id: String) async {
+        guard let api, let old = posts[id]?.likes, let me = me?.person else { return }
+        var new = old
+        new.mine.toggle()
+        new.count += new.mine ? 1 : -1
+        if new.mine { new.names.insert(me, at: 0) } else { new.names.removeAll { $0.id == me.id } }
+        posts[id]?.likes = new
+        do { posts[id]?.likes = try await api.like(id, new.mine) } catch {
+            posts[id]?.likes = old
+            problem = error.localizedDescription
+        }
+    }
+
+    func comment(_ postID: String, _ text: String, replyTo: MomentComment?) async -> Bool {
+        guard let api else { return false }
+        return await attempt {
+            let comment = try await api.comment(postID, id: UUID().uuidString.lowercased(), text: text, replyTo: replyTo?.id)
+            self.posts[postID]?.comments.append(comment)
+            self.posts[postID]?.commentCount += 1
+        }
+    }
+    func deleteComment(_ comment: MomentComment, in postID: String) async {
+        guard let api else { return }
+        await attempt {
+            try await api.deleteComment(postID, id: comment.id)
+            self.posts[postID]?.comments.removeAll { $0.id == comment.id }
+            self.posts[postID]?.commentCount -= 1
+        }
+    }
+
+    func delete(_ post: MomentPost) {
+        guard let id = UUID(uuidString: post.id) else { return }
+        forget(post.id)
+        outbox.remove(id)
+    }
+    private func forget(_ id: String) {
+        posts[id] = nil
+        for tab in MomentTab.allCases { feeds[tab]?.ids.removeAll { $0 == id } }
+    }
+
+    /// 举报后自己先看不到
+    func report(_ target: AccountAPI.Target, reason: String, text: String = "") async -> Bool {
+        guard let api else { return false }
+        return await attempt {
+            try await api.report(target, reason: reason, text: text)
+            if case .post(let id) = target { self.forget(id) }
+        }
+    }
+
+    func reload(_ id: String) async -> Bool {
+        guard let api else { return false }
+        do {
+            posts[id] = try await api.post(id)
+            return true
+        } catch {
+            if (error as? AccountError)?.code == "not_found" { forget(id) }
+            return posts[id] != nil
+        }
+    }
+
+    // MARK: 朋友
+
+    func setPerson(_ id: String, _ settings: MomentSettings) async -> MomentSettings? {
+        guard let api else { return nil }
+        var result: MomentSettings?
+        await attempt { result = try await api.setPerson(id, settings) }
+        if settings.blocked || settings.mutes { hide(id) }
+        return result
+    }
+    func friend(_ id: String, _ action: AccountAPI.FriendAction) async -> MomentPerson.Relation? {
+        guard let api else { return nil }
+        var result: MomentPerson.Relation?
+        await attempt { result = try await api.friend(id, action) }
+        if result != nil { await loadMe() }
+        return result
+    }
+    private func hide(_ person: String) {
+        for tab in MomentTab.allCases { feeds[tab]?.ids.removeAll { posts[$0]?.author.id == person } }
+    }
+
+    func noticesRead(upTo ms: Int) async {
+        guard let api, (try? await api.readNotices(upTo: ms)) != nil else { return }
+        unread = 0
+        me?.unread = 0
+    }
+
+    @discardableResult
+    private func attempt(_ work: () async throws -> Void) async -> Bool {
+        do {
+            try await work()
+            return true
+        } catch is CancellationError { return false } catch {
+            problem = error.localizedDescription
+            return false
+        }
+    }
+}

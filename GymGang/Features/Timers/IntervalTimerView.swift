@@ -51,16 +51,7 @@ struct IntervalTimerView: View {
         }
         .navigationTitle(tr("间歇计时"))
         .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
-        .safeAreaInset(edge: .bottom) {
-            Button(action: start) {
-                Label(tr("开始"), systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 32)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-            .background(.bar)
-        }
+        .bottomBar { Button(tr("开始"), action: start) }
         .onAppear(perform: load)
         .fullScreenCover(item: $running) { IntervalRunView(engine: $0) }
         .alert(tr("存为新方案"), isPresented: $naming) {

@@ -19,6 +19,7 @@ struct ExerciseListView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Query(filter: #Predicate<Exercise> { !$0.isArchived && !$0.isHidden }, sort: \Exercise.name) private var exercises: [Exercise]
     @State private var search = ""
+    @State private var searching = false
     @State private var category = Category.muscle(.chest, nil)
     /// 最近 90 天的训练次数，打开「常用」时才统计；nil 表示还没算好
     @State private var usage: [UUID: Int]?
@@ -28,6 +29,12 @@ struct ExerciseListView: View {
     private let onPick: ((Exercise) -> Void)?
 
     init(onPick: ((Exercise) -> Void)? = nil) { self.onPick = onPick }
+    /// 从训练库进来：先看某个肌群，或者直接开始搜
+    init(muscle: Muscle?, searches: Bool = false) {
+        onPick = nil
+        if let muscle { _category = State(initialValue: .muscle(muscle, nil)) }
+        _searching = State(initialValue: searches)
+    }
 
     private var isSearching: Bool { !ExerciseSearch.words(search).isEmpty }
 
@@ -38,7 +45,7 @@ struct ExerciseListView: View {
             content(sections)
         }
         .pageBackground()
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("名称、肌群、器材或拼音首字母"))
+        .searchable(text: $search, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: tr("名称、肌群、器材或拼音首字母"))
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
         .navigationTitle(onPick == nil ? tr("动作") : tr("选择动作"))
@@ -266,7 +273,7 @@ private struct ExerciseCard: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .background(Color.fill2, in: .rect(cornerRadius: 16))
         .overlay(alignment: .topTrailing) {
             if exercise.isFavorite {
                 Image(systemName: "star.fill")

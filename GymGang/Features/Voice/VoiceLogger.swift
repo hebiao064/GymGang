@@ -16,6 +16,8 @@ final class VoiceLogger {
     struct Note {
         var exercise: String
         var detail: String
+        /// 训练页里回一句整话：「第 3 组，记了 80 kg × 8」
+        var reply = ""
         var text: String { exercise.isEmpty ? detail : "\(exercise) · \(detail)" }
     }
     enum Phase {
@@ -34,10 +36,17 @@ final class VoiceLogger {
     /// 每记一次加一，训练页据此展开下一个动作
     private(set) var logCount = 0
     private(set) var lastEntry: WorkoutEntry?
-    /// 说了结束训练而训练页开着：由训练页收起自己再结束，不然它还在读要删掉的组
-    var finishRequest: Date?
+    /// 这一轮听到的话
+    private(set) var said = ""
+    /// 连着几次没听懂。两次以后就不再劝人重说，改为提示点屏幕。
+    private(set) var misses = 0
     /// 正开着的训练页
     @ObservationIgnored weak var openWorkout: Workout?
+    /// 没在训练时说的话由界面来做：开始训练、打开哪一页
+    @ObservationIgnored var home: ((HomeCommand) -> Void)?
+    /// 总结页开着时，说的话交给它；返回回什么话
+    @ObservationIgnored var page: ((String) -> Note?)?
+    var isTraining: Bool { workout != nil && page == nil }
 
     /// 规则听不懂时来判断想做什么；没有就直接提示没听懂
     @ObservationIgnored var assistant: VoiceAssistant? = VoiceAssistants.onDevice()
@@ -61,8 +70,8 @@ final class VoiceLogger {
     /// 过了撤销时间才做的事
     @ObservationIgnored private var pending: (() -> Void)?
     @ObservationIgnored private var undoTask: Task<Void, Never>?
-    /// 刚加的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
-    @ObservationIgnored private var focus: (entry: WorkoutEntry, since: Date)?
+    /// 刚加的或在训练页上选中的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
+    private var focus: (entry: WorkoutEntry, since: Date)?
     /// 这一轮用的动作名单，不用每听到几个字就重读一遍
     @ObservationIgnored private var interpreter: VoiceInterpreter?
     @ObservationIgnored private var pauseTask: Task<Void, Never>?
@@ -80,10 +89,21 @@ final class VoiceLogger {
 
     func activate(_ container: ModelContainer) {
         self.container = container
+        LiveActivityController.step = { [weak self] in self?.workout.flatMap(TrainingFlow.next).map { ($0.entry.title, TrainingFlow.position($0)) } }
         VoiceCommand.handler = { [weak self] in try await self?.run($0) }
     }
 
-    private var workout: Workout? { container?.mainContext.activeWorkout }
+    /// 点了「结束」、正在看总结的不算在训练
+    private var workout: Workout? { container?.mainContext.activeWorkout.flatMap { FinishFlow.shared.isFinishing($0) ? nil : $0 } }
+
+    private func showSummary(_ workout: Workout) {
+        TrainingKeyboard.hide()
+        SetStopwatch.shared.cancel()
+        timer.stop()
+        FinishFlow.shared.begin(workout, at: Date())
+        // 锁着屏说的：和离开总结页一样，十分钟没回来就算完成
+        if UIApplication.shared.applicationState != .active { FinishFlow.shared.suspend() }
+    }
 
     private func run(_ command: VoiceCommand) async throws {
         switch command {
@@ -111,11 +131,13 @@ final class VoiceLogger {
         // 还没真的结束训练就又开口，说明还要接着练
         closeUndoWindow()
         do {
-            guard let workout else { throw VoiceError.noWorkout }
+            // 锁屏上没有训练就没有实时活动，录不了音
+            guard workout != nil || (home != nil || page != nil) && UIApplication.shared.applicationState == .active else { throw VoiceError.noWorkout }
             phase = .starting
-            let interpreter = makeInterpreter(workout)
+            said = ""
+            let interpreter = makeInterpreter()
             self.interpreter = interpreter
-            assistant?.prepare()
+            if workout != nil { assistant?.prepare() }
             // 必须先有实时活动，系统才允许在后台录音
             show(.init(phase: .listening, text: ""))
             await LiveActivityController.flush()
@@ -152,9 +174,13 @@ final class VoiceLogger {
         case .starting, .listening: phase = .listening(text)
         default: return
         }
+        said = text
         // 锁屏上不用逐字刷新
         if Date().timeIntervalSince(lastShown) > 0.4 { show(.init(phase: .listening, text: text)) }
-        let action = interpreter?.rules(text)
+        guard let interpreter else { return }
+        if page != nil { return wait(pauses.phrase, round) }
+        if interpreter.workout == nil { return wait(VoiceHome.understand(text, interpreter) == nil ? pauses.phrase : pauses.complete, round) }
+        let action = interpreter.rules(text)
         wait(action.map { $0.isUnsure ? pauses.partial : pauses.complete } ?? (SpokenSetParser.hasNumber(text) ? pauses.partial : pauses.phrase), round)
     }
 
@@ -180,14 +206,49 @@ final class VoiceLogger {
         UIApplication.shared.endBackgroundTask(background)
     }
 
+    /// 不方便出声时点提示里的一句，和说出来一样
+    func submit(_ text: String) async {
+        source.close(nil)
+        stopWaiting()
+        closeUndoWindow()
+        round += 1
+        phase = .working(text)
+        interpreter = makeInterpreter()
+        await settle([text], round)
+        await LiveActivityController.flush()
+    }
+
     private func settle(_ texts: [String], _ round: Int) async {
+        said = texts.first ?? said
         do {
+            if let page {
+                guard let text = texts.first else { throw VoiceError.silence }
+                guard let note = page(text) else { throw VoiceError.notUnderstood(text) }
+                source.close(.go)
+                misses = 0
+                logCount += 1
+                phase = .answer(note)
+                return
+            }
+            if let interpreter, interpreter.workout == nil { return try settleHome(texts, interpreter) }
             let action = try await understand(texts)
             guard round == self.round else { return }
             source.close(.go)
             perform(action)
         } catch {
             if round == self.round { fail(error as? VoiceError ?? .changed) }
+        }
+    }
+
+    private func settleHome(_ texts: [String], _ interpreter: VoiceInterpreter) throws {
+        guard let text = texts.first else { throw VoiceError.silence }
+        guard let command = texts.lazy.compactMap({ VoiceHome.understand($0, interpreter) }).first else { throw VoiceError.notUnderstood(text) }
+        source.close(.go)
+        misses = 0
+        logCount += 1
+        if case .answer(let note) = command { phase = .answer(note) } else {
+            dismiss()
+            home?(command)
         }
     }
 
@@ -204,14 +265,21 @@ final class VoiceLogger {
         throw interpreter.current == nil ? VoiceError.noExercise : .notUnderstood(text)
     }
 
-    private func makeInterpreter(_ workout: Workout) -> VoiceInterpreter {
-        VoiceInterpreter(workout: workout, current: current(in: workout), context: container!.mainContext)
+    private func makeInterpreter() -> VoiceInterpreter {
+        VoiceInterpreter(workout: workout, current: workout.flatMap(current(in:)), context: container!.mainContext)
     }
 
-    private func current(in workout: Workout) -> WorkoutEntry? {
-        if let focus, focus.entry.modelContext != nil, focus.entry.workout === workout, !(workout.completedSets.contains { ($0.completedAt ?? .distantPast) > focus.since }) { return focus.entry }
+    /// 正在做的动作。训练页显示哪个，说话就记到哪个
+    func current(in workout: Workout) -> WorkoutEntry? {
+        if let entry = chosen(in: workout) { return entry }
         return SpokenSetWriter.current(in: workout)
     }
+    /// 用户自己挑的动作；做完一组后就不再特殊
+    func chosen(in workout: Workout) -> WorkoutEntry? {
+        guard let focus, focus.entry.modelContext != nil, !focus.entry.isDeleted, focus.entry.workout === workout, !(workout.completedSets.contains { ($0.completedAt ?? .distantPast) > focus.since }) else { return nil }
+        return focus.entry
+    }
+    func choose(_ entry: WorkoutEntry?) { focus = entry.map { ($0, Date()) } }
 
     private var runner: VoiceActionRunner? {
         guard let workout, let context = container?.mainContext else { return nil }
@@ -228,8 +296,13 @@ final class VoiceLogger {
             guard undoable() else { return fail(.cannotUndo) }
         }
         if case .finishWorkout = action, workout?.completedSets.isEmpty == true { return fail(.nothingDone) }
-        let wasBusy = workout.flatMap(current(in:))?.sets?.contains { !$0.isCompleted } == true
-        guard let runner, let outcome = runner.run(action) else { return fail(.changed) }
+        let shown = workout.flatMap(current(in:)), wasBusy = shown?.sets?.contains { !$0.isCompleted } == true
+        guard let runner, var outcome = runner.run(action) else { return fail(.changed) }
+        if let set = outcome.set, let entry = outcome.entry, case .log(let result, _) = action {
+            let place = (entry === shown ? "" : entry.title) + TrainingFlow.title(set, in: entry)
+            outcome.note.reply = result.sets.count > 1 ? tr("\(place)起，记了 \(outcome.note.detail)") : tr("\(place)，记了 \(outcome.note.detail)")
+        }
+        misses = 0
         if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { focus = (entry, Date()) }
         lastEntry = outcome.entry
         logCount += 1
@@ -261,7 +334,8 @@ final class VoiceLogger {
         phase = .idle
         if let pending {
             (self.pending, undoable) = (nil, nil)
-            if let workout, openWorkout === workout { finishRequest = Date() } else { pending() }
+            // 训练页开着就换成总结页，不能直接结束：它还在读要删掉的组
+            if let workout, openWorkout === workout { showSummary(workout) } else { pending() }
         } else {
             // 休息时锁屏上还留着刚才记了什么，只是不再问
             show(timer.current == nil ? nil : .init(phase: .answer, text: note.detail, exercise: note.exercise))
@@ -299,6 +373,7 @@ final class VoiceLogger {
         round += 1
         stopWaiting()
         source.close(.ask)
+        if case .notUnderstood = error { misses += 1 }
         phase = .failed(error)
         // 没有训练时没有可以显示的卡片
         show(.init(phase: .failed, text: error.message))
@@ -313,8 +388,8 @@ final class VoiceLogger {
 
     /// Siri 已经把话转成了文字。返回做了什么。
     func handle(_ text: String) async throws -> Note {
-        guard let workout else { throw VoiceError.noWorkout }
-        interpreter = makeInterpreter(workout)
+        guard workout != nil else { throw VoiceError.noWorkout }
+        interpreter = makeInterpreter()
         perform(try await understand([text]))
         switch phase {
         case .logged(let note), .answer(let note): return note
@@ -337,6 +412,6 @@ final class VoiceLogger {
         let isChinese = SpeechLanguage.current.locale.language.languageCode == .chinese
         func names(_ all: [String]) -> [String] { all.filter { ($0.first?.isASCII == true) != isChinese } }
         let library = interpreter.library.sorted { $0.isFavorite && !$1.isFavorite }
-        return Array((phrases + interpreter.workout.sortedEntries.flatMap { names($0.spokenNames) } + library.flatMap { names($0.spokenNames) }).prefix(100))
+        return Array((phrases + (interpreter.workout?.sortedEntries ?? []).flatMap { names($0.spokenNames) } + library.flatMap { names($0.spokenNames) }).prefix(100))
     }
 }

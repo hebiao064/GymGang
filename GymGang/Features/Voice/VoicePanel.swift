@@ -1,0 +1,273 @@
+import AVFAudio
+import Speech
+import SwiftData
+import SwiftUI
+
+/// 话筒：每一页都在右下角同一个位置
+struct MicKey: View {
+    private var logger: VoiceLogger { .shared }
+    @State private var isDenied = false
+
+    var body: some View {
+        Button { Task { try? await logger.record() } } label: {
+            Image(systemName: isDenied ? "mic.slash.fill" : "mic.fill")
+                .font(.system(size: 23, weight: .medium))
+                .foregroundStyle(isDenied ? Color.ink2 : .onPale)
+                .frame(width: 56, height: 56)
+                .background(isDenied ? Color.fill : .pale, in: .circle)
+                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(logger.isTraining ? tr("说一组") : tr("说话"))
+        .accessibilityIdentifier("mic")
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in check() }
+        .onAppear(perform: check)
+    }
+
+    private func check() { isDenied = AVAudioApplication.shared.recordPermission == .denied || [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }
+}
+
+extension View {
+    /// 右下角放话筒，说话时换成对话框；列表最后留出一段，内容不会停在话筒下面
+    func talks(_ isOn: Bool = true) -> some View { modifier(TalkingPage(isOn: isOn)) }
+}
+
+/// 底部有按钮的页面把话筒往上推，不压着按钮
+@MainActor @Observable
+private final class MicSpot {
+    static let shared = MicSpot()
+    var bars: [UUID: CGFloat] = [:]
+    var lift: CGFloat { bars.values.max() ?? 0 }
+}
+
+extension View {
+    /// 固定在底部的主要按钮
+    func bottomBar(@ViewBuilder _ content: () -> some View) -> some View { modifier(BottomBar(bar: content())) }
+}
+
+private struct BottomBar<Bar: View>: ViewModifier {
+    let bar: Bar
+    @State private var id = UUID()
+    @State private var height: CGFloat = 0
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 6) { bar }
+                    .buttonStyle(.main)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; update() }
+                    .padding(.vertical, height > 0 ? 10 : 0)
+                    .background(Color.page)
+            }
+            .onAppear { isShown = true; update() }
+            .onDisappear { isShown = false; update() }
+    }
+    private func update() { MicSpot.shared.bars[id] = isShown && height > 0 ? height + 20 : nil }
+}
+
+private struct TalkingPage: ViewModifier {
+    @Environment(Session.self) private var session
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, isOn ? 76 : 0).overlay(alignment: .bottomTrailing) {
+            // 训练页盖在上面时用它自己的话筒
+            if isOn, session.presented == nil {
+                ZStack(alignment: .bottomTrailing) {
+                    if VoiceLogger.shared.isQuiet { MicKey().padding(16).padding(.bottom, MicSpot.shared.lift).transition(.opacity) }
+                    VoicePanel()
+                }
+                .ignoresSafeArea(.keyboard)
+                .animation(.snappy, value: VoiceLogger.shared.isQuiet)
+            }
+        }
+    }
+}
+
+extension VoiceLogger {
+    var isQuiet: Bool { if case .idle = phase { true } else { false } }
+}
+
+/// 说话时从底部升起的对话框：右边蓝色是你说的，左边灰色是 App 回的
+struct VoicePanel: View {
+    @Environment(\.openURL) private var openURL
+    @Environment(\.modelContext) private var context
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    private var logger: VoiceLogger { .shared }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if !logger.isQuiet {
+                VStack(alignment: .leading, spacing: 8) { content }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 18)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: 520)
+                    .background(Color.page, in: .rect(cornerRadius: 34))
+                    .overlay { RoundedRectangle(cornerRadius: 34).strokeBorder(Color.hairline) }
+                    .shadow(color: .black.opacity(0.2), radius: 22, y: 12)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("voicePanel")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.snappy, value: logger.isQuiet)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch logger.phase {
+        case .idle: EmptyView()
+        case .starting: listening("", isWorking: false)
+        case .listening(let text): listening(text, isWorking: false)
+        case .working(let text): listening(text, isWorking: true)
+        case .logged(let note):
+            mine
+            reply(note.reply.isEmpty ? note.text : note.reply)
+            HStack { UndoButton(seconds: logger.undoWindow) { logger.undo() }.id(logger.logCount) }.padding(.top, 6)
+        case .answer(let note):
+            mine
+            reply(note.text)
+            HStack { button(tr("好", "done")) { logger.dismiss() } }.padding(.top, 6)
+                .task(id: logger.logCount) { await hide(after: 10) }
+        case .failed(let error):
+            mine
+            reply(logger.misses > 1 && error.isMiss ? tr("还是没听懂，直接点屏幕吧") : error.message)
+            HStack(spacing: 10) {
+                button(tr("关闭")) { logger.dismiss() }
+                if error == .denied {
+                    button(tr("去设置")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+                } else {
+                    button(tr("重说")) { Task { try? await logger.record() } }
+                }
+            }
+            .padding(.top, 6)
+        }
+    }
+
+    @ViewBuilder private func listening(_ text: String, isWorking: Bool) -> some View {
+        reply(logger.isTraining ? tr("说重量和次数") : tr("你说"))
+        if text.isEmpty {
+            FlowRow(spacing: 8) {
+                ForEach(examples, id: \.self) { example in
+                    Button(example) { Task { await logger.submit(example) } }
+                        .font(.subheadline)
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .overlay { Capsule().strokeBorder(Color.ghost, lineWidth: 1.5) }
+                        .contentShape(.capsule)
+                        .buttonStyle(.plain)
+                }
+            }
+        }
+        bubble(isMine: true) {
+            HStack(spacing: 8) {
+                if !text.isEmpty { Text(text) }
+                Image(systemName: isWorking ? "ellipsis" : "waveform").symbolEffect(.variableColor.iterative, isActive: true).font(text.isEmpty ? .title2 : .body).accessibilityHidden(true)
+            }
+            .frame(minHeight: 24)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text.isEmpty ? tr("正在听…") : text)
+        HStack(spacing: 10) {
+            button(tr("不说了")) { logger.cancel() }
+            button(tr("说完了")) { Task { await logger.finish() } }.disabled(text.isEmpty || isWorking)
+        }
+        .padding(.top, 6)
+    }
+
+    private var examples: [String] {
+        guard logger.isTraining else { return VoiceHome.examples(in: context) }
+        guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else { return [tr("加深蹲，4 组 8 个")] }
+        let load = step.set.weightKg > 0 ? "\(unit.number(step.set.weightKg)) \(spokenUnit) " : ""
+        return [load + tr("\(step.set.reps) 个", "spoken reps"), tr("再来一组"), tr("加深蹲，4 组 8 个")]
+    }
+    private var spokenUnit: String { unit == .lb ? tr("磅") : unit == .jin ? tr("斤") : tr("公斤") }
+
+    // MARK: 零件
+
+    @ViewBuilder private var mine: some View { if !logger.said.isEmpty { bubble(isMine: true) { Text(logger.said) } } }
+    private func reply(_ text: String) -> some View { bubble(isMine: false) { Text(text) } }
+
+    private func bubble(isMine: Bool, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .font(.body)
+            .foregroundStyle(isMine ? .white : Color.ink)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 10)
+            .background(isMine ? Color.brand : .fill, in: .rect(cornerRadii: .init(topLeading: 20, bottomLeading: isMine ? 20 : 6, bottomTrailing: isMine ? 6 : 20, topTrailing: 20)))
+            .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+            .padding(isMine ? .leading : .trailing, 44)
+    }
+
+    private func button(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action).buttonStyle(MainButtonStyle(isQuiet: true, height: 48))
+    }
+
+    private func hide(after seconds: Double) async {
+        try? await Task.sleep(for: .seconds(seconds))
+        guard !Task.isCancelled else { return }
+        if case .answer = logger.phase { logger.dismiss() }
+    }
+}
+
+extension VoiceError {
+    /// 听到了但不明白；麦克风之类的问题不算
+    var isMiss: Bool { if case .notUnderstood = self { true } else { false } }
+}
+
+/// 圆圈走完就不再问了
+private struct UndoButton: View {
+    let seconds: Double
+    let action: () -> Void
+    @State private var left = 1.0
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Circle()
+                    .trim(from: 0, to: left)
+                    .stroke(Color.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .background(Circle().stroke(Color.ghost, lineWidth: 2.5))
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+                Text(tr("撤销"))
+            }
+        }
+        .buttonStyle(MainButtonStyle(isQuiet: true, height: 48))
+        .accessibilityLabel(tr("撤销"))
+        .onAppear { withAnimation(.linear(duration: seconds)) { left = 0 } }
+    }
+}
+
+/// 一行放不下就换行
+struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = place(subviews, in: proposal.width ?? .infinity)
+        return CGSize(width: proposal.width ?? frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, place(subviews, in: bounds.width)) { view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size)) }
+    }
+    private func place(_ subviews: Subviews, in width: CGFloat) -> [CGRect] {
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0
+        return subviews.map { view in
+            var size = view.sizeThatFits(.unspecified)
+            if size.width > width { size = view.sizeThatFits(.init(width: width, height: nil)) }
+            if x > 0, x + size.width > width { (x, y, line) = (0, y + line + spacing, 0) }
+            defer { (x, line) = (x + size.width + spacing, max(line, size.height)) }
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+}

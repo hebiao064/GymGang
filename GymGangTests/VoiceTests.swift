@@ -291,12 +291,20 @@ final class VoiceLoggerTests: XCTestCase {
         try await Task.sleep(for: .seconds(0.5))
         XCTAssertNil(workout.endedAt, "又说了一组，说明还没结束")
 
-        // 训练页开着时由训练页来结束
+        // 训练页开着时换成总结页，还能回来接着练
+        let flow = FinishFlow.shared
+        defer { flow.draft = nil }
         logger.openWorkout = workout
         _ = try await logger.handle("结束训练")
-        await waitUntil { logger.finishRequest != nil }
-        XCTAssertNotNil(logger.finishRequest)
+        await waitUntil { flow.isFinishing(workout) }
+        XCTAssertTrue(flow.isFinishing(workout))
         XCTAssertNil(workout.endedAt)
+        XCTAssertNil(timer.current)
+        do {
+            _ = try await logger.handle("8个")
+            XCTFail("看总结时不能再记")
+        } catch { XCTAssertEqual(error as? VoiceError, .noWorkout) }
+        flow.resume(workout)
         logger.openWorkout = nil
         _ = try await logger.handle("结束训练")
         await waitUntil { workout.endedAt != nil }

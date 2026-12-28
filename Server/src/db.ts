@@ -54,6 +54,91 @@ const migrations = [
   UPDATE users SET bytes = (SELECT coalesce(sum(length(CAST(body AS BLOB)) + 200), 0) FROM (SELECT coalesce(body, '') AS body FROM records WHERE user_id = users.id))
     + (SELECT coalesce(sum(bytes), 0) FROM blobs WHERE user_id = users.id);
   `,
+  `
+  CREATE TABLE profiles (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL DEFAULT '', avatar TEXT,   -- 图片在自己的 blobs 里
+    code TEXT NOT NULL UNIQUE,                    -- 二维码和邀请链接里的号码
+    look_back INTEGER NOT NULL DEFAULT 0,         -- 别人能看多少天内的动态，0 是全部
+    banned INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE TABLE friends (                          -- 一对朋友存两行
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    friend_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    since INTEGER NOT NULL, hides_mine INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, friend_id)
+  ) STRICT;
+  CREATE INDEX friends_friend ON friends(friend_id);
+  CREATE TABLE friend_requests (
+    from_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, PRIMARY KEY (from_id, to_id)
+  ) STRICT;
+  CREATE INDEX friend_requests_to ON friend_requests(to_id);
+  CREATE TABLE mutes (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    muted_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (user_id, muted_id)
+  ) STRICT;
+  CREATE INDEX mutes_muted ON mutes(muted_id);
+  CREATE TABLE blocks (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (user_id, blocked_id)
+  ) STRICT;
+  CREATE INDEX blocks_blocked ON blocks(blocked_id);
+  CREATE TABLE posts (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL UNIQUE,                   -- 翻页的游标，所以不能有两条相同
+    visible_at INTEGER NOT NULL,                  -- 到了这个时间别人才看得到
+    text TEXT NOT NULL, card TEXT,
+    scope TEXT NOT NULL CHECK (scope IN ('public', 'friends', 'only', 'except', 'self')),
+    people TEXT NOT NULL DEFAULT '[]', mentions TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL DEFAULT 'ok' CHECK (state IN ('ok', 'hidden'))
+  ) STRICT;
+  CREATE INDEX posts_scope ON posts(scope, at);
+  CREATE INDEX posts_user ON posts(user_id, at);
+  CREATE TABLE post_photos (
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,   -- 图片在谁的 blobs 里
+    sha TEXT NOT NULL, thumb TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL,
+    PRIMARY KEY (post_id, idx)
+  ) STRICT;
+  CREATE INDEX post_photos_sha ON post_photos(user_id, sha);
+  CREATE INDEX post_photos_thumb ON post_photos(user_id, thumb);
+  CREATE TABLE likes (
+    post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id)
+  ) STRICT;
+  CREATE INDEX likes_user ON likes(user_id);
+  CREATE TABLE comments (
+    id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reply_user TEXT REFERENCES users(id) ON DELETE SET NULL,
+    text TEXT NOT NULL, at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX comments_post ON comments(post_id, at);
+  CREATE INDEX comments_user ON comments(user_id);
+  CREATE INDEX comments_reply ON comments(reply_user);
+  CREATE TABLE notices (
+    id INTEGER PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL, actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id TEXT REFERENCES posts(id) ON DELETE CASCADE, comment_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+    at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, UNIQUE (user_id, at)
+  ) STRICT;
+  CREATE INDEX notices_actor ON notices(actor_id);
+  CREATE INDEX notices_post ON notices(post_id);
+  CREATE INDEX notices_comment ON notices(comment_id);
+  CREATE TABLE reports (
+    id INTEGER PRIMARY KEY, reporter_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id TEXT REFERENCES posts(id) ON DELETE CASCADE, comment_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+    person_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, handled INTEGER NOT NULL DEFAULT 0
+  ) STRICT;
+  CREATE INDEX reports_reporter ON reports(reporter_id);
+  CREATE INDEX reports_post ON reports(post_id);
+  CREATE INDEX reports_comment ON reports(comment_id);
+  CREATE INDEX reports_person ON reports(person_id);
+  `,
 ];
 
 export type DB = DatabaseSync;

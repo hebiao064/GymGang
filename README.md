@@ -2,7 +2,7 @@
 
 <img src="Design/AppIcon/icon-E.png" width="96" alt="GymGang icon">
 
-A native iOS workout tracker with animated 3D exercise demos, training plans, diet and body tracking, widgets and an Apple Watch app. Works offline, no account needed. English and Simplified Chinese.
+A native iOS workout tracker with animated 3D exercise demos, training plans, voice logging, a social feed, widgets and an Apple Watch app. Training works offline with no account. English and Simplified Chinese.
 
 English | [简体中文](README.zh-CN.md)
 
@@ -10,11 +10,12 @@ English | [简体中文](README.zh-CN.md)
 
 ## Features
 
-- **Workouts**: sets, supersets, rest timer with Live Activity, templates, history, records and estimated 1RM
-- **Voice logging**: say “45 each side for 8” or “3 sets of 10 at 135” from the Lock Screen, Action button, Siri or the app; plates and bar weight are added up for you. Also say “add squats, 4 sets of 8”, “swap bench for push-ups” or “set rest to two minutes”: rules handle common phrases and Apple's on-device model sorts the rest (needs Apple Intelligence). Changes are made right away, and one tap or saying “undo” takes them back. Speech is turned into text on the iPhone when it supports that
+- **Workouts**: one set at a time, with the bar drawn using the real plates you need; adjust with one tap and switch between lb and kg. Supersets, rest timer with Live Activity, templates, history, records and estimated 1RM
+- **Voice**: there is a microphone on every page, so you can say “start push day” or “what did I bench last time”. While training, say “45 each side for 8” or “3 sets of 10 at 135” from the Lock Screen, Action button, Siri or the app; plates and bar weight are added up for you. Also say “add squats, 4 sets of 8”, “swap bench for push-ups” or “set rest to two minutes”: rules handle common phrases and Apple's on-device model sorts the rest (needs Apple Intelligence). Changes are made right away, and one tap or saying “undo” takes them back. Speech is turned into text on the iPhone when it supports that
 - **Exercises**: 200+ built-in exercises, each with a 3D demo drawn in real time with Metal, a muscle map and written tips
 - **Plans**: built-in programs and a plan builder based on your goal and equipment
-- **Diet and body**: food log, water, fasting, weight and measurements, optional Apple Health sync
+- **Moments**: finished workouts are posted publicly by default (you can turn this off), or only to friends, to people you choose, or not at all. Like, comment, mention, add friends by QR code, and share a picture to WeChat. Needs an account and a server
+- **Body**: weight, measurements and progress photos, optional Apple Health sync. The food log is hidden until you turn it on in Settings
 - **Widgets and Apple Watch**: home screen and lock screen widgets, watch app and complications
 - **Your data**: CSV import and export, backups, optional sync with a server you host yourself
 
@@ -44,7 +45,7 @@ Free signing expires after 7 days; run the script again to renew. This version h
 | `GymGang/` | iPhone app (SwiftUI, SwiftData) |
 | `GymGangWidgets/`, `GymGangWatch/`, `GymGangWatchWidgets/` | Widgets, watch app, complications |
 | `Shared/` | Code and translations used by all targets |
-| `Server/` | Optional account and sync server (Node, SQLite), see [its README](Server/README.md) |
+| `Server/` | Optional server for accounts, sync and Moments (Node, SQLite), see [its README](Server/README.md) |
 | `Tools/Motion/` | How the 3D demos work and how to add one, see [its README](Tools/Motion/README.md) |
 | `Config/` | Project generator, translation check, install script |
 
@@ -52,7 +53,7 @@ Source strings are Chinese and wrapped in `tr("…")`; English lives in `*/en.lp
 
 ## Status
 
-Early version, not on the App Store yet. The sync server has been tested locally only, and sign-in with real Apple and Google accounts has not been tested.
+Early version, not on the App Store yet. The server for accounts, sync and Moments has been tested locally only, and sign-in with real Apple and Google accounts has not been tested.
 
 Nutrition values and calorie estimates are approximate. GymGang is not medical advice.
 

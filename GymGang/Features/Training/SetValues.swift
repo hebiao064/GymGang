@@ -27,9 +27,9 @@ struct SetValues: Equatable {
     /// 「62.5×8」这样的一行摘要
     func text(_ mode: TrackingMode, unit: WeightUnit) -> String {
         switch mode {
-        case .weightReps: return "\(unit.number(weightKg))×\(reps)"
-        case .bodyweight: return weightKg > 0 ? "+\(unit.number(weightKg))×\(reps)" : tr("\(reps) 次", "reps")
-        case .assisted: return "−\(unit.number(weightKg))×\(reps)"
+        case .weightReps: return "\(unit.load(weightKg))×\(reps)"
+        case .bodyweight: return weightKg > 0 ? "+\(unit.load(weightKg))×\(reps)" : tr("\(reps) 次", "reps")
+        case .assisted: return "−\(unit.load(weightKg))×\(reps)"
         case .duration:
             let time = durationText(TimeInterval(durationSeconds))
             return weightKg > 0 ? "\(time) +\(unit.number(weightKg))" : time

@@ -122,7 +122,7 @@ private struct ClientRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            InitialAvatar(name: client.name)
+            Avatar(person: .init(id: client.id.uuidString, name: client.name))
             VStack(alignment: .leading, spacing: 3) {
                 Text(client.name).font(.headline).lineLimit(1)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

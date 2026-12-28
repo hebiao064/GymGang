@@ -1,8 +1,8 @@
-# Account and sync server
+# Account, sync and Moments server
 
 English | [简体中文](README.zh-CN.md)
 
-Handles Apple and Google sign-in, cloud backup and multi-device sync. It runs directly on Node 24.2 or later with no dependencies to install. Data lives in one SQLite file and an image folder.
+Handles Apple and Google sign-in, cloud backup, multi-device sync and Moments, the social feed. It runs directly on Node 24.2 or later with no dependencies to install. Data lives in one SQLite file and an image folder.
 
 ## Try it locally
 
@@ -32,7 +32,9 @@ Then run the app from Xcode (debug builds connect to this machine by default) an
    ```
 6. For the app, enter `server` (such as `https://api.example.com`) and `googleClientID` in `Config/local.json`, run `python3 Config/generate_project.py`, then rebuild.
 
-The server also hosts the privacy policy and terms at `/privacy` and `/terms`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service.
+The server also hosts the privacy policy and terms at `/privacy` and `/terms`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service. Shared workouts (`/w/…`) and friend invites (`/u/…`) are also web pages here that open without signing in, so your friends must be able to reach the domain.
+
+The public feed is open to anyone who signs in. Before you go live, read "Moderating Moments" below and fill in `CONTACT`.
 
 Run only one server process. Do not point several instances at the same data folder.
 
@@ -77,7 +79,7 @@ npm run backup -- /another/disk/backups
 
 This also works while the server is running. Each run adds one database file under `db`. Each image is stored only once under `blobs`, and takes no extra space if the backup is on the same disk as the data. Database files older than `BACKUP_DAYS` are deleted, together with images that no remaining database uses.
 
-Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
+Blocked words you added yourself (see below) are not in the backup. Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
 
 To restore, stop the server, copy one file from `db` into an empty data folder and name it `gymgang.db`, copy `blobs` next to it, and start the server again. Images that database does not use are removed at startup. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
 
@@ -86,14 +88,32 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 - Content is stored on the server unencrypted, so **anyone who can log in to the server can read it**. Restrict access and encrypt the disk.
 - Progress photos, cycle tracking and coaching clients are uploaded only if the user turns them on. Turning them off deletes them from the cloud immediately.
 - The app does not upload workouts or weight read from Apple Health, and never uploads heart rate or calories.
+- Posts are shown only to the audience the author picks: everyone, friends, some friends, all friends except some, or only themselves. Anyone with the link can read the text and workout summary of a public post without signing in. Photos always need a signed-in account.
+- A workout card keeps only the workout name, number of sets, duration, total weight and main lift. Every other field is dropped, so body weight, heart rate and location cannot get in. The app removes the location from photos before uploading. The server does not check this.
+- Deleted posts disappear immediately and their photos are cleaned up a day later.
 - Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported.
 - A workout in progress is backed up about once a minute as a separate draft. The draft is deleted when the workout is finished or discarded.
 - Deleting an account removes all of its data immediately. Apple authorization is then revoked in the background, with hourly retries on failure. Backups still contain the old data until they expire, so do not set `BACKUP_DAYS` longer than the period you promise your users (30 days in the bundled privacy policy). If synced copies are kept longer elsewhere, count that time too.
 - Logs contain only the request path, status code and duration.
 
+## Moderating Moments
+
+- **Blocked words**: public posts, comments on public posts, and names cannot be sent if they contain a blocked word. A short list is built in. Add more to `blocked-words.txt` in the data folder, one per line, with `#` for comments. Changes apply immediately.
+- **Reports**: a public post is hidden automatically once 3 different people have reported it, until you deal with it. The server does not notify you, so check regularly:
+
+```sh
+node src/moderate.ts                      # list open reports
+node src/moderate.ts hide <post>          # hide a post; restore brings it back
+node src/moderate.ts delete <id>          # delete a post or comment
+node src/moderate.ts ban <user>           # no more posts or comments, and hide their public posts; unban lifts it
+node src/moderate.ts done <report>        # reviewed, nothing to do
+```
+
+You can run it while the server is running. It uses the same `DATA_DIR`. With Docker, put `docker exec <container>` in front. On a server set up by the deploy script, run it in `/opt/gymgang/Server` with `sudo -u gymgang DATA_DIR=/var/lib/gymgang` in front.
+
 ## API
 
-Everything except sign-in needs `Authorization: Bearer <token>`. Errors are returned as `{"error":{"code":"…"}}`.
+Everything except sign-in and the web pages needs `Authorization: Bearer <token>`. Errors are returned as `{"error":{"code":"…"}}`.
 
 | Endpoint | Purpose |
 |---|---|
@@ -104,6 +124,8 @@ Everything except sign-in needs `Authorization: Bearer <token>`. Errors are retu
 | `PUT /v1/me/optional` | Choose which sensitive categories may be uploaded |
 | `POST /v1/signout` | Sign out. With `everywhere` set to true, signs out all devices |
 | `GET /v1/sync?since=<cursor>`, `POST /v1/sync` | Pull and write records. The rules are in `src/sync.ts` |
+| `/v1/moments/…` | Moments: profile, public and friends feeds, posts, likes, comments, notices, friends and reports. The top of `src/moments.ts` defines who can see what |
+| `GET /`, `/w/{post}`, `/u/{code}` | Web pages that need no sign-in: introduction, public workouts, friend invites |
 | `PUT /v1/blobs/{sha256}?kind=<category>`, `GET /v1/blobs/{sha256}`, `POST /v1/blobs/missing` | Images |
 
 ## Tests

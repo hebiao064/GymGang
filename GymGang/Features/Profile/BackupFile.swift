@@ -160,8 +160,8 @@ enum BackupPreferences {
         Pref.cycleEnabled, Pref.coachEnabled, Pref.kcalGoal, Pref.proteinGoal, Pref.carbsGoal, Pref.fatGoal, Pref.waterGoalMl,
         AppAppearance.key, CoachPref.lowLessons, "intervalPlans", "fastingHours",
     ]
-    /// 训练和饮食模块自己的设置，如杠重、餐次
-    private static let prefixes = ["training.", "diet"]
+    /// 各模块自己的设置，如杠重、餐次、练完是否自动发
+    private static let prefixes = ["training.", "diet", "moments.auto"]
 
     static func isIncluded(_ key: String) -> Bool { keys.contains(key) || prefixes.contains { key.hasPrefix($0) } }
 

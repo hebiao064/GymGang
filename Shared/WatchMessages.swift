@@ -87,6 +87,8 @@ struct WatchExercise: Codable, Hashable, Identifiable {
     var note = ""
     /// 上次训练的正式组
     var last: [WatchValues] = []
+    /// 杠铃动作的杆重（kg），手表据此画杠铃片
+    var bar: Double?
     var id: String { key }
     var displayName: String { trName(name) }
 }
@@ -139,6 +141,8 @@ struct WatchLibrary: Codable, Equatable {
     var trained: [WatchDay] = []
     var fasting: WatchFasting?
     var intervals: [WatchInterval] = []
+    /// 健身房没有的片，写法见 PlateRack
+    var missingPlates: String?
     /// 手机上选的界面语言，手表跟着换
     var language: String?
 

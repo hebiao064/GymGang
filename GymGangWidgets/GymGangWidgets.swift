@@ -74,11 +74,6 @@ extension Calendar {
 
 // MARK: - 共用零件
 
-extension Color {
-    /// 与 App 的强调色一致；小组件是独立的包，需要自己带一份
-    static let brand = Color("AccentColor")
-}
-
 extension View {
     /// 所有主屏和锁屏小组件的外壳。link 告诉 App 点开后该去哪一页。
     func widgetShell(_ link: String) -> some View {

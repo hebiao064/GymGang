@@ -10,7 +10,10 @@ final class RestTimer {
         var start: Date
         /// 倒计时的结束时刻；正计时的提醒时刻，过了仍继续计时
         var end: Date
+        /// 接下来要做的动作
         var title = ""
+        /// 接下来是第几组，「第 4 组，共 4 组」
+        var next: String?
         var isCountUp = false
         /// 正计时没开提醒时为 false，此时 end 只用来画进度
         var alerts = true
@@ -22,7 +25,7 @@ final class RestTimer {
 
     var endDate: Date? { current?.end }
     var total: TimeInterval { current?.total ?? 0 }
-    /// 正在休息的动作名，锁屏和灵动岛会显示
+    /// 接下来的动作名，锁屏和灵动岛会显示
     var title: String { current?.title ?? "" }
     var startDate: Date? { current?.start }
     var isCountUp: Bool { current?.isCountUp ?? false }
@@ -49,13 +52,13 @@ final class RestTimer {
         restore()
     }
 
-    func start(_ seconds: Int, title: String = "") {
+    func start(_ seconds: Int, title: String = "", next: String? = nil) {
         guard seconds > 0 else { return }
         let countUp = defaults.bool(forKey: Pref.restCountUp)
         let alertAfter = defaults.integer(forKey: Pref.countUpAlert)
         let target = countUp && alertAfter > 0 ? alertAfter : seconds
         let now = Date()
-        run(Rest(start: now, end: now.addingTimeInterval(TimeInterval(target)), title: title, isCountUp: countUp, alerts: !countUp || alertAfter > 0))
+        run(Rest(start: now, end: now.addingTimeInterval(TimeInterval(target)), title: title, next: next, isCountUp: countUp, alerts: !countUp || alertAfter > 0))
         CuePlayer.shared.play(say: countUp ? tr("开始休息") : tr("休息\(spokenDuration(target))"))
     }
 
@@ -151,7 +154,7 @@ final class RestTimer {
         guard rest.alerts, wait > 0 else { return }
         let content = UNMutableNotificationContent()
         content.title = rest.isCountUp ? tr("已休息\(spokenDuration(Int(rest.total)))") : tr("休息结束")
-        content.body = rest.title.isEmpty ? tr("开始下一组吧") : tr("\(rest.title)，开始下一组吧")
+        content.body = rest.title.isEmpty ? tr("开始下一组吧") : rest.next.map { "\(rest.title)\n\($0)" } ?? tr("\(rest.title)，开始下一组吧")
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, wait), repeats: false)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: trigger))

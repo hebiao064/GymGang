@@ -1,0 +1,79 @@
+import Foundation
+import SwiftData
+
+/// 现在该做哪一组，怎么称呼它。训练页、锁屏和通知共用
+@MainActor
+enum TrainingFlow {
+    struct Step {
+        let entry: WorkoutEntry
+        let set: SetEntry
+    }
+
+    /// 接下来要做的一组；都做完了返回 nil
+    static func next(in workout: Workout) -> Step? {
+        guard let entry = VoiceLogger.shared.current(in: workout), let set = pending(entry) else { return nil }
+        return Step(entry: entry, set: set)
+    }
+    static func pending(_ entry: WorkoutEntry) -> SetEntry? { entry.sortedSets.first { !$0.isCompleted } }
+
+    /// 「第 3 组」；热身组单独数
+    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String {
+        let n = index(set, in: entry)
+        return set.kind == .warmup ? tr("热身 \(n)") : tr("第 \(n) 组")
+    }
+    /// 「共 4 组」；递减组、力竭组写在后面
+    static func total(_ set: SetEntry, in entry: WorkoutEntry) -> String {
+        let n = same(set, in: entry).count
+        switch set.kind {
+        case .warmup: return tr("共 \(n) 组热身")
+        case .normal: return tr("共 \(n) 组")
+        case .drop, .failure: return tr("共 \(n) 组 · \(set.kind.title)")
+        }
+    }
+    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int { same(set, in: entry).firstIndex { $0 === set }.map { $0 + 1 } ?? 1 }
+    private static func same(_ set: SetEntry, in entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { ($0.kind == .warmup) == (set.kind == .warmup) } }
+
+    /// 「第 3 组，共 4 组」
+    static func position(_ step: Step) -> String { tr("\(title(step.set, in: step.entry))，\(total(step.set, in: step.entry))") }
+
+    /// 后面还有哪个动作没做完；超级组里的几个算同一个
+    static func following(_ entry: WorkoutEntry, in workout: Workout) -> WorkoutEntry? {
+        let entries = workout.sortedEntries
+        guard let i = entries.firstIndex(where: { $0 === entry }) else { return nil }
+        return (entries[(i + 1)...] + entries[..<i]).first { ($0.supersetID.isEmpty || $0.supersetID != entry.supersetID) && pending($0) != nil }
+    }
+
+    /// 改这一组的重量，后面计划同样重量的组跟着改。改已经做完的组时不影响别的
+    static func setWeight(_ kg: Double, of set: SetEntry) {
+        let old = set.weightKg
+        guard kg != old else { return }
+        if !set.isCompleted {
+            for next in set.entry?.sets ?? [] where next.order > set.order && !next.isCompleted && next.kind == set.kind && abs(next.weightKg - old) < 0.001 { next.weightKg = kg }
+        }
+        set.weightKg = kg
+    }
+
+    /// 换单位后，还没做的组换成杠上真能装出来的重量；做完的不动
+    static func convertPending(in workout: Workout, from old: WeightUnit, to new: WeightUnit) {
+        guard (old == .lb) != (new == .lb) else { return }
+        for entry in workout.entries ?? [] where entry.mode.usesReps {
+            for set in entry.sets ?? [] where !set.isCompleted && set.weightKg > 0 {
+                set.weightKg = loadable(set.weightKg, from: old, to: new, isBarbell: entry.exercise?.equipment == .barbell)
+            }
+        }
+        try? workout.modelContext?.save()
+    }
+    private static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
+        let (from, to): (WeightUnit, WeightUnit) = (old == .lb ? .lb : .kg, new == .lb ? .lb : .kg)
+        return to.toKg(LoadStep.converted(from.fromKg(kg), toPounds: new == .lb, isBarbell: isBarbell))
+    }
+
+    /// 上次用的是另一种单位的片：上次 60 kg，这次用磅，就带出 135 lb
+    static func prefill(_ kg: Double, unit: WeightUnit, isBarbell: Bool) -> Double {
+        func isRound(_ value: Double, _ step: Double) -> Bool { abs(value / step - (value / step).rounded()) < 0.002 }
+        let pounds = WeightUnit.lb.fromKg(kg)
+        guard kg > 0 else { return kg }
+        if unit == .lb { return isRound(kg, 1.25) && !isRound(pounds, 0.5) ? loadable(kg, from: .kg, to: .lb, isBarbell: isBarbell) : kg }
+        return isRound(pounds, 2.5) && !isRound(kg, 0.25) ? loadable(kg, from: .lb, to: .kg, isBarbell: isBarbell) : kg
+    }
+}

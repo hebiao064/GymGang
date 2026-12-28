@@ -66,16 +66,18 @@ extension View {
 /// 时长：点开后用滚轮选时、分、秒
 struct DurationField: View {
     @Binding var seconds: Int
+    /// 不为 0 时是训练页上的大号数字，没有底框
+    var size: CGFloat = 0
     @State private var picking = false
 
     var body: some View {
         Button { picking = true } label: {
-            Text(durationText(TimeInterval(seconds)))
-                .font(.body.monospacedDigit().weight(.medium))
-                .foregroundStyle(seconds == 0 ? .secondary : .primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .fieldBox()
+            let text = Text(durationText(TimeInterval(seconds))).monospacedDigit().foregroundStyle(seconds == 0 ? .secondary : .primary)
+            if size > 0 {
+                text.font(.system(size: size, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5).contentShape(.rect)
+            } else {
+                text.font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).fieldBox()
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tr("时长"))

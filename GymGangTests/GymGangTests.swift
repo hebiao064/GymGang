@@ -34,6 +34,8 @@ final class GymGangTests: XCTestCase {
         XCTAssertNil(WeightUnit.kg.parse("abc"))
         XCTAssertNil(WeightUnit.kg.parse("-5"))
         XCTAssertEqual(WeightUnit.lb.number(try XCTUnwrap(WeightUnit.lb.parse("135"))), "135")
+        XCTAssertEqual([75, 60, WeightUnit.lb.toKg(137.5), WeightUnit.lb.toKg(2.5)].map(WeightUnit.lb.load), ["165", "132", "137.5", "2.5"])
+        XCTAssertEqual([75.25, 62.5].map(WeightUnit.kg.load), ["75.25", "62.5"])
     }
 
     func testSeedIsIdempotent() throws {

@@ -50,16 +50,20 @@ struct GymGangApp: App {
     }
 }
 
-enum AppTab: Int { case plans, exercises, today, history, profile }
+enum AppTab: Int { case today, library, moments, history, profile }
 
 /// 全局导航状态
 @MainActor @Observable
 final class Session {
-    var tab = AppTab.plans
+    var tab = AppTab.today
     /// 当前打开的训练页；设为 nil 即最小化
     var presented: Workout?
     /// 等训练页关闭后再删除，避免界面读取已删除的数据
     var pendingDiscard: Workout?
+    /// 从链接或通知点进来，朋友圈页打开后去这里
+    var momentRoute: MomentRoute?
+    /// 写评论时收起话筒，免得挡住输入框
+    var isCommenting = false
 }
 
 struct RootView: View {
@@ -86,12 +90,13 @@ struct RootView: View {
     private var main: some View {
         @Bindable var session = session
         return TabView(selection: $session.tab) {
-            Tab(tr("训练"), systemImage: "list.clipboard.fill", value: .plans) { NavigationStack { PlansHomeView() }.rebuildsAfterRestore() }
-            Tab(tr("动作"), systemImage: "figure.strengthtraining.traditional", value: .exercises) { NavigationStack { ExerciseListView() }.rebuildsAfterRestore() }
-            Tab(tr("今天"), systemImage: "bolt.fill", value: .today) { NavigationStack { TodayView() }.rebuildsAfterRestore() }
-            Tab(tr("历史"), systemImage: "calendar", value: .history) { NavigationStack { HistoryHomeView() }.rebuildsAfterRestore() }
-            Tab(tr("我的"), systemImage: "person.fill", value: .profile) { NavigationStack { ProfileView() } }
+            Tab(tr("今天"), systemImage: "bolt.fill", value: .today) { NavigationStack { TodayView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("训练库"), systemImage: "dumbbell.fill", value: .library) { NavigationStack { LibraryView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("朋友圈"), systemImage: "person.2.fill", value: .moments) { MomentsView().talks(!session.isCommenting) }.badge(MomentStore.shared.unread)
+            Tab(tr("记录", "tab"), systemImage: "calendar", value: .history) { NavigationStack { HistoryView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("我的"), systemImage: "person.fill", value: .profile) { ProfileView().talks() }
         }
+        .tint(Color.link)
         .id(language)
         .fullScreenCover(item: $session.presented, onDismiss: discardIfNeeded) { ActiveWorkoutView(workout: $0) }
         // 点进数字输入框时全选旧值，直接输入即可覆盖
@@ -100,15 +105,22 @@ struct RootView: View {
             DispatchQueue.main.async { field.selectAll(nil) }
         }
         .task { WatchBridge.shared.activate(container: context.container, session: session, restTimer: restTimer) }
-        .task { startAccount() }
+        .task {
+            startAccount()
+            VoiceLogger.shared.home = run
+            finishOrResume()
+        }
         .onChange(of: phase) {
             // 回到前台时顺延过期的计划，退到后台时更新小组件和手表
             if phase == .active {
                 if opensWorkout { openWorkout() }
+                finishOrResume()
                 ProgramService.sync(in: context)
                 AccountStore.shared.resume()
+                MomentStore.shared.outbox.send()
             }
             if phase == .background {
+                FinishFlow.shared.suspend()
                 AppEvents.refresh(in: context)
                 AccountStore.shared.suspend()
             }
@@ -117,7 +129,7 @@ struct RootView: View {
         #if DEBUG
         .task {
             guard DemoData.isEnabled else { return }
-            session.tab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "tab")) ?? .plans
+            session.tab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "tab")) ?? .today
             if UserDefaults.standard.bool(forKey: "openWorkout") { openWorkout() }
         }
         #endif
@@ -125,8 +137,8 @@ struct RootView: View {
 
     private func startAccount() {
         #if DEBUG
-        // 演示数据不能传到真账号上
-        if DemoData.isEnabled { return }
+        // 演示数据不能传到真账号上；带 -devLogin 时登录的是本机开发服务器
+        if DemoData.isEnabled, UserDefaults.standard.string(forKey: "devLogin") == nil || !AccountConfig.allowsDevLogin { return }
         #endif
         AccountStore.shared.start(context.container)
     }
@@ -135,15 +147,37 @@ struct RootView: View {
     private func open(_ url: URL) {
         switch url.host {
         case "history", "stats": session.tab = .history
-        case "today", "diet": session.tab = .today
+        case "today": session.tab = .today
+        case "diet": session.tab = .profile
         case "workout": openWorkout()
+        case "friend", "post":
+            guard let id = url.pathComponents.last, id != "/" else { return }
+            session.presented = nil
+            session.tab = .moments
+            session.momentRoute = url.host == "friend" ? .invite(id) : .post(id)
         default: break
         }
     }
 
     private func openWorkout() {
-        opensWorkout = phase != .active
+        // 不看 phase：启动任务里拿到的可能是旧值，会一直等不到「变成前台」
+        opensWorkout = UIApplication.shared.applicationState != .active
         if !opensWorkout { session.presented = context.activeWorkout }
+    }
+
+    /// 点了「结束」还没点「完成」就离开过：没过十分钟就回到总结页，过了就算完成
+    private func finishOrResume() {
+        guard let id = FinishFlow.shared.draft?.workoutID else { return }
+        if let workout = FinishFlow.shared.restore(in: context) { if session.presented == nil { session.presented = workout } } else if session.presented?.id == id { session.presented = nil }
+    }
+
+    /// 没在训练时说的话
+    private func run(_ command: HomeCommand) {
+        switch command {
+        case .start(let request): session.start(request, in: context)
+        case .open(let tab): session.tab = tab
+        case .answer: break
+        }
     }
 
     private func discardIfNeeded() {
@@ -152,42 +186,5 @@ struct RootView: View {
         context.delete(workout)
         try? context.save()
         AppEvents.refresh(in: context)
-    }
-}
-
-/// 中间入口：今天的训练 / 饮食
-struct TodayView: View {
-    @State private var page = 0
-    var body: some View {
-        Group { if page == 0 { TodayTrainingView() } else { DietHomeView() } }
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker(tr("今天"), selection: $page) {
-                        Text(tr("训练")).tag(0)
-                        Text(tr("饮食")).tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 180)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct HistoryHomeView: View {
-    @State private var page = 0
-    var body: some View {
-        Group { if page == 0 { HistoryView() } else { StatsView() } }
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker(tr("历史"), selection: $page) {
-                        Text(tr("历史")).tag(0)
-                        Text(tr("统计")).tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 180)
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
     }
 }

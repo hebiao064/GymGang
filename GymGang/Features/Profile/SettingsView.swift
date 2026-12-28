@@ -11,10 +11,9 @@ struct SettingsView: View {
     @AppStorage(Pref.defaultRest) private var defaultRest = 90
     @AppStorage(Pref.restCountUp) private var restCountUp = false
     @AppStorage(Pref.countUpAlert) private var countUpAlert = 0
-    @AppStorage(Pref.voiceCues) private var voiceCues = false
-    @AppStorage(Pref.voiceLanguage) private var voiceLanguage = SpeechLanguage.auto
     @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
     @AppStorage(Pref.coachEnabled) private var coachEnabled = false
+    @AppStorage(Pref.dietEnabled) private var dietEnabled = false
     @AppStorage(CoachPref.lowLessons) private var lowLessons = CoachPref.defaultLowLessons
 
     var body: some View {
@@ -46,23 +45,15 @@ struct SettingsView: View {
                         ForEach(Self.options(Self.restOptions, including: countUpAlert), id: \.self) { Text(spokenDuration($0).trimmingCharacters(in: .whitespaces)).tag($0) }
                     }
                 }
-                Toggle(tr("语音播报"), isOn: $voiceCues)
             } header: {
                 Text(tr("训练"))
             } footer: {
-                Text(tr("默认休息时间用于新加入训练的动作，也可以给每个动作单独设置。语音会播报休息开始和结束，播报时会压低正在播放的音乐。"))
-            }
-
-            Section {
-                Picker(tr("说话的语言"), selection: $voiceLanguage) { ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) } }
-            } header: {
-                Text(tr("语音记组"))
-            } footer: {
-                Text(tr("训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。"))
+                Text(tr("默认休息时间用于新加入训练的动作，也可以给每个动作单独设置。"))
             }
 
             Section {
                 Toggle(tr("经期记录", "feature"), isOn: $cycleEnabled)
+                Toggle(tr("饮食记录"), isOn: $dietEnabled)
                 Toggle(tr("教练模式"), isOn: $coachEnabled)
                 if coachEnabled {
                     Stepper(value: $lowLessons, in: 0...20) { LabeledContent(tr("课时不足提醒"), value: tr("剩 \(lowLessons) 节")) }
@@ -71,6 +62,11 @@ struct SettingsView: View {
                 Text(tr("可选功能"))
             } footer: {
                 Text(tr("开启后显示在「我的」页面。教练模式用来管理学员、购课和扣课。关闭只隐藏入口，记录不会删除。"))
+            }
+
+            Section {
+                NavigationLink(tr("隐藏的动作")) { HiddenExercisesView() }
+                NavigationLink(tr("关于")) { AboutView() }
             }
         }
         .navigationTitle(tr("设置"))
@@ -81,7 +77,7 @@ struct SettingsView: View {
             AppEvents.refresh(in: context)
         }
         // 小组件也按这个单位显示
-        .onChange(of: unit) { AppEvents.refresh(in: context) }
+        .onChange(of: unit) { old, new in UnitSwitch.changed(from: old, to: new, in: context) }
     }
 
     private static let restOptions = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300]

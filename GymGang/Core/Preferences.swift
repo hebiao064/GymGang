@@ -16,6 +16,7 @@ enum Pref {
     static let healthSync = "healthSync"           // Bool，与 Apple 健康同步
     static let cycleEnabled = "cycleEnabled"       // Bool，经期功能
     static let coachEnabled = "coachEnabled"       // Bool，教练模式
+    static let dietEnabled = "dietEnabled"         // Bool，在「我的」里显示饮食
     static let appearance = "appearance"           // system / light / dark
     static let coachLowLessons = "coachLowLessons" // Int，默认 3
     static let kcalGoal = "kcalGoal"               // Double，0 表示未设置

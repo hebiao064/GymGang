@@ -126,7 +126,7 @@ struct IntervalRunView: View {
                 .font(.headline)
                 .foregroundStyle(prominent ? Color.white : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 14))
+                .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

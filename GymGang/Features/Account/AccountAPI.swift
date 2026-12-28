@@ -24,6 +24,11 @@ struct AccountError: LocalizedError, Equatable {
         case "quota_exceeded": tr("云端空间已满，新内容暂时没有上传。可以关闭进度照片同步来腾出空间。")
         case "rate_limited": tr("操作太频繁，请过一会儿再试。")
         case "apple_failed": tr("Apple 登录没有完成。请先在系统设置里登录 Apple 账号，再试一次。")
+        case "blocked_words": tr("里面有不能公开发的词，改一改再发。")
+        case "too_many_photos": tr("最多 9 张照片。")
+        case "friends_full": tr("朋友已经加满了。")
+        case "not_found": tr("看不到了，可能已经删除。")
+        case "banned": tr("因为违反社区规则，你暂时不能发动态和评论。")
         case "keychain": tr("没能在这台手机上保存登录状态，请再试一次。")
         default: tr("服务器出了点问题，请稍后再试。")
         }
@@ -87,14 +92,14 @@ struct AccountAPI: SyncCloud {
 
     // MARK: 请求
 
-    private func json<T: Decodable>(_ method: String, _ path: String, _ body: some Encodable, as type: T.Type) async throws -> T {
+    func json<T: Decodable>(_ method: String, _ path: String, _ body: some Encodable, as type: T.Type) async throws -> T {
         try decode(try await send(method, path, body: try JSONEncoder().encode(body)))
     }
-    private func decode<T: Decodable>(_ data: Data) throws -> T {
+    func decode<T: Decodable>(_ data: Data) throws -> T {
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw AccountError.server }
     }
 
-    private func send(_ method: String, _ path: String, body: Data? = nil, type: String = "application/json") async throws -> Data {
+    func send(_ method: String, _ path: String, body: Data? = nil, type: String = "application/json") async throws -> Data {
         guard let url = URL(string: "v1/\(path)", relativeTo: server.appending(path: "/")) else { throw AccountError.server }
         var request = URLRequest(url: url)
         request.httpMethod = method
