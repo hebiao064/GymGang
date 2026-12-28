@@ -11,7 +11,7 @@ struct DebugScreen: View {
     @Query(filter: #Predicate<Program> { $0.isActive }) private var programs: [Program]
 
     static let names = ["today", "stats", "reports", "exercise", "workoutDetail", "workoutEditor", "poster", "routine", "body", "interval", "video", "profile", "musclemap",
-                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "health", "photos", "bodyMetric", "settings", "voiceProvider", "backup", "account", "lostWorkout",
+                        "summary", "plates", "planDetail", "planBuilder", "planPreview", "planGuide", "program", "programDay", "onerm", "powerlifting", "health", "photos", "bodyMetric", "settings", "type", "voiceProvider", "backup", "account", "lostWorkout",
                         "voice", "friends", "notices", "person", "permissions", "compose", "momentSettings", "wechat"]
 
     var body: some View {
@@ -54,6 +54,7 @@ struct DebugScreen: View {
             case "photos": ProgressPhotosView()
             case "bodyMetric": BodyMetricDetailView(kind: .weight)
             case "settings": SettingsView()
+            case "type": TypeSettingsView()
             case "voiceProvider": VoiceProviderView()
             case "backup": BackupView()
             case "account": AccountView()

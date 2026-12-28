@@ -38,12 +38,14 @@ enum ImageExport {
             .environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.locale, .app)
             .environment(\.dynamicTypeSize, .large)
-        let renderer = ImageRenderer(content: content)
-        renderer.isOpaque = true
-        var height: CGFloat = 0
-        renderer.render { size, _ in height = size.height }
-        renderer.scale = min(scale, 12_000 / max(1, height))
-        return renderer.uiImage
+        return TypeSettings.asShared {
+            let renderer = ImageRenderer(content: content)
+            renderer.isOpaque = true
+            var height: CGFloat = 0
+            renderer.render { size, _ in height = size.height }
+            renderer.scale = min(scale, 12_000 / max(1, height))
+            return renderer.uiImage
+        }
     }
 }
 

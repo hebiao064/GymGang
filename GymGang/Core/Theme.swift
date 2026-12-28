@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 全 App 共用的界面零件。配色见 Shared/Palette.swift。每页最多一个彩色按钮，其他按钮用灰底。
+// 全 App 共用的界面零件。配色见 Shared/Palette.swift，字体见 Typeface.swift。每页最多一个彩色按钮，其他按钮用灰底。
 
 extension View {
     /// 浮起来的卡片，上沿有一线亮光
@@ -43,12 +43,6 @@ struct KeyCap: View {
                     .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)], startPoint: .top, endPoint: .center)) }
             }
     }
-}
-
-extension Font {
-    /// 数字用的窄体，跟着系统字号变
-    static func din(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("DINAlternate-Bold", size: size, relativeTo: style) }
-    static func din(fixed size: CGFloat) -> Font { .custom("DINAlternate-Bold", fixedSize: size) }
 }
 
 /// 一页里最重要的那个按钮

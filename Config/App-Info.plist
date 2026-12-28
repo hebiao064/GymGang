@@ -7,6 +7,14 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<key>UIAppFonts</key>
+	<array>
+		<string>GymGangRounded-Regular.otf</string>
+		<string>GymGangRounded-Bold.otf</string>
+		<string>GymGangSerif-Regular.otf</string>
+		<string>GymGangSerif-Bold.otf</string>
+		<string>GymGangSlanted-Regular.otf</string>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>weixin</string>

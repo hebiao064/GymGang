@@ -72,7 +72,7 @@ struct YearShareSheet: View {
         let renderer = ImageRenderer(content: poster)
         // 长图用 2 倍，避免占用过多内存
         renderer.scale = isWhole ? 2 : 3
-        guard let raw = renderer.uiImage else { return nil }
+        guard let raw = TypeSettings.asShared({ renderer.uiImage }) else { return nil }
         // 内容高度常常不是整数，直接输出会在上下边缘留一条黑线，所以垫一层底色
         let format = UIGraphicsImageRendererFormat()
         format.scale = renderer.scale

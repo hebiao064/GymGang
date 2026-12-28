@@ -74,7 +74,7 @@ struct DurationField: View {
         Button { picking = true } label: {
             let text = Text(durationText(TimeInterval(seconds))).monospacedDigit().foregroundStyle(seconds == 0 ? .secondary : .primary)
             if size > 0 {
-                text.font(.system(size: size, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5).contentShape(.rect)
+                text.font(.big(size, .semibold)).lineLimit(1).minimumScaleFactor(0.5).contentShape(.rect)
             } else {
                 text.font(.body.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6).fieldBox()
             }

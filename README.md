@@ -49,4 +49,4 @@ Editing the interface? Chinese strings go in `tr("…")`, English translations i
 
 ## License
 
-The code is under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are excluded. Use your own name and icon if you publish a modified version. Google owns the Google logo, used only on the sign-in button. Tencent owns the WeChat and WeChat Moments logos, used only on the share buttons. See [Design/WeChat](Design/WeChat/README.md) for their sources.
+The code is under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are excluded. Use your own name and icon if you publish a modified version. The optional fonts in `GymGang/Fonts` are under the SIL Open Font License, not MIT. See [Tools/Fonts](Tools/Fonts/README.md) for their sources. Google owns the Google logo, used only on the sign-in button. Tencent owns the WeChat and WeChat Moments logos, used only on the share buttons. See [Design/WeChat](Design/WeChat/README.md) for their sources.

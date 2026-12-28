@@ -555,8 +555,7 @@ private struct BigRepsField: View {
 private extension View {
     /// 位数多了自动变小，刚好放进格子，单位不会被挤掉
     func bigNumber(_ size: CGFloat, _ room: CGFloat, _ text: String) -> some View {
-        let digits = CGFloat(max(1, text.filter(\.isNumber).count)) * 0.56 + (text.contains(".") ? 0.3 : 0)
-        return font(.din(fixed: min(size, room / digits)))
+        font(.din(fixed: size, fitting: text, in: room))
             .foregroundStyle(Color.ink)
             .fixedSize()
             .contentShape(.rect)

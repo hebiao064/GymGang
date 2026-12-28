@@ -134,7 +134,7 @@ struct IntervalRunView: View {
                 Label { Text(phase.title) } icon: { Image(systemName: phase.kind.symbol).foregroundStyle(phase.kind.color) }
                     .font(.title.bold())
                 Text(position.secondsLeft < 60 ? "\(position.secondsLeft)" : durationText(TimeInterval(position.secondsLeft)))
-                    .font(.system(size: 110, weight: .bold, design: .rounded).monospacedDigit())
+                    .font(.big(110, design: .rounded).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.4)
                 Text(tr("共剩 \(durationText(engine.total - TimeInterval(phase.end) + TimeInterval(position.secondsLeft)))"))

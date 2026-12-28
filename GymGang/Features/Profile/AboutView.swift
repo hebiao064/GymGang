@@ -37,10 +37,28 @@ struct AboutView: View {
                 text(tr("本 App 提供的训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。"))
                 text(tr("如果你有伤病、慢性病、正在怀孕，或训练时感到胸闷、头晕、剧烈疼痛，请停止训练并咨询医生。大重量训练请使用保护架或请人保护。"))
             }
+            Section { NavigationLink(tr("字体许可证")) { FontLicenseView() } }
         }
         .navigationTitle(tr("关于"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
     private func text(_ s: String) -> some View { Text(s).font(.subheadline) }
+}
+
+/// 可选的字体都按 SIL OFL 许可证使用，要附上原作者和许可证全文
+private struct FontLicenseView: View {
+    private static let fonts: [(face: Typeface, source: String, file: String)] = [
+        (.rounded, "ChillRoundF", "OFL-GymGangRounded"), (.serif, "Noto Serif SC", "OFL-GymGangSerif"), (.slanted, "Smiley Sans", "OFL-GymGangSlanted"),
+    ]
+    var body: some View {
+        PageForm {
+            ForEach(Self.fonts, id: \.file) { font in
+                Section { Text(Self.text(font.file)).font(.caption).textSelection(.enabled) } header: { Text(verbatim: "\(font.face.title) · \(font.source)") }
+            }
+        }
+        .navigationTitle(tr("字体许可证"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    private static func text(_ file: String) -> String { Bundle.main.url(forResource: file, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 }

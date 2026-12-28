@@ -20,6 +20,7 @@ enum Pref {
     static let countUpAlert = "countUpAlert"       // Int 秒，正计时提醒；0 关闭
     static let healthSync = "healthSync"           // Bool，与 Apple 健康同步
     static let appearance = "appearance"           // system / light / dark
+    // 字体和字体大小在 TypeSettings 里，只管这台手机，不进备份
     // 0.9.0 去掉的经期、饮食和教练功能，只为了备份和同步不丢旧数据
     static let retired: Set<String> = ["cycleEnabled", "coachEnabled", "coachLowLessons", "kcalGoal", "proteinGoal", "carbsGoal", "fatGoal", "waterGoalMl", "fastingHours"]
 }

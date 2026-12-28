@@ -75,7 +75,7 @@ struct YearPageContent: View {
     private func hero(_ value: String, _ unit: String = "", caption: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(value).font(.system(size: 56, weight: .bold)).lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Color.accentColor)
+                Text(value).font(.fixed(56, .bold)).lineLimit(1).minimumScaleFactor(0.4).foregroundStyle(Color.accentColor)
                 if !unit.isEmpty { Text(unit).font(.title2.bold()) }
             }
             Text(caption).font(.subheadline).foregroundStyle(.secondary)

@@ -20,6 +20,8 @@ struct SettingsView: View {
                 Picker(tr("重量单位"), selection: $unit) { ForEach(WeightUnit.allCases) { Text($0.title).tag($0) } }
                 Picker(tr("性别"), selection: $gender) { ForEach(Gender.allCases) { Text($0.title).tag($0) } }
                 Picker(tr("外观"), selection: $appearance) { ForEach(AppAppearance.allCases) { Text($0.title).tag($0) } }
+                NavigationLink { TypeSettingsView() } label: { LabeledContent(tr("字体大小"), value: TypeSettings.shared.size.title) }
+                NavigationLink { TypeSettingsView() } label: { LabeledContent(tr("字体"), value: TypeSettings.shared.face.title) }
             } header: {
                 Text(tr("通用"))
             } footer: {
