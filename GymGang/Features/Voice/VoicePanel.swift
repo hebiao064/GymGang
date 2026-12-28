@@ -217,7 +217,9 @@ struct VoicePanel: View {
         if logger.change != nil { return [tr("可以", "spoken"), tr("不用了", "spoken")] }
         if logger.question != nil { return [] }
         guard logger.isTraining else { return VoiceHome.examples(in: context) }
-        guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else { return [tr("加深蹲，4 组 8 个")] }
+        guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else {
+            return [tr("加深蹲，4 组 8 个")] + (context.activeWorkout.map(TrainingFlow.isAllDone) == true ? [tr("结束训练")] : [])
+        }
         let load = step.set.weightKg > 0 ? "\(unit.number(step.set.weightKg)) \(spokenUnit) " : ""
         return [load + tr("\(step.set.reps) 个", "spoken reps"), tr("再来一组"), tr("加深蹲，4 组 8 个")]
     }

@@ -16,6 +16,27 @@ enum TrainingFlow {
     }
     static func pending(_ entry: WorkoutEntry) -> SetEntry? { entry.sortedSets.first { !$0.isCompleted } }
 
+    /// 每个动作都做完了。不会自动结束，由用户决定加动作还是结束
+    static func isAllDone(_ workout: Workout) -> Bool {
+        let entries = workout.entries ?? []
+        return !entries.isEmpty && entries.allSatisfy { pending($0) == nil }
+    }
+
+    /// 锁屏上写什么：接下来的一组；都做完了就提醒还能加动作
+    static func status(_ workout: Workout) -> (exercise: String, detail: String)? {
+        if let step = next(in: workout) { return (step.entry.title, position(step)) }
+        return isAllDone(workout) ? (tr("都做完了"), tr("点开加动作或结束")) : nil
+    }
+
+    /// 热身以外的组，「减一组」和组数都只看这些
+    static func workingSets(_ entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { $0.kind != .warmup } }
+    /// 「减一组」会减掉哪一组：最后一组没做的。做完的不减，正在计时的不减，至少留一组
+    static func removable(_ entry: WorkoutEntry) -> SetEntry? {
+        let sets = workingSets(entry)
+        guard sets.count > 1 else { return nil }
+        return sets.last { !$0.isCompleted && $0 !== SetStopwatch.shared.set }
+    }
+
     /// 「第 3 组」；热身组单独数
     static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String {
         let n = index(set, in: entry)

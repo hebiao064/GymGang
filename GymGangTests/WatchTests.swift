@@ -48,6 +48,26 @@ final class WatchTests: XCTestCase {
         XCTAssertNil(w.next(after: "b"))
     }
 
+    /// 手表上的自由训练：力量动作 5 组，不够的照上次最后一组；模板里加的和有氧不变
+    func testFreeWorkoutAddsFiveSets() {
+        func exercise(_ mode: WatchMode, _ reps: [Int]) -> WatchExercise {
+            var e = WatchExercise(key: "x", name: "x", mode: mode.rawValue, muscle: "", rest: 60)
+            e.last = reps.map { WatchValues(weightKg: 60, reps: $0) }
+            return e
+        }
+        func added(_ workout: WatchWorkout, _ exercise: WatchExercise) -> [Int] {
+            var w = workout
+            let id = w.add(exercise)
+            return w.entry(id)?.sets.map(\.values.reps) ?? []
+        }
+        let free = WatchWorkout(name: trKey("自由训练"), startedAt: now), routine = WatchWorkout(name: "推日", startedAt: now)
+        XCTAssertEqual(added(free, exercise(.weightReps, [])), [10, 10, 10, 10, 10])
+        XCTAssertEqual(added(free, exercise(.weightReps, [8, 7, 6])), [8, 7, 6, 6, 6])
+        XCTAssertEqual(added(routine, exercise(.weightReps, [8, 7, 6])), [8, 7, 6])
+        XCTAssertEqual(added(free, exercise(.cardio, [])).count, 1)
+        XCTAssertEqual(added(free, exercise(.duration, [])).count, 3)
+    }
+
     func testSupersetAlternatesAndRestsAfterRound() {
         var w = WatchWorkout(name: "x", startedAt: now, entries: [entry("a", sets: 3, warmups: 1, rest: 60, superset: "s"), entry("b", sets: 2, rest: 120, superset: "s"), entry("c", sets: 1)])
         XCTAssertEqual(playThrough(w), ["a1", "a2", "b1", "a3", "b2", "a4", "c1"])

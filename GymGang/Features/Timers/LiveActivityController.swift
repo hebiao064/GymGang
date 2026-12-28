@@ -40,6 +40,9 @@ enum LiveActivityController {
         update(rest, startsActivity: rest != nil)
     }
 
+    /// 没在休息时换了动作、加减了组，锁屏上的「第 3 组，共 5 组」跟着变
+    static func refresh(_ rest: RestTimer.Rest?) { update(rest, startsActivity: false) }
+
     /// 语音记组的进展。录音期间必须有实时活动，否则系统会停掉后台录音，所以没有时会新建一个。
     static func show(_ voice: RestActivityAttributes.Voice?, for workout: Workout, rest: RestTimer.Rest?) {
         self.voice = voice

@@ -58,7 +58,7 @@ struct CloudResolver {
             guard count != nil || command.sets.first.map({ $0 != .init() }) == true else { return .add(exercise, plan: [], startsNow: false, isGuess: false) }
             let context = VoiceInterpreter.context(for: exercise)
             let one = try values(command.sets.first ?? .init(), base: context.planned ?? .init(), mode: exercise.mode, context: context)
-            return .add(exercise, plan: Array(repeating: one, count: count ?? 3), startsNow: false, isGuess: false)
+            return .add(exercise, plan: Array(repeating: one, count: count ?? interpreter.defaultSets(exercise)), startsNow: false, isGuess: false)
 
         case .addSets:
             let count = try count(command.number, 1...10) ?? 1

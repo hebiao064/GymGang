@@ -246,12 +246,16 @@ extension WatchWorkout {
         }
     }
 
-    /// 训练中加动作：沿用上次的组数和数值，没练过就是 3 组
+    /// 不是从模板或计划开始的
+    var isFree: Bool { dayID == nil && name == trKey("自由训练") }
+
+    /// 训练中加动作：沿用上次的组数和数值，没练过就是 3 组；自由训练里的力量动作和手机一样是 5 组，不够的照最后一组
     mutating func add(_ exercise: WatchExercise) -> String {
         let mode = WatchMode(rawValue: exercise.mode) ?? .weightReps
         let fallback = WatchValues(reps: mode.usesReps ? 10 : 0, seconds: mode == .duration ? 45 : mode == .cardio ? 1200 : 0)
         var sets = exercise.last.map { v in WatchValues(weightKg: v.weightKg, reps: v.reps, seconds: v.seconds, meters: v.meters, incline: v.incline) }
         if sets.isEmpty { sets = Array(repeating: fallback, count: mode == .cardio ? 1 : 3) }
+        if isFree, mode.usesReps { sets = (0..<5).map { sets[min($0, sets.count - 1)] } }
         let entry = Self.entry(exercise, sets: sets, rest: exercise.rest)
         entries.append(entry)
         return entry.id

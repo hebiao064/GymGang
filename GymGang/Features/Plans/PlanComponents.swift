@@ -6,6 +6,8 @@ import SwiftUI
 
 enum StartRequest {
     case free
+    /// 自由训练，先练这个动作
+    case exercise(Exercise)
     case routine(Routine)
     case day(ProgramDay)
     /// 不启用计划，只练某一天的内容
@@ -44,6 +46,7 @@ extension Session {
         if let last = context.activeWorkout, FinishFlow.shared.isFinishing(last) { FinishFlow.shared.complete(last, in: context, .next) }
         presented = switch request {
         case .free: WorkoutService.start(routine: nil, in: context)
+        case .exercise(let exercise): WorkoutService.start(with: exercise, in: context)
         case .routine(let routine): WorkoutService.start(routine: routine, in: context)
         case .day(let day): WorkoutService.start(name: day.title, planned: day.items, programDay: day, in: context)
         case .planned(let name, let items): WorkoutService.start(name: name, planned: items, in: context)

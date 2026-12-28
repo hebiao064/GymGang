@@ -805,6 +805,62 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(workout.sortedEntries.first.map(text), ["✓100×5", "100×10", "100×10"])
     }
 
+    /// 自由训练里说「加深蹲」和手动加一样是 5 组；说了几组就是几组
+    func testFreeWorkoutAddsFiveSets() async throws {
+        let workout = WorkoutService.start(routine: nil, in: context)
+        for (said, count) in [("加深蹲", 5), ("加硬拉，8个", 5), ("加高位下拉，4组12个", 4)] {
+            _ = try await say(said)
+            XCTAssertEqual(workout.sortedEntries.last?.sortedSets.count, count, said)
+        }
+    }
+
+    /// 「完成」「下一个动作」走到最后一组：和手动做完一样停着，不多记，也不结束
+    func testLastSetByVoiceDoesNotFinish() async throws {
+        logger.undoSeconds = 0.05
+        let workout = try workout("bench_press", "squat"), (bench, squat) = (workout.sortedEntries[0], workout.sortedEntries[1])
+        for said in ["完成", "这组做完了", "done"] { _ = try await say(said) }
+        XCTAssertEqual(text(bench), ["✓60×10", "✓60×10", "✓60×10"])
+        _ = try await say("完成")
+        XCTAssertEqual(text(squat), ["✓60×10", "60×10", "60×10"], "接着是深蹲")
+        // 还有动作没做完：换过去，成绩不动
+        let moved = try await say("下一个动作", .init(kind: .finishWorkout)), none = "后面没有动作了。可以说「加深蹲」，或者说「结束训练」"
+        XCTAssertEqual(moved, none, "卧推已经做完了")
+        _ = try await say("完成")
+        _ = try await say("做完了")
+        XCTAssertNil(timer.current)
+        let before = workout.sortedEntries.map { text($0) }
+        for (said, intent) in [("完成", VoiceIntent(kind: .finishWorkout)), ("做完了", .init(kind: .finishWorkout)), ("都做完了", .init(kind: .finishWorkout)), ("done", .init(kind: .finishWorkout)), ("下一个动作", .init(kind: .finishWorkout)), ("next exercise", .init(kind: .finishWorkout)), ("这个动作练完了", .init(kind: .finishWorkout))] {
+            let result = try await say(said, intent)
+            XCTAssertEqual(result, none, said)
+        }
+        try await Task.sleep(for: .seconds(0.3))
+        XCTAssertNil(workout.endedAt)
+        XCTAssertEqual(workout.sortedEntries.map { text($0) }, before)
+        // 说动作名就接着练；说结束训练才结束
+        _ = try await say("加硬拉")
+        _ = try await say("完成")
+        XCTAssertEqual(text(workout.sortedEntries[2]).filter { $0.hasPrefix("✓") }.count, 1)
+        _ = try await say("练完了", .init(kind: .finishWorkout))
+        await waitUntil { workout.endedAt != nil }
+        XCTAssertNotNil(workout.endedAt)
+    }
+
+    /// 换动作时休息不断，锁屏上写的接下来跟着换
+    func testNextExerciseWhileResting() async throws {
+        let workout = try workout("bench_press", "squat", "deadlift")
+        _ = try await say("60公斤8个")
+        let rest = try XCTUnwrap(timer.current)
+        let moved = try await say("下一个动作")
+        XCTAssertEqual(moved, "杠铃深蹲 · 接下来做这个")
+        XCTAssertTrue(logger.current(in: workout) === workout.sortedEntries[1])
+        XCTAssertEqual(timer.current?.start, rest.start)
+        XCTAssertEqual(timer.current?.title, "杠铃深蹲")
+        XCTAssertEqual(timer.current?.next, "第 1 组，共 3 组")
+        _ = try await say("100公斤5个")
+        XCTAssertEqual(text(workout.sortedEntries[1])[0], "✓100×5")
+        XCTAssertEqual(text(workout.sortedEntries[0]), ["✓60×8", "60×10", "60×10"], "没做完的留着")
+    }
+
     func testStartsNextExercise() async throws {
         let workout = try workout("bench_press")
         _ = try await say("62公斤8个")
