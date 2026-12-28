@@ -1081,7 +1081,10 @@ final class GymGangUITests: XCTestCase {
         snap("commenting")
         tap(app.buttons["发送"], until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch)
         snap("commented")
-        tap(app.buttons["momentMore"].firstMatch, until: app.buttons["删除"].firstMatch)
+        // 评论后停在这条的底部，小屏上「更多」会滚到标题栏后面，那里是相机按钮
+        let more = app.buttons["momentMore"].firstMatch, header = app.buttons["compose"].firstMatch.frame.maxY
+        for _ in 0..<4 where more.frame.minY < header { app.swipeDown(velocity: .slow) }
+        tap(more, until: app.buttons["删除"].firstMatch)
         tap(app.buttons["删除"].firstMatch, until: app.staticTexts["删除这条动态？"])
         snap("delete")
         app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()

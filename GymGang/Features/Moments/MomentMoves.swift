@@ -113,8 +113,10 @@ struct MomentMovesCard: View {
             ViewThatFits(in: .horizontal) {
                 strip(move, dot: 5, spacing: 2.5)
                 strip(move, dot: 4, spacing: 1.5)
+                strip(move, dot: 3.5, spacing: 1.2)
                 sets(move)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.top, 5).padding(.bottom, 6).padding(.horizontal, 7)
         .background(Color.well, in: .rect(cornerRadius: 12))
