@@ -3,15 +3,18 @@ import type { WordFilter } from "./filter.ts";
 import { HttpError } from "./http.ts";
 import { blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, parseLine, parseNumber, type Person, person, toPerson } from "./moments.ts";
 
-// 给朋友看的训练模板。一份就是一个模板，关掉就删；存进对方训练库的是对方自己的一份，和这里无关。
+// 给好友看的训练模板。默认都给看，App 登录后自己传上来；本人可以关掉一个或全部，关掉的在服务器上删掉并记住，
+// 别的设备晚到的内容不会又打开。收藏的跟着对方变；对方存成自己的那一份和这里无关。
 // 重量、备注、文件夹和图片都不收：下面的 parseRoutine 只留写明的字段。
 
-const MAX_ROUTINES = 50, MAX_ITEMS = 50, MAX_NAME = 60;
+const MAX_ROUTINES = 100, MAX_FAVORITES = 200, MAX_HIDDEN = 5000, MAX_ITEMS = 50, MAX_NAME = 60;
+/** hidden_routines 里表示全部关掉的那一行 */
+const ALL = "*";
 
 type Item = { key: string; name: string; muscle: string; subMuscle: string; secondary: string[]; equipment: string; mode: string; sets: number; warmupSets: number; reps: number; durationSeconds: number; distanceMeters: number; restSeconds: number; superset: number };
 type Content = { name: string; items: Item[] };
-/** updates：只更新还开着的。另一台设备已经关掉的，不会因为晚到的更新又打开 */
-export type RoutineDraft = Content & { updates: boolean };
+/** on：本人刚把关掉的又打开。平时自动传的不带，关掉的就不会被打开 */
+export type RoutineDraft = Content & { on: boolean };
 type Shared = Content & { id: string; owner: Person; at: number };
 type Row = Person & { routine_id: string; at: number; body: string };
 
@@ -30,7 +33,7 @@ export class Routines {
     return rows.map((r) => ({ id: r.routine_id, owner: toPerson(r), at: r.at, ...JSON.parse(r.body) as Content }));
   }
 
-  /** 所有好友分享的，新的在前。「不看 TA」的不列 */
+  /** 所有好友的，新的在前。「不看 TA」的不列 */
   friends(me: string, { before, limit }: Page) {
     const routines = this.read(me, "r.user_id <> :me AND NOT EXISTS (SELECT 1 FROM mutes WHERE user_id = :me AND muted_id = r.user_id) AND r.at < :before ORDER BY r.at DESC LIMIT :limit", { before, limit: limit + 1 });
     const more = routines.length > limit;
@@ -50,14 +53,31 @@ export class Routines {
     return routine;
   }
 
+  // MARK: 自己的
+
+  mine(me: string) {
+    const hidden = (this.db.prepare("SELECT id FROM hidden_routines WHERE user_id = ? ORDER BY id").all(me) as { id: string }[]).map((r) => r.id);
+    return { on: !hidden.includes(ALL), hidden: hidden.filter((id) => id !== ALL), routines: this.read(me, "r.user_id = :me ORDER BY r.at DESC") };
+  }
+
+  /** 总开关。关掉时把给好友看的都删掉，单个关掉的照旧记着 */
+  setAll(me: string, on: boolean) {
+    transaction(this.db, () => {
+      if (on) this.db.prepare("DELETE FROM hidden_routines WHERE user_id = ? AND id = ?").run(me, ALL);
+      else this.hide(me, ALL);
+    });
+    return this.mine(me);
+  }
+
   /** 编号只在自己名下有意义，用别人的编号也只会存成自己的 */
-  save(me: string, id: string, { updates, ...content }: RoutineDraft): Shared {
+  save(me: string, id: string, { on, ...content }: RoutineDraft): Shared {
     if (this.db.prepare("SELECT 1 FROM profiles WHERE user_id = ? AND banned = 1").get(me)) throw new HttpError(403, "banned");
     if (this.filter.blocks(content.name, ...content.items.map((i) => i.name))) throw new HttpError(422, "blocked_words");
     const body = JSON.stringify(content);
     transaction(this.db, () => {
+      if (on) this.db.prepare("DELETE FROM hidden_routines WHERE user_id = ? AND id = ?").run(me, id);
+      if (this.db.prepare("SELECT 1 FROM hidden_routines WHERE user_id = ? AND id IN (?, ?)").get(me, id, ALL)) throw new HttpError(410, "not_shared");
       if (this.db.prepare("UPDATE shared_routines SET body = ? WHERE user_id = ? AND id = ?").run(body, me, id).changes) return;
-      if (updates) throw new HttpError(410, "not_shared");
       const { n } = this.db.prepare("SELECT count(*) AS n FROM shared_routines WHERE user_id = ?").get(me) as { n: number };
       if (n >= MAX_ROUTINES) throw new HttpError(409, "too_many_routines");
       let at = Date.now();
@@ -67,8 +87,36 @@ export class Routines {
     return this.one(me, me, id);
   }
 
-  /** 本来就没开的也算关好了，客户端可以放心重试 */
-  remove(me: string, id: string): void { this.db.prepare("DELETE FROM shared_routines WHERE user_id = ? AND id = ?").run(me, id); }
+  /** 关掉一个。删掉的模板也走这里；本来就没开的也算关好了，客户端可以放心重试 */
+  remove(me: string, id: string): void {
+    transaction(this.db, () => {
+      this.hide(me, id);
+      // 只留最近关掉的，免得没完没了地存
+      this.db.prepare("DELETE FROM hidden_routines WHERE user_id = :me AND id <> :all AND id NOT IN (SELECT id FROM hidden_routines WHERE user_id = :me AND id <> :all ORDER BY at DESC LIMIT :max)").run({ me, all: ALL, max: MAX_HIDDEN });
+    });
+  }
+  private hide(me: string, id: string): void {
+    this.db.prepare("DELETE FROM shared_routines WHERE user_id = :me AND (id = :id OR :id = :all)").run({ me, id, all: ALL });
+    this.db.prepare("INSERT INTO hidden_routines (user_id, id, at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at").run(me, id, Date.now());
+  }
+
+  // MARK: 收藏
+
+  /** 看不到了的顺手拿掉：以后又能看到，也要自己重新收藏 */
+  favorites(me: string) {
+    const mine = "EXISTS (SELECT 1 FROM favorite_routines f WHERE f.user_id = :me AND f.owner_id = r.user_id AND f.id = r.id)";
+    this.db.prepare(`DELETE FROM favorite_routines WHERE user_id = :me AND NOT EXISTS (SELECT 1 FROM shared_routines r WHERE r.user_id = favorite_routines.owner_id AND r.id = favorite_routines.id AND ${READABLE})`).run({ me });
+    return { routines: this.read(me, `${mine} ORDER BY (SELECT f.at FROM favorite_routines f WHERE f.user_id = :me AND f.owner_id = r.user_id AND f.id = r.id) DESC, r.at DESC`) };
+  }
+  favorite(me: string, owner: string, id: string): Shared {
+    if (me === owner) throw notFound();
+    const routine = this.one(me, owner, id);
+    const { n } = this.db.prepare("SELECT count(*) AS n FROM favorite_routines WHERE user_id = ? AND NOT (owner_id = ? AND id = ?)").get(me, owner, id) as { n: number };
+    if (n >= MAX_FAVORITES) throw new HttpError(409, "too_many_favorites");
+    this.db.prepare("INSERT INTO favorite_routines (user_id, owner_id, id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING").run(me, owner, id, Date.now());
+    return routine;
+  }
+  unfavorite(me: string, owner: string, id: string): void { this.db.prepare("DELETE FROM favorite_routines WHERE user_id = ? AND owner_id = ? AND id = ?").run(me, owner, id); }
 }
 
 // MARK: 校验请求
@@ -95,5 +143,10 @@ function parseItem(value: unknown): Item {
 export function parseRoutine(body: Record<string, unknown>): RoutineDraft {
   if (!Array.isArray(body.items)) throw bad("items 不对");
   if (body.items.length > MAX_ITEMS) throw new HttpError(400, "too_many_exercises");
-  return { name: parseLine(body.name, MAX_NAME), items: body.items.map(parseItem), updates: body.updates === true };
+  return { name: parseLine(body.name, MAX_NAME), items: body.items.map(parseItem), on: body.on === true };
+}
+
+export function parseSharing(body: Record<string, unknown>): boolean {
+  if (typeof body.on !== "boolean") throw bad("on 不对");
+  return body.on;
 }

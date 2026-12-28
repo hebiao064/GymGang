@@ -7,7 +7,7 @@ import { HttpError, optionalString, RateLimiter, readJSON, sendJSON, Slots, stri
 import { type Provider, Verifier } from "./identity.ts";
 import { Moments, parseDraft, parsePage, parseReport, parseText, parseTime, UUID } from "./moments.ts";
 import { type Language, languageOf, renderIntro, renderInvite, renderPage, renderPost } from "./pages.ts";
-import { parseRoutine, Routines } from "./routines.ts";
+import { parseRoutine, parseSharing, Routines } from "./routines.ts";
 import { MAX_BLOB, parseChanges, parseOptional, parseShas, Sync } from "./sync.ts";
 
 type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
@@ -20,7 +20,7 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   const accounts = new Accounts(db, config), sync = new Sync(db, config.dataDir, config.maxUserBytes), verifier = new Verifier(config);
   const filter = new WordFilter(config.dataDir), moments = new Moments(db, filter), routines = new Routines(db, filter, moments);
   const signInLimit = new RateLimiter(30), userLimit = new RateLimiter(1200), pageLimit = new RateLimiter(120);
-  const postLimit = new RateLimiter(10), commentLimit = new RateLimiter(20), friendLimit = new RateLimiter(20), reportLimit = new RateLimiter(10), routineLimit = new RateLimiter(30);
+  const postLimit = new RateLimiter(10), commentLimit = new RateLimiter(20), friendLimit = new RateLimiter(20), reportLimit = new RateLimiter(10), routineLimit = new RateLimiter(120);
   // App 自己最多同时 4 个请求，几台设备一起用也够；写入要把整批读进内存，单独限制
   const slots = new Slots(16), writing = new Slots(2);
 
@@ -129,12 +129,17 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   moment("DELETE", `friends/${id}`, (c, s) => moments.leave(s.userID, c.params[0]!));
   moment("POST", "reports", async (c, s) => { moments.report(s.userID, parseReport(await readJSON(c.req))); return {}; }, reportLimit);
 
-  // 给朋友看的训练模板，规则见 routines.ts。写的接口只认登录的人，没有写别人的
+  // 给好友看的训练模板，规则见 routines.ts。写的接口只认登录的人，没有写别人的
   moment("GET", "routines", (c, s) => routines.friends(s.userID, parsePage(c.url.searchParams, 50)));
+  moment("GET", "routines/mine", (_, s) => routines.mine(s.userID));
+  moment("PUT", "routines/mine", async (c, s) => routines.setAll(s.userID, parseSharing(await readJSON(c.req))), routineLimit);
+  moment("GET", "routines/favorites", (_, s) => routines.favorites(s.userID));
   moment("PUT", `routines/${id}`, async (c, s) => routines.save(s.userID, c.params[0]!, parseRoutine(await readJSON(c.req))), routineLimit);
   moment("DELETE", `routines/${id}`, (c, s) => { routines.remove(s.userID, c.params[0]!); return {}; });
   moment("GET", `people/${id}/routines`, (c, s) => routines.of(s.userID, c.params[0]!));
   moment("GET", `people/${id}/routines/${id}`, (c, s) => routines.one(s.userID, c.params[0]!, c.params[1]!));
+  moment("PUT", `people/${id}/routines/${id}/favorite`, (c, s) => routines.favorite(s.userID, c.params[0]!, c.params[1]!), routineLimit);
+  moment("DELETE", `people/${id}/routines/${id}/favorite`, (c, s) => { routines.unfavorite(s.userID, c.params[0]!, c.params[1]!); return {}; });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");

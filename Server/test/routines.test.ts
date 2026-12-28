@@ -22,8 +22,9 @@ async function person(name: string) {
   const call = async (method: string, path: string, body?: unknown) => s.call(method, `/v1/moments/${path}`, { token, ...(body === undefined ? {} : { body }) });
   const ok = async (method: string, path: string, body?: unknown) => { const r = await call(method, path, body); assert.equal(r.status, 200, `${method} ${path} ${JSON.stringify(r.body)}`); return r.body; };
   const id = (await ok("PUT", "me", { name })).profile.id as string;
+  /** App 登录后自动传，和自己点开的区别是不带 on */
   const share = async (body: Record<string, unknown> = {}, routine: string = randomUUID()) => { await ok("PUT", `routines/${routine}`, { name: "推日", items: [bench], ...body }); return routine; };
-  /** 训练库里的「朋友的模板」 */
+  /** 「训练」和「朋友」页里的「朋友的模板」 */
   const library = async () => ((await ok("GET", "routines")).routines as Shared[]).map((r) => r.id);
   /** 对方主页上的 */
   const wall = async (of: { id: string }) => { const r = await call("GET", `people/${of.id}/routines`); return r.status === 200 ? (r.body.routines as Shared[]).map((x) => x.id) : r.status; };
@@ -56,6 +57,100 @@ test("分享、更新、关掉：自己和朋友看到的一样，再关一次�
   assert.deepEqual(await me.ok("DELETE", `routines/${id}`), {});
   assert.deepEqual(await me.ok("DELETE", `routines/${id}`), {});
   assert.deepEqual(await friend.sees(me, id), NOWHERE);
+  const mine = await me.ok("GET", "routines/mine");
+  assert.deepEqual([mine.on, mine.hidden, mine.routines], [true, [id], []]);
+});
+
+test("单个关掉：别的设备再传也不会打开，自己点开才行", async () => {
+  const [me, friend] = [await person("我"), await person("友")];
+  await befriend(me, friend);
+  const id = await me.share(), other = await me.share(), body = { name: "改了", items: [bench] };
+  await me.ok("DELETE", `routines/${id}`);
+  assert.deepEqual(code(await me.call("PUT", `routines/${id}`, body)), [410, "not_shared"]);
+  assert.deepEqual([await friend.sees(me, id), await friend.sees(me, other)], [NOWHERE, EVERYWHERE], "只关这一个");
+  await me.ok("PUT", `routines/${id}`, { ...body, on: true });
+  assert.deepEqual(await friend.sees(me, id), EVERYWHERE);
+  await me.share({}, id);
+  const mine = await me.ok("GET", "routines/mine");
+  assert.deepEqual([mine.on, mine.hidden, mine.routines.map((r: Shared) => r.id).sort()], [true, [], [id, other].sort()]);
+  // 还没传过的也能先关掉
+  const fresh = randomUUID();
+  await me.ok("DELETE", `routines/${fresh}`);
+  assert.deepEqual(code(await me.call("PUT", `routines/${fresh}`, body)), [410, "not_shared"]);
+});
+
+test("总开关：关掉后全部看不到，谁传都不收；再打开时单个关掉的还是关着", async () => {
+  const [me, friend, other] = [await person("我"), await person("友"), await person("别人")];
+  await befriend(me, friend); await befriend(other, friend);
+  const [a, b, theirs] = [await me.share(), await me.share(), await other.share()];
+  await me.ok("DELETE", `routines/${b}`);
+  assert.deepEqual(await me.ok("PUT", "routines/mine", { on: false }), { on: false, hidden: [b], routines: [] });
+  assert.deepEqual([await friend.sees(me, a), await friend.sees(other, theirs)], [NOWHERE, EVERYWHERE], "只管自己的");
+  for (const on of [false, true]) assert.deepEqual(code(await me.call("PUT", `routines/${a}`, { name: "推日", items: [bench], on })), [410, "not_shared"]);
+  const db = new DatabaseSync(join(s.dataDir, "gymgang.db"));
+  assert.equal((db.prepare("SELECT count(*) AS n FROM shared_routines WHERE user_id = ?").get(me.id) as { n: number }).n, 0, "服务器上也不留");
+  db.close();
+  assert.equal((await me.ok("PUT", "routines/mine", { on: true })).on, true);
+  await me.share({}, a);
+  assert.deepEqual(code(await me.call("PUT", `routines/${b}`, { name: "推日", items: [bench] })), [410, "not_shared"]);
+  assert.deepEqual([await friend.sees(me, a), await friend.sees(me, b)], [EVERYWHERE, NOWHERE]);
+  for (const body of [{}, { on: 1 }, { on: "false" }]) assert.deepEqual(code(await me.call("PUT", "routines/mine", body)), [400, "bad_request"]);
+  for (const method of ["GET", "PUT"]) assert.equal((await s.call(method, "/v1/moments/routines/mine", method === "PUT" ? { body: { on: false } } : {})).status, 401);
+});
+
+test("收藏：跟着对方变；关掉、删好友、拉黑、不让看以后就没了，恢复了也要重新收藏", async () => {
+  const [me, friend] = [await person("我"), await person("友")];
+  await befriend(me, friend);
+  const [a, b] = [await friend.share({ name: "甲" }), await friend.share({ name: "乙" })];
+  const star = (id: string, of = friend, who = me) => who.call("PUT", `people/${of.id}/routines/${id}/favorite`);
+  const names = async (who = me) => ((await who.ok("GET", "routines/favorites")).routines as Shared[]).map((r) => r.name);
+  assert.deepEqual(await names(), []);
+  assert.deepEqual([(await star(a)).body.name, (await star(b)).status, (await star(a)).status], ["甲", 200, 200]);
+  assert.deepEqual((await names()).sort(), ["乙", "甲"]);
+  assert.deepEqual(await names(friend), [], "对方不知道，也不影响对方");
+  await friend.share({ name: "甲改了" }, a);
+  assert.deepEqual((await names()).sort(), ["乙", "甲改了"]);
+  await me.ok("PUT", `people/${friend.id}/settings`, { mutes: true });
+  assert.equal((await names()).length, 2, "不看 TA 的朋友圈，收藏过的还在");
+
+  await friend.ok("DELETE", `routines/${a}`);
+  assert.deepEqual(await names(), ["乙"]);
+  await friend.ok("PUT", `routines/${a}`, { name: "甲", items: [bench], on: true });
+  assert.deepEqual(await names(), ["乙"], "重新打开也不会自己回来");
+  const gone = [
+    [() => friend.ok("PUT", `people/${me.id}/settings`, { hidesMine: true }), () => friend.ok("PUT", `people/${me.id}/settings`, { hidesMine: false })],
+    [() => friend.ok("DELETE", `friends/${me.id}`), () => befriend(friend, me)],
+    [() => friend.ok("PUT", `people/${me.id}/settings`, { blocked: true }), async () => { await friend.ok("PUT", `people/${me.id}/settings`, { blocked: false }); await befriend(friend, me); }],
+    [() => friend.ok("PUT", "routines/mine", { on: false }), async () => { await friend.ok("PUT", "routines/mine", { on: true }); await friend.share({ name: "乙" }, b); }],
+  ];
+  for (const [lose, restore] of gone) {
+    await star(b);
+    assert.deepEqual(await names(), ["乙"]);
+    await lose!();
+    assert.deepEqual([await names(), (await star(b)).status], [[], 404], String(lose));
+    await restore!();
+    assert.deepEqual(await names(), [], String(lose));
+  }
+  await star(b);
+  await me.ok("DELETE", `people/${friend.id}/routines/${b}/favorite`);
+  await me.ok("DELETE", `people/${friend.id}/routines/${b}/favorite`);
+  assert.deepEqual([await names(), await friend.sees(friend, b)], [[], [false, true, 200]], "取消收藏不动对方的");
+});
+
+test("收藏也要有权限：陌生人的、自己的、没有的都收不了；数量有上限", async () => {
+  const [me, friend, stranger] = [await person("我"), await person("友"), await person("路人")];
+  await befriend(me, friend);
+  const [mine, theirs, hidden] = [await me.share(), await friend.share(), await stranger.share()];
+  const star = (owner: { id: string }, id: string) => me.call("PUT", `people/${owner.id}/routines/${id}/favorite`);
+  assert.deepEqual([(await star(stranger, hidden)).status, (await star(me, mine)).status, (await star(friend, randomUUID())).status, (await s.call("GET", "/v1/moments/routines/favorites")).status], [404, 404, 404, 401]);
+  const db = new DatabaseSync(join(s.dataDir, "gymgang.db"));
+  for (let i = 0; i < 200; i++) {
+    const id = randomUUID();
+    db.prepare("INSERT INTO shared_routines (user_id, id, at, body) VALUES (?, ?, ?, ?)").run(friend.id, id, 5000 + i, JSON.stringify({ name: "多", items: [] }));
+    db.prepare("INSERT INTO favorite_routines (user_id, owner_id, id, at) VALUES (?, ?, ?, ?)").run(me.id, friend.id, id, i);
+  }
+  db.close();
+  assert.deepEqual(code(await star(friend, theirs)), [409, "too_many_favorites"]);
 });
 
 test("只有好友能看：陌生人、只申请过的、没登录的都看不到，网页和动态里也没有", async () => {
@@ -163,16 +258,16 @@ test("名字过滤屏蔽词，动作名也算；被禁止发布的人不能分�
   assert.deepEqual(await me.ok("DELETE", `routines/${id}`), {}, "关掉总是可以的");
 });
 
-test("每人最多 50 个，翻页不重不漏；改得太快会被拦", async () => {
+test("每人最多 100 个，翻页不重不漏；改得太快会被拦", async () => {
   const [me, too, friend] = [await person("我"), await person("另一个"), await person("友")];
   await befriend(me, friend); await befriend(too, friend);
   const db = new DatabaseSync(join(s.dataDir, "gymgang.db")), body = JSON.stringify({ name: "推日", items: [] });
-  for (let i = 0; i < 49; i++) db.prepare("INSERT INTO shared_routines (user_id, id, at, body) VALUES (?, ?, ?, ?)").run(me.id, randomUUID(), 1000 + i, body);
+  for (let i = 0; i < 99; i++) db.prepare("INSERT INTO shared_routines (user_id, id, at, body) VALUES (?, ?, ?, ?)").run(me.id, randomUUID(), 1000 + i, body);
   db.close();
   const last = await me.share(), other = await too.share();
-  assert.deepEqual(code(await me.call("PUT", `routines/${randomUUID()}`, { name: "第 51 个", items: [] })), [409, "too_many_routines"]);
+  assert.deepEqual(code(await me.call("PUT", `routines/${randomUUID()}`, { name: "第 101 个", items: [] })), [409, "too_many_routines"]);
   await me.share({ name: "还能改" }, last);
-  assert.equal((await friend.wall(me) as string[]).length, 50);
+  assert.equal((await friend.wall(me) as string[]).length, 100);
   const seen: string[] = [];
   for (let before = ""; ;) {
     const page = await friend.ok("GET", `routines?limit=20${before}`);
@@ -180,41 +275,36 @@ test("每人最多 50 个，翻页不重不漏；改得太快会被拦", async (
     if (!page.next) break;
     before = `&before=${page.next}`;
   }
-  assert.deepEqual([seen.length, new Set(seen).size, seen.slice(0, 2)], [51, 51, [other, last]], "新分享的在前");
+  assert.deepEqual([seen.length, new Set(seen).size, seen.slice(0, 2)], [101, 101, [other, last]], "新分享的在前");
   for (const query of ["limit=0", "limit=51", "before=abc"]) assert.equal((await friend.call("GET", `routines?${query}`)).status, 400);
   let status = 200;
-  for (let i = 0; i < 40 && status === 200; i++) status = (await too.call("PUT", `routines/${other}`, { name: "推日", items: [] })).status;
+  for (let i = 0; i < 130 && status === 200; i++) status = (await too.call("PUT", `routines/${other}`, { name: "推日", items: [] })).status;
   assert.equal(status, 429);
-});
-
-test("另一台设备已经关掉的，晚到的更新不会又打开", async () => {
-  const [me, friend] = [await person("我"), await person("友")];
-  await befriend(me, friend);
-  const id = await me.share(), body = { name: "改了", items: [bench], updates: true };
-  assert.equal((await me.ok("PUT", `routines/${id}`, body)).name, "改了");
-  await me.ok("DELETE", `routines/${id}`);
-  assert.deepEqual(code(await me.call("PUT", `routines/${id}`, body)), [410, "not_shared"]);
-  assert.deepEqual(await friend.sees(me, id), NOWHERE);
-  await me.share({}, id);
-  assert.deepEqual(await friend.sees(me, id), EVERYWHERE, "自己重新打开可以");
 });
 
 test("注销后一起删掉", async () => {
   const [me, friend] = [await person("我"), await person("友")];
   await befriend(me, friend);
-  const id = await me.share();
+  const id = await me.share(), theirs = await friend.share();
+  await me.ok("DELETE", `routines/${randomUUID()}`);
+  await friend.ok("PUT", `people/${me.id}/routines/${id}/favorite`);
+  await me.ok("PUT", `people/${friend.id}/routines/${theirs}/favorite`);
   assert.equal((await s.call("DELETE", "/v1/me", { token: me.token })).status, 200);
   assert.deepEqual(await friend.sees(me, id), [false, 404, 404]);
+  assert.deepEqual((await friend.ok("GET", "routines/favorites")).routines, []);
   const db = new DatabaseSync(join(s.dataDir, "gymgang.db"));
-  assert.equal((db.prepare("SELECT count(*) AS n FROM shared_routines WHERE user_id = ?").get(me.id) as { n: number }).n, 0);
+  for (const table of ["shared_routines", "hidden_routines", "favorite_routines"]) assert.equal((db.prepare(`SELECT count(*) AS n FROM ${table} WHERE user_id = ?`).get(me.id) as { n: number }).n, 0, table);
+  assert.equal((db.prepare("SELECT count(*) AS n FROM shared_routines WHERE id = ?").get(theirs) as { n: number }).n, 1, "朋友的还在");
   db.close();
 });
 
-test("升级、按说明退回、再升级：训练和朋友圈都在，只有分享的模板要重新打开", async () => {
+test("升级、按说明退回、再升级：训练和朋友圈都在，关掉的还是关着", async () => {
   const p = await startApp(), token = await p.login("old"), id = randomUUID();
   await p.push(token, { id: "a", body: "{}" });
   await p.call("PUT", "/v1/moments/me", { token, body: { name: "老用户" } });
   assert.equal((await p.call("PUT", `/v1/moments/routines/${id}`, { token, body: { name: "推日", items: [] } })).status, 200);
+  const off = randomUUID();
+  assert.equal((await p.call("DELETE", `/v1/moments/routines/${off}`, { token })).status, 200);
   await p.app.close();
   // 直接用两份说明里写的语句，免得说明写错了没人发现
   const [zh, en] = ["README.zh-CN.md", "README.md"].map((name) => [...readFileSync(join(import.meta.dirname, "..", name), "utf8").matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]!));
@@ -225,9 +315,9 @@ test("升级、按说明退回、再升级：训练和朋友圈都在，只有�
   const run = (sql: string) => { const d = new DatabaseSync(path); d.exec(sql); d.close(); };
   assert.equal(read("PRAGMA user_version"), 4);
   run(steps[0]!);
-  assert.deepEqual([read("PRAGMA user_version"), read("SELECT count(*) FROM records"), read("SELECT name FROM profiles"), read("SELECT count(*) FROM sqlite_master WHERE name LIKE '%shared_routines%'")], [3, 1, "老用户", 0]);
+  assert.deepEqual([read("PRAGMA user_version"), read("SELECT count(*) FROM records"), read("SELECT name FROM profiles"), read("SELECT count(*) FROM sqlite_master WHERE name LIKE '%shared_routines%' OR name LIKE '%favorite_routines%'"), read("SELECT id FROM hidden_routines")], [3, 1, "老用户", 0, off]);
   openDB(p.dataDir).close();
-  assert.deepEqual([read("PRAGMA user_version"), read("SELECT count(*) FROM records"), read("SELECT name FROM profiles"), read("SELECT count(*) FROM shared_routines")], [4, 1, "老用户", 0]);
+  assert.deepEqual([read("PRAGMA user_version"), read("SELECT count(*) FROM records"), read("SELECT name FROM profiles"), read("SELECT count(*) FROM shared_routines"), read("SELECT id FROM hidden_routines")], [4, 1, "老用户", 0, off]);
   // 一路退到没有朋友圈的版本
   steps.forEach(run);
   assert.deepEqual([read("PRAGMA user_version"), read("SELECT count(*) FROM records")], [2, 1]);

@@ -498,7 +498,7 @@ test("旧版本的数据库直接升级，原来的内容都在", async () => {
   await p.app.close();
   const path = join(p.dataDir, "gymgang.db"), old = new DatabaseSync(path);
   // 和 README 里退回旧版的步骤一样
-  for (const table of ["shared_routines", "reports", "notices", "comments", "likes", "post_photos", "deleted_posts", "posts", "blocks", "mutes", "friend_requests", "friends", "profiles"]) old.exec(`DROP TABLE ${table}`);
+  for (const table of ["favorite_routines", "hidden_routines", "shared_routines", "reports", "notices", "comments", "likes", "post_photos", "deleted_posts", "posts", "blocks", "mutes", "friend_requests", "friends", "profiles"]) old.exec(`DROP TABLE ${table}`);
   old.exec("PRAGMA user_version = 2");
   old.close();
   const upgraded = openDB(p.dataDir);

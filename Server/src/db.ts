@@ -144,12 +144,21 @@ const migrations = [
   CREATE INDEX reports_person ON reports(person_id);
   `,
   `
-  CREATE TABLE shared_routines (                  -- 给朋友看的训练模板，关掉就删
+  CREATE TABLE shared_routines (                  -- 给好友看的训练模板，关掉就删
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     id TEXT NOT NULL,                             -- 模板在手机上的编号，不同的人可能相同
-    at INTEGER NOT NULL UNIQUE,                   -- 打开的时间，也是翻页的游标
+    at INTEGER NOT NULL UNIQUE,                   -- 开始给好友看的时间，也是翻页的游标
     body TEXT NOT NULL, PRIMARY KEY (user_id, id)
   ) STRICT;
+  -- 默认都给好友看，这里记下关掉的；id 是 * 的那行表示全部关掉。退回第 3 版时留着这张表，免得以后再升级时把关掉的又打开
+  CREATE TABLE IF NOT EXISTS hidden_routines (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE favorite_routines (                -- 收藏的好友模板，对方关掉就跟着没了
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, owner_id TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, owner_id, id), FOREIGN KEY (owner_id, id) REFERENCES shared_routines(user_id, id) ON DELETE CASCADE
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX favorite_routines_shared ON favorite_routines (owner_id, id);
   `,
 ];
 
