@@ -35,6 +35,9 @@ final class AccountStore {
 
     private init() {}
 
+    /// 登录着，或者还没启动完、暂时不知道
+    var mayBeSignedIn: Bool { profile != nil || container == nil && AccountConfig.isAvailable }
+
     private var api: AccountAPI? { AccountConfig.server.map { AccountAPI(server: $0, token: token) } }
     private func connected() throws -> AccountAPI {
         guard let api else { throw AccountError.server }
@@ -284,7 +287,7 @@ final class AccountStore {
             let receives = wantsReceive && context.activeWorkout == nil
             var state = AccountFiles.read(SyncState.self, AccountFiles.sync) ?? SyncState()
             if state.userID != profile.id { state = SyncState(userID: profile.id, photoHashes: state.photoHashes) }
-            let optional = Set(profile.optional.compactMap(SyncKind.init)), preferences = SyncPreferences.export(optional: optional)
+            let optional = Set(profile.optional.compactMap(SyncKind.init)), preferences = SyncPreferences.export(optional: optional), uniformRest = UserDefaults.standard.integer(forKey: Pref.defaultRest)
             let engine = SyncEngine(cloud: api, container: container, save: { AccountFiles.write($0, AccountFiles.sync) }, backup: { try Self.backup(container) },
                                     applyPreferences: { values in await MainActor.run { SyncPreferences.apply(values) } })
             // 中途断网时前面收到的也已经写入，都要更新小组件和手表
@@ -307,6 +310,8 @@ final class AccountStore {
             lostWorkout = LostWorkout.find(in: final, context: context)
             BackgroundSync.cancel()
             if result.sent + result.received > 0 || final.optional != optional, let fresh = try? await api.profile(), self.profile != nil { save(fresh) }
+            // 换好后马上传上去，其他设备才不会再换一次
+            if receives, await RestReset.run(after: .init(keys: result.keys, uniformBefore: uniformRest), in: context) { syncSoon() }
             return .done
         } catch is CancellationError {
             phase = .idle

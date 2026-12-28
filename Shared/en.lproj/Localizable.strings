@@ -1080,6 +1080,7 @@
 "收起键盘" = "Hide keyboard";
 "改为 %@ 千卡" = "Change to %@ kcal";
 "改为新建动作" = "Create new exercise instead";
+"改休息时长前的备份-%@.json" = "Before-rest-reset-%@.json";
 "改名或删除餐次不会影响已有记录，有记录的日子仍会显示。" = "Renaming or deleting a meal doesn’t affect existing entries. The meal still shows on days that have entries.";
 "改回未完成并修改" = "Mark as not done and edit";
 "改日期" = "Change date";

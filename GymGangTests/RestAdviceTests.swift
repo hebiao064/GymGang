@@ -124,33 +124,6 @@ final class RestAdviceTests: XCTestCase {
         XCTAssertEqual([squat, curl, run].map { $0.effectiveRest() }, [180, 75, 0])
     }
 
-    /// 已有的模板、计划和训练分不清 90 秒是自己设的还是旧默认值，一律不动
-    func testExistingDataIsUntouched() throws {
-        let squat = try exercise("squat"), row = try exercise("barbell_row")
-        row.defaultRest = 200
-        let routine = Routine(name: "旧模板")
-        context.insert(routine)
-        for (i, (e, rest)) in [(squat, 90), (row, 240)].enumerated() {
-            let item = RoutineItem(order: i, exercise: e, restSeconds: rest)
-            context.insert(item)
-            item.routine = routine
-        }
-        let day = ProgramDay(order: 0, week: 1, title: "旧计划", date: Date(), items: [PlannedExercise("squat", 3, 5, rest: 90)])
-        context.insert(day)
-        let old = WorkoutEntry(order: 0, exercise: squat, restSeconds: 90)
-        context.insert(old)
-        try context.save()
-        try Seed.run(context)
-
-        XCTAssertEqual(row.defaultRest, 200)
-        XCTAssertEqual(squat.defaultRest, 0, "推荐值不写进数据库")
-        XCTAssertEqual(routine.sortedItems.map(\.restSeconds), [90, 240])
-        XCTAssertEqual(day.items.map(\.restSeconds), [90])
-        XCTAssertEqual(old.restSeconds, 90)
-        XCTAssertEqual(WorkoutService.start(routine: routine, in: context).sortedEntries.map(\.restSeconds), [90, 240])
-        XCTAssertEqual(WorkoutService.start(name: "旧计划", planned: day.items, in: context).sortedEntries.map(\.restSeconds), [90])
-    }
-
     func testReplaceKeepsOnlyDeliberateRest() throws {
         let workout = WorkoutService.start(name: "推", planned: [PlannedExercise("squat", 3, 5, rest: 180), .init("bench_press", 3, 5, rest: 240), .init("db_curl", 3, 12, rest: 20)], in: context)
         let entries = workout.sortedEntries
@@ -175,7 +148,7 @@ final class RestAdviceTests: XCTestCase {
         context.insert(program)
         let tomorrow = Calendar.training.day(Date(), offset: 1)
         let day = ProgramDay(order: 0, week: 1, title: "腿日", date: tomorrow, items: [
-            PlannedExercise("squat", 5, 5, rest: 180), .init("db_bench", 3, 10, rest: 75), .init("deadlift", 3, 5, rest: 180, supersetID: "A"), .init("leg_curl", 3, 12, rest: 180, supersetID: "A"),
+            PlannedExercise("squat", 5, 5, rest: 180), .init("db_bench", 3, 10, rest: 75), .init("deadlift", sets: [PlannedSet(reps: 5)], rest: 180, supersetID: "A"), .init("leg_curl", sets: [PlannedSet(reps: 12)], rest: 180, supersetID: "A"),
         ])
         context.insert(day)
         day.program = program
@@ -185,7 +158,7 @@ final class RestAdviceTests: XCTestCase {
         func say(_ kind: CloudCommand.Kind, _ exercise: String, to: String = "") throws {
             try editor.apply(CloudCommand(kind: kind, exercise: exercise, to: to, day: CloudPrompt.weekday(tomorrow), sets: [], number: -1))
         }
-        try say(.planReplace, "杠铃深蹲", to: "腿屈伸")
+        try say(.planReplace, "杠铃深蹲", to: "坐姿腿屈伸")
         try say(.planReplace, "哑铃卧推", to: "蝴蝶机夹胸")
         try say(.planReplace, "传统硬拉", to: "山羊挺身")
         try say(.planAdd, "哑铃侧平举")
@@ -194,7 +167,7 @@ final class RestAdviceTests: XCTestCase {
         XCTAssertEqual(day.items.map(\.exerciseKey), ["leg_extension", "pec_deck", "back_extension", "leg_curl", "lateral_raise"])
         XCTAssertEqual(day.items.map(\.restSeconds), [90, 75, 180, 180, 60], "只是默认值的换掉；写明的和超级组的照旧；新加的用推荐值")
         XCTAssertEqual(change.rows[0].before, "杠铃深蹲 5 组 × 5 次 · 休息 3 分钟")
-        XCTAssertEqual(change.rows[0].after, "腿屈伸 5 组 × 5 次 · 休息 1 分 30 秒")
+        XCTAssertEqual(change.rows[0].after, "坐姿腿屈伸 5 组 × 5 次 · 休息 1 分 30 秒")
         XCTAssertEqual(change.rows[1].after, "蝴蝶机夹胸 3 组 × 10 次", "休息没变就不提")
     }
 

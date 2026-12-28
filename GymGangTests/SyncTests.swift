@@ -828,6 +828,107 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(a.preferences, ["unit": Data("lb".utf8), "goal": Data("2500".utf8)])
     }
 
+    // MARK: - 旧的休息时长换成推荐值
+
+    /// 和 AccountStore 里一样：先同步，再换
+    private func upgradedSync(_ d: Device, _ defaults: UserDefaults) async throws -> Bool {
+        let before = defaults.integer(forKey: Pref.defaultRest)
+        let result = try await oldSync(d, defaults)
+        return await RestReset.run(after: .init(keys: result.keys, uniformBefore: before), in: d.context, defaults: defaults, now: d.clock)
+    }
+    @discardableResult
+    private func oldSync(_ d: Device, _ defaults: UserDefaults) async throws -> SyncResult {
+        d.preferences = SyncPreferences.export(optional: [], from: defaults)
+        let result = try await d.sync(cloud)
+        SyncPreferences.apply(d.preferences, to: defaults)
+        return result
+    }
+    private func withDefaults(_ body: (UserDefaults, UserDefaults) async throws -> Void) async throws {
+        let names = ["rest-reset-sync-a", "rest-reset-sync-b"], old = Set(BackupStore.list().map(\.url))
+        names.forEach { UserDefaults().removePersistentDomain(forName: $0) }
+        defer {
+            names.forEach { UserDefaults().removePersistentDomain(forName: $0) }
+            for item in BackupStore.list() where !old.contains(item.url) { try? BackupStore.delete(item) }
+        }
+        try await body(XCTUnwrap(UserDefaults(suiteName: names[0])), XCTUnwrap(UserDefaults(suiteName: names[1])))
+    }
+    private func addRoutine(_ name: String, rest: Int, to d: Device) throws {
+        let routine = Routine(name: name), item = RoutineItem(order: 0, exercise: try XCTUnwrap(d.context.exercisesByKey()["bench_press"]), restSeconds: rest)
+        d.context.insert(routine)
+        d.context.insert(item)
+        item.routine = routine
+        try d.context.save()
+    }
+    private func item(_ name: String, _ d: Device) throws -> RoutineItem {
+        try XCTUnwrap(d.context.fetch(FetchDescriptor<Routine>()).first { $0.name == name }?.sortedItems.first, name)
+    }
+    private func bench(_ d: Device) throws -> Exercise { try XCTUnwrap(d.context.exercisesByKey()["bench_press"]) }
+
+    /// 换好的值能传上去、不会被旧值盖回来；另一台没拉下来的改动不丢；另一台升级后不再换，之后手动设的留着
+    func testRestResetReachesTheOtherPhoneOnce() async throws {
+        XCTAssertTrue(BackupPreferences.isIncluded(RestReset.accountKey))
+        XCTAssertFalse(BackupPreferences.isIncluded(RestReset.phoneKey))
+        try await withDefaults { da, db in
+            let a = try Device(), b = try Device()
+            da.set(90, forKey: Pref.defaultRest)
+            try bench(a).defaultRest = 240
+            try addRoutine("旧模板", rest: 90, to: a)
+            for _ in 0..<2 { try await oldSync(a, da); try await oldSync(b, db) }
+            XCTAssertEqual([db.integer(forKey: Pref.defaultRest), try bench(b).defaultRest, try item("旧模板", b).restSeconds], [90, 240, 90])
+
+            // b 改了组数，a 还没拉下来就升级了
+            b.clock += 60
+            try item("旧模板", b).sets = 6
+            try await oldSync(b, db)
+            a.clock += 120
+            let first = try await upgradedSync(a, da)
+            XCTAssertTrue(first)
+            XCTAssertEqual([try item("旧模板", a).sets, try item("旧模板", a).restSeconds, try bench(a).defaultRest, da.integer(forKey: Pref.defaultRest)], [6, 180, 0, 0])
+
+            // 之后手动设的
+            a.clock += 60
+            try bench(a).defaultRest = 100
+            da.set(75, forKey: Pref.defaultRest)
+            let again = try await upgradedSync(a, da)
+            XCTAssertFalse(again)
+
+            b.clock += 300
+            let second = try await upgradedSync(b, db)
+            XCTAssertFalse(second, "账号里的已经换过")
+            for (d, defaults) in [(a, da), (b, db)] {
+                let ran = try await upgradedSync(d, defaults)
+                XCTAssertFalse(ran)
+                XCTAssertEqual([try item("旧模板", d).sets, try item("旧模板", d).restSeconds, try bench(d).defaultRest, defaults.integer(forKey: Pref.defaultRest)], [6, 180, 100, 75])
+            }
+            try await settle(a, b)
+        }
+    }
+
+    /// 没登录时已经换过、之后又自己设了；再登录一个还是旧值的账号：只换从账号拉下来的
+    func testSigningInAfterRestReset() async throws {
+        try await withDefaults { old, mine in
+            let a = try Device(), b = try Device()
+            old.set(90, forKey: Pref.defaultRest)
+            try bench(a).defaultRest = 240
+            try addRoutine("账号里的", rest: 90, to: a)
+            try await oldSync(a, old)
+
+            try addRoutine("手机里的", rest: 90, to: b)
+            await RestReset.run(in: b.context, defaults: mine, now: b.clock)
+            XCTAssertEqual(try item("手机里的", b).restSeconds, 180)
+            try item("手机里的", b).restSeconds = 210
+            mine.set(75, forKey: Pref.defaultRest)
+
+            b.clock += 60
+            let ran = try await upgradedSync(b, mine)
+            XCTAssertTrue(ran)
+            XCTAssertEqual([try item("账号里的", b).restSeconds, try item("手机里的", b).restSeconds, try bench(b).defaultRest, mine.integer(forKey: Pref.defaultRest)], [180, 210, 0, 75])
+            try await oldSync(b, mine)
+            try await oldSync(a, old)
+            XCTAssertEqual([try item("账号里的", a).restSeconds, try item("手机里的", a).restSeconds, try bench(a).defaultRest, old.integer(forKey: Pref.defaultRest)], [180, 210, 0, 75])
+        }
+    }
+
     func testFullCloudStillAcceptsDeletes() async throws {
         guard let fake = cloud as? FakeCloud else { throw XCTSkip("要能限制空间") }
         try await setOptional([.photo])

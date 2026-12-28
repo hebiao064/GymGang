@@ -280,11 +280,12 @@ enum WorkoutService {
         let routine = Routine(name: name)
         routine.order = (try context.fetch(FetchDescriptor<Routine>()).map(\.order).max() ?? -1) + 1
         context.insert(routine)
+        let rests = workout.restsForReuse
         for (i, entry) in workout.sortedEntries.enumerated() {
             guard let exercise = entry.exercise else { continue }
             let sets = entry.sortedSets
             let working = sets.filter { $0.kind != .warmup }
-            let item = RoutineItem(order: i, exercise: exercise, sets: max(1, working.count), reps: working.first?.reps ?? 10, restSeconds: entry.restSeconds)
+            let item = RoutineItem(order: i, exercise: exercise, sets: max(1, working.count), reps: working.first?.reps ?? 10, restSeconds: rests[i])
             item.warmupSets = sets.count - working.count
             item.durationSeconds = working.first?.durationSeconds ?? 0
             item.distanceMeters = working.first?.distanceMeters ?? 0

@@ -11,6 +11,8 @@ import Foundation
 // - 有训练经验的人歇 2 分钟以上力量涨得更多：Grgic 2018，doi.org/10.1007/s40279-017-0788-x
 // - 增肌歇 60 秒以上略好，超过 90 秒看不出差别：Singer 2024，doi.org/10.3389/fspor.2024.1429789
 // - 每组 10–15 次的肌耐力训练歇 1 分钟以内：ACSM 2009
+// - 弯举、提踵这类单关节动作 1–2 分钟：NSCA PTQ 10.1.3，nsca.com/education/articles/ptq/manipulate-rest-intervals-to-maximize-strength-training
+// - 壶铃和负重行走 90 秒到 3 分钟：没有专门的对照研究，参考 barbend.com/kettlebell-strength-circuit
 
 /// 休息分档，原始值是秒数
 enum RestTier: Int, CaseIterable {

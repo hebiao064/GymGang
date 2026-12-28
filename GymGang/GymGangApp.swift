@@ -106,6 +106,7 @@ struct RootView: View {
             if phase == .active {
                 if opensWorkout { openWorkout() }
                 ProgramService.sync(in: context)
+                resetRest()
                 AccountStore.shared.resume()
             }
             if phase == .background {
@@ -129,6 +130,16 @@ struct RootView: View {
         if DemoData.isEnabled { return }
         #endif
         AccountStore.shared.start(context.container)
+        resetRest()
+    }
+
+    /// 登录了的要等从账号拉取完，在 AccountStore 里做
+    private func resetRest() {
+        #if DEBUG
+        if DemoData.isEnabled { return }
+        #endif
+        guard !AccountStore.shared.mayBeSignedIn else { return }
+        Task { await RestReset.run(in: context) }
     }
 
     /// 小组件和实时活动点进来
