@@ -347,6 +347,233 @@ final class VoiceLoggerTests: XCTestCase {
         }
     }
 
+    /// 说之前正在休息：撤销后接着走那一次，不是没有休息
+    func testUndoResumesEarlierRest() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        timer.start(300, title: "说之前")
+        let rest = try XCTUnwrap(timer.current)
+        _ = try await say("80公斤8个")
+        XCTAssertNotEqual(timer.current, rest, "记下后换成这一组的休息")
+        logger.undo()
+        XCTAssertEqual(timer.current, rest, "结束的时刻不变，就是按真实时间接着走")
+
+        // 连说两次再撤销，回到第一次说完的休息
+        _ = try await say("80公斤8个")
+        let first = try XCTUnwrap(timer.current)
+        _ = try await say("85公斤6个")
+        _ = try await say("撤销")
+        XCTAssertEqual(timer.current, first)
+        XCTAssertEqual(text(entry), ["✓80×8", "80×10", "80×10"])
+
+        // 休息被这句话停掉的也一样：全部做完后不再休息
+        _ = try await say("80公斤8个两组")
+        XCTAssertNil(timer.current)
+        logger.undo()
+        XCTAssertEqual(timer.current, first)
+    }
+
+    /// 撤销时，原来的休息已经走完：不再开始，也不再响
+    func testUndoSkipsRestThatRanOut() async throws {
+        _ = try workout("bench_press")
+        timer.start(1)
+        _ = try await say("80公斤8个")
+        XCTAssertNotNil(timer.current)
+        try await Task.sleep(for: .seconds(1.2))
+        logger.undo()
+        XCTAssertNil(timer.current)
+    }
+
+    /// 后来又做完一组，或者自己跳过了休息：撤销不能动后来的
+    func testUndoLeavesLaterRest() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        timer.start(300)
+        _ = try await say("80公斤8个")
+        try await Task.sleep(for: .seconds(1.1))
+        WorkoutService.setCompleted(entry.sortedSets[1], true, timer: timer)
+        let later = try XCTUnwrap(timer.current)
+        _ = try await say("撤销")
+        XCTAssertEqual(timer.current, later, "现在的休息是后来那组的")
+
+        _ = try await say("80公斤8个")
+        timer.stop()
+        _ = try await say("撤销")
+        XCTAssertNil(timer.current, "自己跳过的不再回来")
+
+        // 休息时间改了，后来又做完一组：只改回设置，不碰正在走的休息
+        let seconds = entry.restSeconds
+        _ = try await say("休息改成两分钟", .init(kind: .setRest))
+        WorkoutService.setCompleted(entry.sortedSets[0], true, timer: timer)
+        let now = try XCTUnwrap(timer.current)
+        _ = try await say("撤销")
+        XCTAssertEqual(entry.restSeconds, seconds)
+        XCTAssertEqual(timer.current, now)
+    }
+
+    /// issue #2：语音记第一组，手动做完第二组，再撤销，第二组的成绩不能变
+    func testUndoKeepsSetsDoneLater() async throws {
+        let workout = try workout("bench_press"), entry = workout.sortedEntries[0]
+        logger.undoSeconds = 0.05
+        /// 语音记 80×8，动一下第二组，再撤销
+        func undone(_ change: (SetEntry) -> Void, line: UInt = #line) async throws -> [String] {
+            for (set, values) in zip(entry.sortedSets, Array(repeating: SetValues(weightKg: 60, reps: 10), count: 3)) { (set.values, set.isCompleted, set.completedAt) = (values, false, nil) }
+            _ = try await say("80公斤8个")
+            await waitUntil { logger.isQuiet }
+            XCTAssertEqual(text(entry), ["✓80×8", "80×10", "80×10"], line: line)
+            change(entry.sortedSets[1])
+            notice = try await say("撤销")
+            return text(entry)
+        }
+        var notice: String?
+        let kept = "已撤销，后来做完或改过的没有动"
+        func complete(_ set: SetEntry) { WorkoutService.setCompleted(set, true, timer: timer) }
+        let untouched = try await undone { _ in }
+        XCTAssertEqual(untouched, ["60×10", "60×10", "60×10"], "没动过的预填组恢复原值")
+        XCTAssertEqual(notice, "已撤销")
+        let justDone = try await undone { complete($0) }
+        XCTAssertEqual(justDone, ["60×10", "✓80×10", "60×10"], "只打勾")
+        XCTAssertEqual(notice, kept, "留下了什么要说一声")
+        let reps = try await undone { $0.reps = 6; complete($0) }
+        XCTAssertEqual(reps, ["60×10", "✓80×6", "60×10"], "只改次数")
+        let weight = try await undone { TrainingFlow.setWeight(85, of: $0); complete($0) }
+        XCTAssertEqual(weight, ["60×10", "✓85×10", "85×10"], "只改重量；第三组是后来跟着 85 的")
+        let pending = try await undone { TrainingFlow.setWeight(85, of: $0) }
+        XCTAssertEqual(pending, ["60×10", "85×10", "85×10"], "还没做，但重量是后来自己定的")
+        let planned = try await undone { $0.reps = 6 }
+        XCTAssertEqual(planned, ["60×10", "60×6", "60×10"], "重量没动过就恢复，次数是后来改的")
+
+        let both = try await undone { TrainingFlow.setWeight(85, of: $0); $0.reps = 6; complete($0) }
+        XCTAssertEqual(both, ["60×10", "✓85×6", "85×10"])
+        WorkoutService.finish(workout, in: context)
+        let saved = try ModelContext(container).fetch(FetchDescriptor<Workout>()).flatMap(\.completedSets)
+        XCTAssertEqual(saved.map { "\(SetValues.number($0.weightKg))×\($0.reps)" }, ["85×6"], "历史里也是后来的成绩")
+    }
+
+    /// 语音记的那一组后来自己改过：整组留着，并说明没有撤销
+    func testUndoKeepsLoggedSetChangedLater() async throws {
+        let workout = try workout("bench_press"), entry = workout.sortedEntries[0]
+        _ = try await say("80公斤8个")
+        let rest = try XCTUnwrap(timer.current)
+        entry.sortedSets[0].reps = 9
+        logger.undo()
+        XCTAssertEqual(text(entry), ["✓80×9", "80×10", "80×10"])
+        guard case .failed(let error) = logger.phase else { return XCTFail("\(logger.phase)") }
+        XCTAssertEqual(error.message, "这一组后来改过，没有撤销")
+        XCTAssertEqual(timer.current, rest, "没撤销就接着休息")
+
+        // 一次记两组，只改了后一组：前一组照样撤销，休息是后一组的
+        _ = try await say("80公斤8个两组")
+        entry.sortedSets[2].reps = 5
+        logger.undo()
+        XCTAssertEqual(text(entry), ["✓80×9", "80×10", "✓80×5"])
+        guard case .answer(let note) = logger.phase else { return XCTFail("\(logger.phase)") }
+        XCTAssertEqual(note.text, "已撤销，后来做完或改过的没有动")
+
+        // 改刚才那组也一样
+        _ = try await say("上一组其实只做了6个")
+        XCTAssertEqual(text(entry)[2], "✓80×6")
+        entry.sortedSets[2].weightKg = 85
+        logger.undo()
+        XCTAssertEqual(text(entry)[2], "✓85×6")
+    }
+
+    /// 记完换了公斤和磅：没做的组只是换算过，不是用户改的，撤销照样回到原来的重量
+    func testUndoAfterSwitchingUnit() async throws {
+        let workout = try workout("bench_press"), entry = workout.sortedEntries[0]
+        var unit = WeightUnit.kg
+        func turn(_ new: WeightUnit) {
+            UserDefaults.standard.set(new.rawValue, forKey: Pref.unit)
+            TrainingFlow.convertPending(in: workout, from: unit, to: new)
+            unit = new
+        }
+        func weights() -> [String] { entry.sortedSets.map { unit.number($0.weightKg) } }
+        _ = try await say("80公斤8个")
+        turn(.lb)
+        XCTAssertEqual(weights().dropFirst(), ["175", "175"])
+        var notice = try await say("撤销")
+        XCTAssertEqual(weights(), ["135", "135", "135"], "60 公斤在磅片下就是 135 磅")
+        XCTAssertEqual(notice, "已撤销")
+        turn(.kg)
+        XCTAssertEqual(weights(), ["60", "60", "60"])
+
+        // 换过去又换回来
+        _ = try await say("80公斤8个")
+        turn(.lb)
+        turn(.kg)
+        notice = try await say("撤销")
+        XCTAssertEqual(weights(), ["60", "60", "60"])
+        XCTAssertEqual(notice, "已撤销")
+
+        // 用磅的人换成公斤；重量没变的一句也一样
+        turn(.lb)
+        for said in ["185磅8个", "8个"] {
+            _ = try await say(said)
+            turn(.kg)
+            notice = try await say("撤销")
+            XCTAssertEqual(weights(), ["60", "60", "60"], said)
+            XCTAssertEqual(notice, "已撤销", said)
+            turn(.lb)
+        }
+
+        // 换完单位又自己改了重量，还是算后来改的
+        _ = try await say("185磅8个")
+        turn(.kg)
+        TrainingFlow.setWeight(70, of: entry.sortedSets[1])
+        notice = try await say("撤销")
+        XCTAssertEqual(weights(), ["60", "70", "70"])
+        XCTAssertEqual(notice, "已撤销，后来做完或改过的没有动")
+    }
+
+    /// 上一场已经存好，在新的一场里说「撤销」不能改到它
+    func testUndoLeavesFinishedWorkout() async throws {
+        for (said, intent) in [("上一组其实只做了6个", nil), ("休息改成两分钟", VoiceIntent(kind: .setRest)), ("85公斤5个", nil)] as [(String, VoiceIntent?)] {
+            let old = try workout("bench_press"), entry = old.sortedEntries[0]
+            _ = try await say("80公斤8个")
+            _ = try await say(said, intent)
+            WorkoutService.finish(old, in: context)
+            let saved = text(entry), rest = entry.restSeconds, new = try workout("squat")
+            do { _ = try await logger.handle("撤销"); XCTFail("不能撤销：\(said)") } catch { XCTAssertEqual(error as? VoiceError, .nothingToUndo, said) }
+            XCTAssertEqual(text(entry), saved, said)
+            XCTAssertEqual(entry.restSeconds, rest, said)
+            context.delete(new)
+        }
+    }
+
+    /// 新加的动作后来又做了一组：第一组撤销，后来的留着
+    func testUndoNewExerciseKeepsLaterSets() async throws {
+        let workout = try workout("bench_press")
+        _ = try await say("哑铃飞鸟20公斤12个")
+        let fly = workout.sortedEntries[1]
+        WorkoutService.setCompleted(fly.sortedSets[1], true, timer: timer)
+        let notice = try await say("撤销")
+        XCTAssertEqual(notice, "已撤销，后来做完或改过的没有动")
+        XCTAssertEqual(text(fly), ["0×10", "✓20×10", "0×10"])
+    }
+
+    /// 手表做完的第二组也一样
+    func testUndoKeepsSetsDoneOnWatch() async throws {
+        let workout = try workout("bench_press"), entry = workout.sortedEntries[0]
+        let mirror = LiveWorkoutMirror(defaults: UserDefaults(suiteName: "voice-tests")!)
+        _ = try await say("80公斤8个")
+        var set = mirror.snapshot(of: workout).entries[0].sets[1]
+        (set.values.reps, set.isDone, set.doneAt) = (7, true, Date())
+        mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(set, exercise: "bench_press")), to: workout, in: context, timer: timer)
+        XCTAssertEqual(text(entry), ["✓80×8", "✓80×7", "80×10"])
+        _ = try await say("撤销")
+        XCTAssertEqual(text(entry), ["60×10", "✓80×7", "60×10"])
+    }
+
+    /// 语音连说几次：只撤最后一句，前面的成绩和它带动的重量都不变
+    func testUndoAfterSeveralSentences() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        _ = try await say("80公斤8个")
+        _ = try await say("85公斤6个")
+        XCTAssertEqual(text(entry), ["✓80×8", "✓85×6", "85×10"])
+        _ = try await say("撤销")
+        XCTAssertEqual(text(entry), ["✓80×8", "80×10", "80×10"])
+        do { _ = try await logger.handle("撤销"); XCTFail("只能撤一句") } catch { XCTAssertEqual(error as? VoiceError, .nothingToUndo) }
+        XCTAssertEqual(text(entry), ["✓80×8", "80×10", "80×10"])
+    }
+
     /// 新动作已经做了几组，再说「撤销」不能把成绩一起删掉
     func testUndoKeepsFinishedSets() async throws {
         let workout = try workout("bench_press")

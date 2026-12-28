@@ -41,6 +41,15 @@ enum SpokenSetParser {
 
     static func hasNumber(_ text: String) -> Bool { tokens(written(text, .weightReps)).contains { if case .number = $0 { true } else { false } } }
 
+    /// 说到的数，不算几组和星期几
+    static func numbers(_ text: String) -> [Double] {
+        let tokens = tokens(written(text.replacingOccurrences(of: #"(周|星期|礼拜)\s*[\d一二三四五六]"#, with: " ", options: .regularExpression), .weightReps))
+        return tokens.indices.compactMap { i in
+            guard case .number(let n) = tokens[i], !(tokens.indices.contains(i + 1) && tokens[i + 1] == .word(.sets)) else { return nil }
+            return n
+        }
+    }
+
     /// 有没有说成绩：重量、次数、几组，或者至少两个数
     static func saysWork(_ text: String) -> Bool {
         saysLoadOrReps(text) || setCount(text) != nil || tokens(text).filter { if case .number = $0 { true } else { false } }.count >= 2
