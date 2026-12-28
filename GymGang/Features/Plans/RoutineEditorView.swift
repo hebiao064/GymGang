@@ -65,7 +65,7 @@ struct RoutineEditorView: View {
             }
             .environment(\.editMode, $editMode)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(tr("编辑计划"))
+            .navigationTitle(tr("编辑模板"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

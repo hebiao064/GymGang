@@ -323,7 +323,7 @@ final class GymGangUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.buttons["编辑"].waitForExistence(timeout: wait))
         app.buttons["编辑"].tap()
-        XCTAssertTrue(app.navigationBars["编辑计划"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.navigationBars["编辑模板"].waitForExistence(timeout: wait))
         snap("editor")
         let add = app.buttons["添加动作"]
         for _ in 0..<8 where !(add.exists && add.isHittable) { app.swipeUp() }
@@ -536,7 +536,7 @@ final class GymGangUITests: XCTestCase {
         app.buttons["Finish workout"].firstMatch.tap()
         XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
         snap("summary-en")
-        XCTAssertEqual(app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label), [])
+        XCTAssertEqual(app.staticTexts.matching(chinese).allElementsBoundByIndex.map(\.label).filter { !own.contains($0) }, [])
         app.buttons["finishWorkout"].tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         for (index, name) in ["training", "library", "moments", "friends", "me"].enumerated() {

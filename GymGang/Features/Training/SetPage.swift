@@ -311,17 +311,18 @@ struct RestPage: View {
     /// 刚才换过来之前做的动作；有的话问要不要两个轮着做
     let partner: String?
     let onPair: () -> Void
+    private var dial: CGFloat { isShort ? 200 : partner == nil ? 284 : 236 }
 
     var body: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let shown = timer.displaySeconds(at: context.date), part = min(1, max(0, shown / max(timer.total, 1)))
-                RestDial(part: part).frame(width: isShort ? 200 : 284, height: isShort ? 200 : 284)
+                RestDial(part: part).frame(width: dial, height: dial)
                     .overlay {
                         VStack(spacing: 2) {
                             Text(timer.isCountUp ? tr("已休息") : tr("休息")).font(.subheadline).foregroundStyle(Color.ink2)
-                            Text(durationText(shown)).font(.din(fixed: isShort ? 58 : 84)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
+                            Text(durationText(shown)).font(.din(fixed: isShort ? 58 : partner == nil ? 84 : 70)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText(countsDown: !timer.isCountUp))
                             if let last, let entry = last.entry {
                                 Label("\(TrainingFlow.title(last, in: entry)) \(last.values.text(entry.mode, unit: unit))", systemImage: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Color.doneInk).lineLimit(1)
                             }
