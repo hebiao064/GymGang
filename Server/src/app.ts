@@ -7,6 +7,7 @@ import { HttpError, optionalString, RateLimiter, readJSON, sendJSON, Slots, stri
 import { type Provider, Verifier } from "./identity.ts";
 import { Moments, parseDraft, parsePage, parseReport, parseText, parseTime, UUID } from "./moments.ts";
 import { type Language, languageOf, renderIntro, renderInvite, renderPage, renderPost } from "./pages.ts";
+import { parseRoutine, Routines } from "./routines.ts";
 import { MAX_BLOB, parseChanges, parseOptional, parseShas, Sync } from "./sync.ts";
 
 type Context = { req: IncomingMessage; res: ServerResponse; url: URL; params: string[] };
@@ -17,9 +18,9 @@ type UserHandler = (c: Context, session: Session) => Promise<unknown> | unknown;
 export function createApp(config: Config): { server: Server; accounts: Accounts; sync: Sync; close: () => Promise<void>; maintain: () => Promise<void> } {
   const db = openDB(config.dataDir);
   const accounts = new Accounts(db, config), sync = new Sync(db, config.dataDir, config.maxUserBytes), verifier = new Verifier(config);
-  const moments = new Moments(db, new WordFilter(config.dataDir));
+  const filter = new WordFilter(config.dataDir), moments = new Moments(db, filter), routines = new Routines(db, filter, moments);
   const signInLimit = new RateLimiter(30), userLimit = new RateLimiter(1200), pageLimit = new RateLimiter(120);
-  const postLimit = new RateLimiter(10), commentLimit = new RateLimiter(20), friendLimit = new RateLimiter(20), reportLimit = new RateLimiter(10);
+  const postLimit = new RateLimiter(10), commentLimit = new RateLimiter(20), friendLimit = new RateLimiter(20), reportLimit = new RateLimiter(10), routineLimit = new RateLimiter(30);
   // App 自己最多同时 4 个请求，几台设备一起用也够；写入要把整批读进内存，单独限制
   const slots = new Slots(16), writing = new Slots(2);
 
@@ -128,6 +129,13 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   moment("DELETE", `friends/${id}`, (c, s) => moments.leave(s.userID, c.params[0]!));
   moment("POST", "reports", async (c, s) => { moments.report(s.userID, parseReport(await readJSON(c.req))); return {}; }, reportLimit);
 
+  // 给朋友看的训练模板，规则见 routines.ts。写的接口只认登录的人，没有写别人的
+  moment("GET", "routines", (c, s) => routines.friends(s.userID, parsePage(c.url.searchParams, 50)));
+  moment("PUT", `routines/${id}`, async (c, s) => routines.save(s.userID, c.params[0]!, parseRoutine(await readJSON(c.req))), routineLimit);
+  moment("DELETE", `routines/${id}`, (c, s) => { routines.remove(s.userID, c.params[0]!); return {}; });
+  moment("GET", `people/${id}/routines`, (c, s) => routines.of(s.userID, c.params[0]!));
+  moment("GET", `people/${id}/routines/${id}`, (c, s) => routines.one(s.userID, c.params[0]!, c.params[1]!));
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     const matches = routes.flatMap(([method, path, handler]) => { const m = path.exec(url.pathname); return m ? [{ method, handler, params: m.slice(1) }] : []; });
@@ -155,7 +163,7 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
   });
   server.requestTimeout = 120_000;
 
-  const maintain = async () => { for (const limit of [signInLimit, userLimit, pageLimit, postLimit, commentLimit, friendLimit, reportLimit]) limit.sweep(); accounts.sweep(); await sync.sweep(); await accounts.revokePending(); };
+  const maintain = async () => { for (const limit of [signInLimit, userLimit, pageLimit, postLimit, commentLimit, friendLimit, reportLimit, routineLimit]) limit.sweep(); accounts.sweep(); await sync.sweep(); await accounts.revokePending(); };
   const close = async () => { await new Promise<void>((done) => { server.close(() => done()); server.closeIdleConnections(); }); db.close(); };
   return { server, accounts, sync, close, maintain };
 }

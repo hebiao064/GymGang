@@ -143,6 +143,14 @@ const migrations = [
   CREATE INDEX reports_comment ON reports(comment_id);
   CREATE INDEX reports_person ON reports(person_id);
   `,
+  `
+  CREATE TABLE shared_routines (                  -- 给朋友看的训练模板，关掉就删
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,                             -- 模板在手机上的编号，不同的人可能相同
+    at INTEGER NOT NULL UNIQUE,                   -- 打开的时间，也是翻页的游标
+    body TEXT NOT NULL, PRIMARY KEY (user_id, id)
+  ) STRICT;
+  `,
 ];
 
 export type DB = DatabaseSync;

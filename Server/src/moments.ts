@@ -17,24 +17,25 @@ type Relation = "self" | "friend" | "sent" | "received" | "none";
 export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean };
 export type Photo = { sha: string; thumb: string; w: number; h: number };
 type Name = { id: string; name: string };
-type Person = Name & { avatar: string | null; relation: Relation };
+export type Person = Name & { avatar: string | null; relation: Relation };
 type Settings = { hidesMine: boolean; mutes: boolean; blocked: boolean };
 type Likes = { count: number; mine: boolean; names: Name[] };
 type Comment = { id: string; author: Name & { avatar: string | null }; replyTo: Name | null; text: string; at: number; canDelete: boolean };
 type Post = { id: string; author: Person; at: number; text: string; card: Card | null; photos: Photo[]; scope: Scope; people: string[]; mentions: Name[]; publishesAt: number | null; likes: Likes; comments: Comment[]; commentCount: number };
 type PostRow = Person & { post_id: string; at: number; visible_at: number; text: string; card: string | null; scope: Scope; people: string; mentions: string };
 type Params = Record<string, string | number | null>;
-type Page = { before: number; limit: number };
+export type Page = { before: number; limit: number };
 export type Draft = { text: string; card: Card | null; scope: Scope; people: string[]; mentions: string[]; photos: Photo[]; at?: number | undefined; delay: number };
 export type Report = { post?: string | undefined; comment?: string | undefined; person?: string | undefined; reason: string; text: string };
 
 // MARK: 谁能看到什么。拼进查询里用：:me 是正在看的人，:now 是现在，p 是动态，a 是作者的资料
 
-const blocked = (x: string) => `EXISTS (SELECT 1 FROM blocks WHERE (user_id = :me AND blocked_id = ${x}) OR (user_id = ${x} AND blocked_id = :me))`;
-const isFriend = (x: string) => `EXISTS (SELECT 1 FROM friends WHERE user_id = :me AND friend_id = ${x})`;
+export const blocked = (x: string) => `EXISTS (SELECT 1 FROM blocks WHERE (user_id = :me AND blocked_id = ${x}) OR (user_id = ${x} AND blocked_id = :me))`;
+export const isFriend = (x: string) => `EXISTS (SELECT 1 FROM friends WHERE user_id = :me AND friend_id = ${x})`;
 const LISTED = "EXISTS (SELECT 1 FROM json_each(p.people) WHERE value = :me)";
 const RECENT = `(a.look_back = 0 OR p.at >= :now - a.look_back * ${DAY})`;
-const NOT_HIDDEN_FROM_ME = "NOT EXISTS (SELECT 1 FROM friends WHERE user_id = p.user_id AND friend_id = :me AND hides_mine = 1)";
+export const notHiddenFromMe = (x: string) => `NOT EXISTS (SELECT 1 FROM friends WHERE user_id = ${x} AND friend_id = :me AND hides_mine = 1)`;
+const NOT_HIDDEN_FROM_ME = notHiddenFromMe("p.user_id");
 const VISIBLE = `(p.user_id = :me OR (p.state = 'ok' AND p.visible_at <= :now AND NOT ${blocked("p.user_id")} AND (p.scope = 'public' OR (
   ${RECENT} AND ${isFriend("p.user_id")} AND ${NOT_HIDDEN_FROM_ME} AND CASE p.scope WHEN 'friends' THEN 1 WHEN 'only' THEN ${LISTED} WHEN 'except' THEN NOT ${LISTED} ELSE 0 END))))`;
 /** 非公开动态下，互相不是朋友的人看不到对方的赞和评论 */
@@ -44,15 +45,15 @@ const reported = (kind: "post" | "comment", x: string) => `EXISTS (SELECT 1 FROM
 /** 翻朋友页和主页时才管的：多久以前、不让 TA 看 */
 const BROWSABLE = `(p.user_id = :me OR (${RECENT} AND ${NOT_HIDDEN_FROM_ME}))`;
 
-const person = (a: string) => `${a}.user_id AS id, ${a}.name, ${a}.avatar, CASE WHEN ${a}.user_id = :me THEN 'self' WHEN ${isFriend(`${a}.user_id`)} THEN 'friend'
+export const person = (a: string) => `${a}.user_id AS id, ${a}.name, ${a}.avatar, CASE WHEN ${a}.user_id = :me THEN 'self' WHEN ${isFriend(`${a}.user_id`)} THEN 'friend'
   WHEN EXISTS (SELECT 1 FROM friend_requests WHERE from_id = :me AND to_id = ${a}.user_id) THEN 'sent'
   WHEN EXISTS (SELECT 1 FROM friend_requests WHERE from_id = ${a}.user_id AND to_id = :me) THEN 'received' ELSE 'none' END AS relation`;
 const POSTS = "posts p JOIN profiles a ON a.user_id = p.user_id";
 const NOTICES = `notices n JOIN profiles w ON w.user_id = n.actor_id LEFT JOIN posts p ON p.id = n.post_id LEFT JOIN profiles a ON a.user_id = p.user_id LEFT JOIN comments c ON c.id = n.comment_id
   WHERE n.user_id = :me AND NOT ${blocked("n.actor_id")} AND (n.post_id IS NULL OR (${VISIBLE} AND ${shown("n.actor_id")})) AND NOT ${reported("post", "n.post_id")} AND NOT ${reported("comment", "n.comment_id")}`;
 
-const toPerson = ({ id, name, avatar, relation }: Person): Person => ({ id, name, avatar, relation });
-const notFound = () => new HttpError(404, "not_found");
+export const toPerson = ({ id, name, avatar, relation }: Person): Person => ({ id, name, avatar, relation });
+export const notFound = () => new HttpError(404, "not_found");
 
 export class Moments {
   private db: DB;
@@ -90,7 +91,7 @@ export class Moments {
   }
 
   update(me: string, body: Record<string, unknown>) {
-    const name = body.name === undefined ? undefined : cleanName(body.name), { avatar, lookBackDays } = body;
+    const name = body.name === undefined ? undefined : parseLine(body.name, 30), { avatar, lookBackDays } = body;
     if (name && this.filter.blocks(name)) throw new HttpError(422, "blocked_words");
     if (lookBackDays !== undefined && ![0, 3, 30, 180].includes(lookBackDays as number)) throw new HttpError(400, "bad_request", "lookBackDays 不对");
     transaction(this.db, () => {
@@ -439,9 +440,10 @@ const bad = (why: string) => new HttpError(400, "bad_request", why);
 const clean = (text: string) => text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "").trim();
 const length = (text: string) => [...text].length;
 
-function cleanName(value: unknown): string {
+/** 名字这样的一行字，不能是空的 */
+export function parseLine(value: unknown, max: number): string {
   const name = typeof value === "string" ? clean(value.replace(/\s+/g, " ")) : "";
-  if (!name || length(name) > 30) throw bad("name 不对");
+  if (!name || length(name) > max) throw bad("name 不对");
   return name;
 }
 export function parseText(value: unknown, max: number): string {
@@ -459,7 +461,7 @@ function parseIDs(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MAX_FRIENDS || !value.every((id) => typeof id === "string" && new RegExp(`^${UUID}$`).test(id))) throw bad("id 不对");
   return [...new Set(value as string[])];
 }
-function parseNumber(value: unknown, min: number, max: number, isWhole = true): number {
+export function parseNumber(value: unknown, min: number, max: number, isWhole = true): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max || (isWhole && !Number.isInteger(value))) throw bad("数字不对");
   return value;
 }

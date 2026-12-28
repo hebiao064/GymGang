@@ -66,7 +66,18 @@ systemctl start gymgang-backup && ls -l /var/backups/gymgang/db | tail -1
 
 `setup.sh` does this for you before it replaces the code, and stops if the backup fails.
 
-The version that adds Moments upgrades the database from 2 to 3. To go back to the version before it, stop the server (`systemctl stop gymgang`), make another backup, then run this against `gymgang.db` as the `gymgang` user. It uses the `sqlite3` command, which you may need to install:
+The steps for going back are always the same: stop the server (`systemctl stop gymgang`), make another backup, run the matching statements below against `gymgang.db` as the `gymgang` user, then check out the older code and start the server. This uses the `sqlite3` command, which you may need to install.
+
+**Version 4 to 3.** Version 4 adds workout templates shared with friends, in one new table. After going back, people have to turn sharing on again. Copies that friends already saved are not affected:
+
+```sql
+BEGIN IMMEDIATE;
+DROP TABLE shared_routines;
+PRAGMA user_version = 3;
+COMMIT;
+```
+
+**Version 3 to 2.** Version 3 adds Moments. If the database is already at version 4, run the statements above first, then these:
 
 ```sql
 BEGIN IMMEDIATE;
@@ -86,7 +97,7 @@ PRAGMA user_version = 2;
 COMMIT;
 ```
 
-Then check out the older code and start the server. Everything in Moments is lost; accounts and training data are not affected. You can upgrade again later.
+Everything in Moments is lost. Neither step affects accounts or training data, and you can upgrade again later.
 
 ### Settings in `.env`
 
@@ -123,6 +134,8 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 - Posts are shown only to the audience the author picks: everyone, friends, some friends, all friends except some, or only themselves. Anyone with the link can read the text and workout summary of a public post without signing in. Photos always need a signed-in account.
 - A workout card keeps only the workout name, number of sets, duration, total weight and main lift. Every other field is dropped, so body weight, heart rate and location cannot get in. The app leaves body weight out of the total, so it cannot be worked out from pull-ups. The app removes the location from photos before uploading. The server does not check this.
 - A post that others have liked or commented on cannot be changed from friends-only to public, because their words would become public too.
+- Workout templates are private until their owner turns sharing on, one template at a time. Only current friends can see a shared template. It disappears as soon as either person blocks or removes the other, the owner hides their posts from that friend, or sharing is turned off. It never appears without signing in, on the public feed or on the web pages.
+- A shared template keeps only its name, its exercises (custom ones with their name, muscles, equipment and tracking mode), and the sets, reps, time, distance and rest. Weights, notes, folders and pictures are dropped even if a client sends them. Each person can share up to 50 templates with up to 50 exercises each. Friends save their own copy, which stays after sharing is turned off.
 - Deleted posts disappear immediately and their photos are cleaned up a day later. The ID is kept, so that a phone with an old draft cannot post it again.
 - People no longer see posts and comments they have reported.
 - Audio from voice logging never reaches the server. Apple's speech recognition handles it, on the device when supported. If a user picks Claude or GPT to understand requests, the app calls Anthropic or OpenAI directly with the user's own key; neither the text nor the key reaches this server.
@@ -132,14 +145,14 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 
 ## Moderating Moments
 
-- **Blocked words**: public posts, comments on public posts, and names cannot be sent if they contain a blocked word. A short list is built in. Add more to `blocked-words.txt` in the data folder, one per line, with `#` for comments. Changes apply immediately.
+- **Blocked words**: public posts, comments on public posts, names, and the names of shared templates and their exercises cannot be sent if they contain a blocked word. A short list is built in. Add more to `blocked-words.txt` in the data folder, one per line, with `#` for comments. Changes apply immediately.
 - **Reports**: a public post is hidden automatically once 3 different people have reported it, until you deal with it. The server does not notify you, so check regularly:
 
 ```sh
 node src/moderate.ts                      # list open reports
 node src/moderate.ts hide <post>          # hide a post; restore brings it back
 node src/moderate.ts delete <id>          # delete a post or comment
-node src/moderate.ts ban <user>           # no more posts or comments, and hide their public posts; unban lifts it
+node src/moderate.ts ban <user>           # no more posts, comments or shared templates, and hide their public posts; unban lifts it
 node src/moderate.ts done <report>        # reviewed, nothing to do
 ```
 
@@ -159,6 +172,8 @@ Everything except sign-in and the web pages needs `Authorization: Bearer <token>
 | `POST /v1/signout` | Sign out. With `everywhere` set to true, signs out all devices |
 | `GET /v1/sync?since=<cursor>`, `POST /v1/sync` | Pull and write records. The rules are in `src/sync.ts` |
 | `/v1/moments/…` | Moments: profile, public and friends feeds, posts, likes, comments, notices, friends and reports. The top of `src/moments.ts` defines who can see what |
+| `GET /v1/moments/routines`, `GET /v1/moments/people/{user}/routines[/{template}]` | Workout templates shared by friends: from all friends, from one person, or a single one. The rules are in `src/routines.ts` |
+| `PUT`, `DELETE /v1/moments/routines/{template}` | Share or update one of your own templates, or stop sharing it |
 | `GET /`, `/w/{post}`, `/u/{code}` | Web pages that need no sign-in: introduction, public workouts, friend invites |
 | `PUT /v1/blobs/{sha256}?kind=<category>`, `GET /v1/blobs/{sha256}`, `POST /v1/blobs/missing` | Images |
 
