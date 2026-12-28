@@ -61,5 +61,8 @@ final class MomentMovesTests: XCTestCase {
         for (name, lines) in [("卧推", "卧推"), ("上斜哑铃卧推", "上斜哑\n铃卧推"), ("Bench Press", "Bench\nPress"), ("Incline Dumbbell Bench Press", "Incline Dumbbell\nBench Press"), ("Deadlift", "Deadlift")] {
             XCTAssertEqual(MomentMovesCard.twoLines(name), lines)
         }
+        // 四个字的平时不断，实在放不下才断
+        XCTAssertEqual(MomentMovesCard.twoLines("杠铃深蹲"), "杠铃深蹲")
+        XCTAssertEqual(MomentMovesCard.twoLines("杠铃深蹲", over: 3), "杠铃\n深蹲")
     }
 }

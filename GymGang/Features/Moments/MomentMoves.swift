@@ -101,7 +101,8 @@ struct MomentMovesCard: View {
                 names(row, columns) { $0 }
                 names(row, columns) { Self.length($0) > 8 ? Self.twoLines($0) : $0 }
                 names(row, columns) { Self.length($0) > 6 ? Self.twoLines($0) : $0 }
-                names(row, columns, Self.twoLines)
+                names(row, columns) { Self.twoLines($0) }
+                names(row, columns) { Self.twoLines($0, over: 3) }
                 Color.clear.frame(height: 0)
             }
         }
@@ -150,10 +151,10 @@ struct MomentMovesCard: View {
 
     /// 大约几个汉字宽
     private static func length(_ name: String) -> Double { name.reduce(0) { $0 + ($1.isASCII ? 0.55 : 1) } }
-    /// 从中间断成两行，尽量一样长。有空格的只在空格处断，单独一个英文词不断
-    static func twoLines(_ name: String) -> String {
+    /// 从中间断成两行，尽量一样长。有空格的只在空格处断，单独一个英文词不断；四个字的平时不断，小屏上字又大时才断
+    static func twoLines(_ name: String, over limit: Int = 4) -> String {
         let words = name.split(separator: " ")
-        guard words.count > 1 else { return name.count > 4 && name.contains(where: { !$0.isASCII }) ? "\(name.prefix((name.count + 1) / 2))\n\(name.dropFirst((name.count + 1) / 2))" : name }
+        guard words.count > 1 else { return name.count > limit && name.contains(where: { !$0.isASCII }) ? "\(name.prefix((name.count + 1) / 2))\n\(name.dropFirst((name.count + 1) / 2))" : name }
         let halves = (1..<words.count).map { (words[..<$0].joined(separator: " "), words[$0...].joined(separator: " ")) }
         return halves.min { max($0.0.count, $0.1.count) < max($1.0.count, $1.1.count) }.map { "\($0.0)\n\($0.1)" } ?? name
     }
