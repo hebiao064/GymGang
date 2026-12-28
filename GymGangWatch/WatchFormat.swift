@@ -14,8 +14,6 @@ enum WatchUnit: String {
         case .lb: 2.2046226218
         }
     }
-    /// 表冠转一格的重量
-    var step: Double { self == .kg ? 0.5 : 1 }
     func fromKg(_ kg: Double) -> Double { kg * perKg }
     func toKg(_ value: Double) -> Double { value / perKg }
     func number(_ kg: Double) -> String { plainNumber(fromKg(kg)) }
@@ -124,10 +122,10 @@ enum SetField: Hashable, CaseIterable {
         }
     }
 
-    func step(_ mode: WatchMode, unit: WatchUnit, isBarbell: Bool = false) -> Double {
+    /// weightStep：这个动作在手机上的刻度
+    func step(_ mode: WatchMode, unit: WatchUnit, weightStep: Double?) -> Double {
         switch self {
-        // 杠铃两边一起加片，和手机上的加减一样大
-        case .weight: isBarbell ? LoadStep.size(isPounds: unit == .lb, isJin: unit == .jin) : unit.step
+        case .weight: weightStep ?? LoadStep.standard(isPounds: unit == .lb, isJin: unit == .jin)
         case .reps: 1
         case .seconds: mode == .cardio ? 60 : 5
         case .distance: 0.1

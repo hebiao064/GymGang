@@ -68,6 +68,16 @@ struct VoiceInterpreter {
         static let plan = #"计划|以后|今后|每周|每个?星期|下周|长期|(周|星期|礼拜)[一二三四五六日天]|\b(from now on|for good|every week|next week|going forward|my plan|the plan|program)\b|\b(mon|tues|wednes|thurs|fri|satur|sun)days?\b|\b(push|pull|leg) day\b|[推拉腿]日"#
         static let yes = #"^\s*(嗯|对|好|好的|是|是的|可以|行|确认|确定|没错|没问题|改吧|就这样|yes|yeah|yep|ok|okay|sure|confirm|do it|go ahead)[，,。.!！\s]*(确认|改吧|好的|可以|please|do it|go ahead)?[。.!！]?\s*$"#
         static let no = #"^\s*(不|不用|不用了|不要|不改|不改了|不是|算了|取消|no|nope|never mind|cancel|don'?t)[，,。.!！\s]*(算了|不改了|取消|thanks)?[。.!！]?\s*$"#
+        // 整句只说要加减一点、没说多少，就是一格。「80 公斤 8 个，比上次重一点」不算
+        private static let bitBefore = #"^\s*((好|嗯|那|就|再|给我|帮我|把|重量|这组|这一组|下组|下一组|接下来|我|想|要)[，,\s]*)*"#, bitAfter = #"\s*一?(点|些|档|格)儿?(重量)?(吧|了)?[。.!！\s]*$"#
+        private static let aBit = #"(a (little|bit|notch)( bit)?( more)?( weight)?|some( more)? weight)\s*[.!]?\s*$"#, please = #"^\s*((ok|okay|please|can you|let'?s)[,\s]+)*"#
+        static let addBit = bitBefore + "(加上?|加重|升)" + bitAfter + "|" + please + #"(add|go up|up|bump (it|the weight) up|increase (it|the weight))( by)? "# + aBit   // l10n: 要听懂的说法
+        static let dropBit = bitBefore + "(减掉?|减轻|降低?)" + bitAfter + "|" + please + #"(go down|down|drop( it| the weight)?|take off|reduce (it|the weight)|lower (it|the weight))( by)? "# + aBit   // l10n: 要听懂的说法
+        static let heavier = bitBefore + "[重沉]" + bitAfter + "|" + please + #"(go |make it )?(a (little|bit) )?heavier\s*[.!]?\s*$"#   // l10n: 要听懂的说法
+        static let lighter = bitBefore + "轻" + bitAfter + "|" + please + #"(go |make it )?(a (little|bit) )?lighter\s*[.!]?\s*$"#   // l10n: 要听懂的说法
+        /// 「加一点，8 个」：前半句
+        static let someMore = #"(加|加上|加了|加重|加重了)\s*一?(点|些)儿?(重量)?|\badd(ed)? (a (little|bit)( more)?( weight)?|some( more)? weight)\b"#
+        static let someLess = #"(减|减了|减掉|减轻|减轻了)\s*一?(点|些)儿?(重量)?|\b(drop|dropped|took off|take off) (a (little|bit)( weight)?|some weight)\b"#
         static let aMinute = #"\b(another|a|one more|1 more)\s+minute\b"#
     }
 
@@ -80,7 +90,7 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
-        if let action = move(text) { return action }
+        if let action = move(text) ?? nudge(text) { return action }
         guard says(Say.plan, text) == nil, says(Say.change, text) == nil, says(Say.question, text) == nil, says(Say.correct, text) == nil, says(Say.add, text) == nil, says(Say.time, text) == nil,
               case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return nil }
         return .log(result, entry)
@@ -90,6 +100,25 @@ struct VoiceInterpreter {
     private func move(_ text: String) -> VoiceAction? {
         guard workout != nil, current != nil else { return nil }
         return says(Say.next, text) != nil ? .next : says(Say.setDone, text) != nil ? log(text) : nil
+    }
+
+    /// 整句话就是「加一点」「轻一点」：改接下来要做的那组
+    private func nudge(_ text: String) -> VoiceAction? {
+        guard let entry = current, entry.mode.usesReps, let set = TrainingFlow.pending(entry) else { return nil }
+        if says(Say.addBit, text) != nil { return .nudge(set, true) }
+        if says(Say.dropBit, text) != nil { return .nudge(set, false) }
+        // 辅助重量越大越轻松
+        if says(Say.heavier, text) != nil { return .nudge(set, entry.mode != .assisted) }
+        if says(Say.lighter, text) != nil { return .nudge(set, entry.mode == .assisted) }
+        return nil
+    }
+
+    /// 「加一点，8 个」写成「加 10 lb，8 个」，一点就是这个动作的一格。只说了次数才换，已经说了多重的不动
+    func spelledOut(_ text: String) -> String {
+        let up = says(Say.someMore, text)
+        guard let phrase = up ?? says(Say.someLess, text), let entry = mention(in: text)?.entry ?? current, let exercise = entry.exercise, entry.mode.usesReps, SpokenSetParser.saysOnlyReps(text.replacingCharacters(in: phrase, with: " ")) else { return text }
+        let unit = UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg
+        return text.replacingCharacters(in: phrase, with: "\(up == nil ? "减" : "加") \(PlateRack.text(exercise.step(unit))) \(unit == .jin ? "斤" : unit.rawValue) ")   // l10n: 要听懂的说法
     }
 
     /// 模型说要结束整次训练时再看一眼原话：只说了一组或一个动作做完，就不结束
@@ -109,7 +138,7 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
-        if let action = move(text) { return action }
+        if let action = move(text) ?? nudge(text) { return action }
         // 「上次卧推多重」里没有要记的东西
         if says(Say.question, text) != nil {
             guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mention(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }
@@ -159,6 +188,7 @@ struct VoiceInterpreter {
     }
 
     private func log(_ text: String) -> VoiceAction? {
+        let text = spelledOut(text)
         var named = mention(in: text)
         // 「肩推」是简称，训练里的「坐姿哑铃推举」也算
         if let name = named, name.exercise != nil, !name.isFull, let entry = entries.first(where: { $0.spokenNames.contains { $0.contains(name.said) } }) {

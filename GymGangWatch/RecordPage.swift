@@ -81,7 +81,7 @@ private struct SetPanel: View {
                 .accessibilityHint(tr("查看和调整所有组"))
             HStack(spacing: 5) {
                 ForEach(SetField.fields(for: mode), id: \.self) { field in
-                    ValueTile(field: field, mode: mode, unit: store.unit, isBarbell: plates != nil, values: set.values, isActive: isActive, focus: $focus) { value in
+                    ValueTile(field: field, mode: mode, unit: store.unit, weightStep: store.library.exercise(entry.key)?.step, values: set.values, isActive: isActive, focus: $focus) { value in
                         var v = set.values
                         field.write(value, to: &v, unit: store.unit)
                         training.setValues(v)
@@ -168,7 +168,7 @@ private struct ValueTile: View {
     let field: SetField
     let mode: WatchMode
     let unit: WatchUnit
-    let isBarbell: Bool
+    let weightStep: Double?
     let values: WatchValues
     let isActive: Bool
     let focus: FocusState<SetField?>.Binding
@@ -176,7 +176,13 @@ private struct ValueTile: View {
     @State private var crown = 0.0
 
     private var value: Double { field.value(values, unit: unit) }
-    private var step: Double { field.step(mode, unit: unit, isBarbell: isBarbell) }
+    private var step: Double { field.step(mode, unit: unit, weightStep: weightStep) }
+    /// 表冠从哪个数往上一格一格数。重量和手机一样在原来的数上直接加减：72.5 一格 10，上下是 82.5 和 62.5，最下面是 0
+    private var origin: Double {
+        guard field == .weight else { return 0 }
+        let rest = ((value * 100).rounded() / 100).truncatingRemainder(dividingBy: step)
+        return rest < 0.005 || step - rest < 0.005 ? 0 : rest - step
+    }
 
     var body: some View {
         VStack(spacing: -5) {
@@ -192,15 +198,17 @@ private struct ValueTile: View {
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focus.wrappedValue == field ? Color.brand : .clear, lineWidth: 2) }
         .contentShape(.rect)
         .focusable(isActive)
-        .digitalCrownRotation($crown, from: 0, through: field.maximum, by: step, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .digitalCrownRotation($crown, from: origin, through: field.maximum, by: step, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
         .focused(focus, equals: field)
         .focusEffectDisabled()
         .onTapGesture { focus.wrappedValue = field }
         .onAppear { crown = value }
         .onChange(of: crown) {
             // 数值可能不在刻度上（如 62.25）；差距超过半格才算转动过表冠
-            let snapped = (crown / step).rounded() * step
-            if abs(crown - value) > step * 0.6 { onChange(snapped) }
+            let snapped = origin + ((crown - origin) / step).rounded() * step
+            guard abs(crown - value) > step * 0.6 else { return }
+            onChange(max(0, snapped))
+            if snapped < 0 { crown = 0 }
         }
         .onChange(of: value) { if abs(crown - value) > step * 0.6 { crown = value } }
         .accessibilityElement(children: .ignore)

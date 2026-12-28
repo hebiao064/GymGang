@@ -2588,3 +2588,9 @@
 "在弹出的面板里点「微信」，再选朋友圈。" = "In the share sheet, tap WeChat, then choose Moments.";
 "这台手机没装微信。可以先存下这张图，或用别的方式分享。" = "WeChat isn’t installed on this iPhone. Save the image or share it another way.";
 "分享时用「%@」这个名字。" = "Shared as %@.";
+"每次加减多少 %@" = "Step size (%@)";
+"每次加减 %@" = "Step %@";
+"换一个刻度" = "Change the step";
+"恢复默认 %@" = "Reset to %@";
+"自己填" = "Custom";
+"%@改成 %@" = "%@ changed to %@";

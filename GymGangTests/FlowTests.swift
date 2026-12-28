@@ -67,13 +67,15 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(LoadStep.converted(0, toPounds: true, isBarbell: true), 0)
     }
 
-    func testStepsAreFivePoundsOrTwoAndAHalfKilos() {
-        XCTAssertEqual(LoadStep.size(isPounds: true), 5)
-        XCTAssertEqual(LoadStep.size(isPounds: false), 2.5)
+    /// 每个动作的刻度见 WeightStepTests
+    func testStepsAddStraightOn() {
+        XCTAssertEqual(LoadStep.standard(isPounds: true), 5)
+        XCTAssertEqual(LoadStep.standard(isPounds: false), 2.5)
         XCTAssertEqual(LoadStep.moved(135, up: true, step: 5), 140)
         XCTAssertEqual(LoadStep.moved(135, up: false, step: 5), 130)
-        XCTAssertEqual(LoadStep.moved(132.28, up: true, step: 5), 135, "先到整档")
-        XCTAssertEqual(LoadStep.moved(132.28, up: false, step: 5), 130)
+        XCTAssertEqual(LoadStep.moved(72.5, up: true, step: 10), 82.5, "不凑整")
+        XCTAssertEqual(LoadStep.moved(72.5, up: false, step: 10), 62.5)
+        XCTAssertEqual(LoadStep.moved(WeightUnit.lb.fromKg(WeightUnit.lb.toKg(72.5)), up: true, step: 10), 82.5, "换算误差不留下")
         XCTAssertEqual(LoadStep.moved(45, up: false, step: 5, floor: 45), 45, "不会比空杆轻")
         XCTAssertEqual(LoadStep.moved(2.5, up: false, step: 5), 0)
     }

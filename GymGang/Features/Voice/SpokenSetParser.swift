@@ -39,6 +39,12 @@ enum SpokenSetParser {
         tokens(text).contains { [.word(.kg), .word(.jin), .word(.lb), .word(.reps), .word(.perSide), .word(.perSideAfter)].contains($0) }
     }
 
+    /// 只有一个数，说的是几个，没说重量
+    static func saysOnlyReps(_ text: String) -> Bool {
+        let tokens = tokens(written(text, .weightReps)), numbers = tokens.filter { if case .number = $0 { true } else { false } }
+        return numbers.count == 1 && tokens.contains(.word(.reps)) && !tokens.contains { unit($0) != nil || [.word(.perSide), .word(.perSideAfter), .word(.plates), .word(.bar), .word(.bodyweight)].contains($0) }
+    }
+
     static func hasNumber(_ text: String) -> Bool { tokens(written(text, .weightReps)).contains { if case .number = $0 { true } else { false } } }
 
     /// 说到的数，不算几组和星期几

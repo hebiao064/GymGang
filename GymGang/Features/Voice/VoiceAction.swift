@@ -11,6 +11,8 @@ enum VoiceAction {
     /// plan 为空时按上次的成绩排，组数和手动加一样
     case add(Exercise, plan: [SetValues], startsNow: Bool, isGuess: Bool)
     case addSets(Int, WorkoutEntry)
+    /// 「加一点」「轻一点」：还没做的这组加减一下，和点加减号一样。true 是加
+    case nudge(SetEntry, Bool)
     case replace(WorkoutEntry, Exercise)
     case remove(WorkoutEntry)
     case setRest(Int, WorkoutEntry)
@@ -111,6 +113,7 @@ struct VoiceActionRunner {
         case .correct(let values, let set): .init(exercise: set.entry?.title ?? "", detail: tr("改成 \(summary([values], set.entry?.mode ?? .weightReps))"))
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
         case .addSets(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组"))
+        case .nudge(let set, let up): .init(exercise: set.entry?.title ?? "", detail: tr("\(set.entry.map { TrainingFlow.title(set, in: $0) } ?? "")改成 \(unit.text(nudged(set, up)))"))
         case .replace(let entry, let exercise): .init(exercise: entry.title, detail: tr("换成 \(exercise.displayName)"))
         case .remove(let entry): .init(exercise: entry.title, detail: tr("已从这次训练里删掉"))
         case .setRest(let seconds, let entry): .init(exercise: entry.title, detail: tr("组间休息") + spokenDuration(seconds))
@@ -121,6 +124,11 @@ struct VoiceActionRunner {
         case .finishWorkout: .init(exercise: workout.displayName, detail: tr("结束训练，保存已完成的 \(workout.completedSets.count) 组"))
         case .history(let exercise, let best): Self.history(exercise, best: best)
         }
+    }
+
+    private func nudged(_ set: SetEntry, _ up: Bool) -> Double {
+        let exercise = set.entry?.exercise
+        return TrainingFlow.nudged(set.weightKg, up: up, exercise, unit: unit, step: exercise?.step(unit) ?? LoadStep.standard(isPounds: unit == .lb, isJin: unit == .jin))
     }
 
     /// 从现在这个往后，下一个没做完的动作
@@ -197,6 +205,20 @@ struct VoiceActionRunner {
                 guard isHere(entry) else { return .init(false) }
                 for set in added.map({ rebuilt[$0] }) where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
                 return .done
+            }
+
+        case .nudge(let set, let up):
+            guard let entry = set.entry, isHere(entry), !set.isCompleted else { return nil }
+            // 后面同样重量的组会跟着改，撤销时一起改回来
+            let before = (entry.sets ?? []).map { (set: $0, kg: $0.weightKg) }
+            TrainingFlow.setWeight(nudged(set, up), of: set)
+            try? context.save()
+            let changes = before.filter { $0.set.weightKg != $0.kg }.map { (set: $0.set, old: $0.kg, new: $0.set.weightKg) }
+            return .init(note: note, entry: entry) {
+                let mine = changes.map { (set: rebuilt[$0.set], old: $0.old, new: $0.new) }.filter { $0.set.modelContext != nil && !$0.set.isDeleted && !$0.set.isCompleted && $0.set.weightKg == $0.new }
+                mine.forEach { $0.set.weightKg = $0.old }
+                try? context.save()
+                return mine.count == changes.count ? .done : mine.isEmpty ? .refused(.message(tr("这一组后来改过，没有撤销"))) : .partly
             }
 
         case .replace(let entry, let exercise):

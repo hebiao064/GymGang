@@ -246,6 +246,41 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(text(entry), ["✓62.5×6", "✓62.5×6", "62.5×10"])
     }
 
+    /// 「加一点」和点一下加减号一样，按这个动作的刻度，只改重量、不记成绩
+    func testABitMoreUsesTheStep() async throws {
+        let workout = try workout("bench_press", "seated_row"), bench = workout.sortedEntries[0], row = workout.sortedEntries[1]
+        for (said, kg) in [("加一点", "65"), ("再加一点重量吧。", "70"), ("重一点", "75"), ("减一点", "70"), ("下一组轻一点", "65"), ("add a little weight", "70"), ("Go lighter.", "65")] {
+            let note = try await logger.handle(said)
+            XCTAssertEqual(text(bench), Array(repeating: "\(kg)×10", count: 3), said)
+            XCTAssertEqual(note.detail, "第 1 组改成 \(kg) kg")
+        }
+        logger.undo()
+        XCTAssertEqual(text(bench), ["70×10", "70×10", "70×10"])
+        // 后来自己又改过，撤销不能盖掉
+        _ = try await logger.handle("加一点")
+        bench.sortedSets.forEach { $0.weightKg = 100 }
+        logger.undo()
+        XCTAssertEqual(text(bench), ["100×10", "100×10", "100×10"])
+        // 换个动作，刻度也换
+        logger.choose(row)
+        _ = try await logger.handle("加一点")
+        XCTAssertEqual(text(row), ["62.5×10", "62.5×10", "62.5×10"])
+    }
+
+    /// 「加一点，8 个」是做完了一组，比刚才重一格
+    func testABitMoreWithReps() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        _ = try await logger.handle("60公斤10个")
+        _ = try await logger.handle("加一点，做了8个")
+        XCTAssertEqual(text(entry), ["✓60×10", "✓65×8", "65×10"])
+        _ = try await logger.handle("比刚才轻，减了一点，6个")
+        XCTAssertEqual(text(entry).last, "✓60×6")
+        // 说了多重就听说的；休息加一点不是加重量
+        let interpreter = VoiceInterpreter(workout: entry.workout, current: entry, context: context)
+        for said in ["80公斤8个，加一点", "休息加一点", "加一点", "加5公斤8个", "以后卧推加一点"] { XCTAssertEqual(interpreter.spelledOut(said), said) }
+        XCTAssertEqual(interpreter.spelledOut("add a bit, 8 reps"), "加 5 kg , 8 reps")
+    }
+
     /// 相信用户说的：数字少见也直接记，再问要不要撤销
     func testLogsOddWeightRightAway() async throws {
         let entry = try workout("bench_press").sortedEntries[0]

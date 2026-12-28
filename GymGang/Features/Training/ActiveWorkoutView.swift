@@ -33,6 +33,10 @@ private struct TrainingView: View {
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
     @State private var editing = false
+    /// 正在直接输入重量、打开了选刻度的面板、正在自己填刻度
+    @State private var typesWeight = false
+    @State private var picksStep = false
+    @State private var typesStep = false
     @State private var nothingDone = false
     @State private var asksEnd = false
 
@@ -95,8 +99,11 @@ private struct TrainingView: View {
         .background { AlwaysDark().frame(width: 0, height: 0) }
         .onAppear { VoiceLogger.shared.openWorkout = workout }
         .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
-        .onChange(of: VoiceLogger.shared.logCount) { fixing = nil }
-        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in editing = true }
+        .onChange(of: VoiceLogger.shared.logCount) { (fixing, picksStep) = (nil, false) }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
+            editing = true
+            if !typesStep { picksStep = false }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { _ in editing = false }
         .sensoryFeedback(.success, trigger: workout.completedSets.count) { $0 < $1 }
         .task(id: logged) {
@@ -182,7 +189,7 @@ private struct TrainingView: View {
             }
             .padding(.top, 32)
         case .set(let set, let entry):
-            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry)) { pick in
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), typesWeight: $typesWeight, picksStep: $picksStep) { pick in
                 select(pick, in: entry)
             } onSettings: {
                 sheet = .settings(entry)
@@ -224,7 +231,15 @@ private struct TrainingView: View {
 
     private func bottomBar(_ page: Page) -> some View {
         VStack(spacing: 10) {
-            if editing {
+            if typesWeight || picksStep, case .set(_, let entry) = page, let exercise = entry.exercise {
+                StepPanel(exercise: exercise, unit: unit, isTyping: editing, isCustom: Binding { typesStep } set: {
+                    typesStep = $0
+                    if $0 { picksStep = true }
+                }) {
+                    TrainingKeyboard.hide()
+                    picksStep = false
+                }
+            } else if editing {
                 HStack {
                     Spacer()
                     Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") { TrainingKeyboard.hide() }.buttonStyle(.pill)
@@ -263,6 +278,7 @@ private struct TrainingView: View {
         .background(isSetPage(page) ? Color.tray : .page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(.snappy, value: logged)
+        .animation(.snappy(duration: 0.2), value: picksStep)
     }
 
     /// 接着做同一个动作、或者都做完了，就不提示：上面那排已经打了勾，点它就能改。多出这一条会把加减组的按钮顶走，容易点错
@@ -373,7 +389,7 @@ private struct TrainingView: View {
 
     private func select(_ set: SetEntry, in entry: WorkoutEntry) {
         TrainingKeyboard.hide()
-        logged = nil
+        (logged, picksStep) = (nil, false)
         // 没做的组按顺序来，点了也只是回到该做的那组
         fixing = set.isCompleted ? set : nil
         if !set.isCompleted, VoiceLogger.shared.current(in: workout) !== entry { VoiceLogger.shared.choose(entry) }
@@ -382,7 +398,7 @@ private struct TrainingView: View {
     private func delete(_ set: SetEntry, from entry: WorkoutEntry) {
         TrainingKeyboard.hide()
         if set === fixing { fixing = nil }
-        logged = nil
+        (logged, picksStep) = (nil, false)
         if SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
         WorkoutService.remove(set, from: entry, in: context)
         try? context.save()

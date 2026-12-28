@@ -275,11 +275,16 @@ final class WatchTests: XCTestCase {
                                               start: Date(), weekdays: Set(1...7), autoPostpone: true, in: context)
 
         defaults.set("0.5,25", forKey: PlateRack.key(isPounds: false))
+        WeightStep.choose(1.25, for: try XCTUnwrap(context.exercisesByKey()["lat_pulldown"]), unit: .kg, in: defaults)
         let library = WatchLibraryBuilder.make(in: context, defaults: defaults)
         // 手表画杠铃片要用
         XCTAssertNotNil(library.exercise("bench_press")?.bar)
         XCTAssertNil(library.exercise("db_fly")?.bar)
         XCTAssertEqual(library.missingPlates, "0.5,25")
+        // 表冠一格和手机上点一下一样大
+        XCTAssertEqual(library.exercise("bench_press")?.step, 5)
+        XCTAssertEqual(library.exercise("lat_pulldown")?.step, 1.25, "用户自己选过的")
+        XCTAssertNil(library.exercise("db_fly")?.step, "通用的不用带")
         XCTAssertEqual(library.routines.map(\.name), ["推日"])
         XCTAssertEqual(library.exercise("bench_press")?.last.map(\.weightKg), [80, 85])
         XCTAssertEqual(library.recentKeys, ["bench_press"])

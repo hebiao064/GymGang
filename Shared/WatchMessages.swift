@@ -89,6 +89,8 @@ struct WatchExercise: Codable, Hashable, Identifiable {
     var last: [WatchValues] = []
     /// 杠铃动作的杆重（kg），手表据此画杠铃片
     var bar: Double?
+    /// 加减一下变多少，按 WatchLibrary.unit。空的是通用的 5 磅 / 2.5 公斤
+    var step: Double?
     var id: String { key }
     var displayName: String { trName(name) }
 }

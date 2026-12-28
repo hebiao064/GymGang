@@ -6,6 +6,7 @@ struct SetPage: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(TrainingPref.recordRPE) private var recordRPE = false
     @AppStorage(TrainingPref.countdown) private var countdown = true
+    @StepSizes private var stepSizes
     @Environment(RestTimer.self) private var timer
     @Bindable var set: SetEntry
     @Bindable var entry: WorkoutEntry
@@ -15,6 +16,10 @@ struct SetPage: View {
     let width: CGFloat
     let previous: SetValues?
     let superset: String?
+    /// 正在直接输入重量
+    @Binding var typesWeight: Bool
+    /// 打开了选刻度的面板
+    @Binding var picksStep: Bool
     let onPick: (SetEntry) -> Void
     let onSettings: () -> Void
     let onDemo: () -> Void
@@ -129,7 +134,7 @@ struct SetPage: View {
             VStack(spacing: 0) {
                 HStack(alignment: .lastTextBaseline, spacing: 4) {
                     if mode != .weightReps, set.weightKg > 0 { Text(mode == .assisted ? "−" : "+").font(.din(fixed: isShort ? 32 : 44)).accessibilityHidden(true) }
-                    BigWeightField(kg: Binding(get: { set.weightKg }, set: { TrainingFlow.setWeight($0, of: set) }), size: height, room: room - 16 - 44 - (mode == .weightReps ? 0 : 22))
+                    BigWeightField(kg: Binding(get: { set.weightKg }, set: { TrainingFlow.setWeight($0, of: set) }), size: height, room: room - 16 - 44 - (mode == .weightReps ? 0 : 22), isTyping: $typesWeight)
                     Button(action: onUnit) {
                         HStack(spacing: 2) {
                             Text(unit.label)
@@ -146,7 +151,7 @@ struct SetPage: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                Stepper2(step: stepText, downLabel: tr("减少 \(stepText) \(unit.label)"), upLabel: tr("增加 \(stepText) \(unit.label)")) { move($0) }
+                Stepper2(step: stepText, downLabel: tr("减少 \(stepText) \(unit.label)"), upLabel: tr("增加 \(stepText) \(unit.label)"), onStep: entry.exercise == nil ? nil : { pickStep() }) { move($0) }
             }
             .padding(8)
             .well()
@@ -167,15 +172,15 @@ struct SetPage: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    private var stepSize: Double { LoadStep.size(isPounds: unit == .lb, isJin: unit == .jin) }
-    private var stepText: String { PlateRack.text(stepSize) }
+    private var stepText: String { PlateRack.text(stepSizes(entry.exercise, unit)) }
 
     private func move(_ up: Bool) {
-        let bar = load.kind == .barbell ? unit.fromKg(BarWeight.current(for: .barbell, unit: unit)) : 0
-        let value = unit.fromKg(set.weightKg)
-        // 杠铃从空杆开始加
-        let next = up && value < bar - 0.01 ? bar : LoadStep.moved(value, up: up, step: stepSize, floor: bar)
-        TrainingFlow.setWeight(unit.toKg(next), of: set)
+        picksStep = false
+        TrainingFlow.setWeight(TrainingFlow.nudged(set.weightKg, up: up, entry.exercise, unit: unit, step: stepSizes(entry.exercise, unit)), of: set)
+    }
+    private func pickStep() {
+        TrainingKeyboard.hide()
+        picksStep.toggle()
     }
 
     // MARK: 计时和有氧
@@ -484,16 +489,28 @@ struct Stepper2: View {
     var canGoDown = true
     /// 加减组一下只变一组，按久了也不连着变
     var repeats = true
+    /// 点中间的数，换一个刻度
+    var onStep: (() -> Void)?
     let action: (Bool) -> Void
     @State private var taps = 0
 
     var body: some View {
         HStack(spacing: 0) {
             button("minus", downLabel, false)
-            Text(step).font(.din(14, relativeTo: .footnote)).foregroundStyle(Color.ink2).lineLimit(1).fixedSize().accessibilityHidden(true)
+            Text(step).font(.din(onStep == nil ? 14 : 17, relativeTo: .footnote)).foregroundStyle(onStep == nil ? Color.ink2 : .link).lineLimit(1).fixedSize().accessibilityHidden(true)
             button("plus", upLabel, true)
         }
         .frame(height: 46)
+        // 盖在中间，加减号还在原来的位置，不变小
+        .overlay {
+            if let onStep {
+                Button(action: onStep) { Color.clear.frame(width: 46).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("每次加减 \(step)"))
+                    .accessibilityHint(tr("换一个刻度"))
+                    .accessibilityIdentifier("weightStep")
+            }
+        }
         .background { KeyCap(radius: 14) }
         .padding(.bottom, 3)
         .sensoryFeedback(.selection, trigger: taps)
@@ -518,6 +535,7 @@ struct Stepper2: View {
 private struct BigWeightField: View {
     @Binding var kg: Double
     let size: CGFloat, room: CGFloat
+    @Binding var isTyping: Bool
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -532,7 +550,10 @@ private struct BigWeightField: View {
             .onChange(of: text) { if focused, let value = unit.parse(text) { kg = value } }
             .onChange(of: kg) { if !focused { text = unit.number(kg) } }
             .onChange(of: unit) { text = unit.number(kg) }
-            .onChange(of: focused) { text = focused && kg == 0 ? "" : unit.number(kg) }
+            .onChange(of: focused) {
+                text = focused && kg == 0 ? "" : unit.number(kg)
+                isTyping = focused
+            }
     }
 }
 private struct BigRepsField: View {

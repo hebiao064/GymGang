@@ -74,6 +74,14 @@ enum TrainingFlow {
         set.weightKg = kg
     }
 
+    /// 点一下加减号之后是多少 kg。训练页和语音里的「加一点」都按这个动作的刻度走
+    static func nudged(_ kg: Double, up: Bool, _ exercise: Exercise?, unit: WeightUnit, step: Double) -> Double {
+        let isBarbell = exercise?.equipment == .barbell && exercise?.mode != .assisted
+        let bar = isBarbell ? unit.fromKg(BarWeight.current(for: .barbell, unit: unit)) : 0, value = unit.fromKg(kg)
+        // 杠铃从空杆开始加
+        return unit.toKg(up && value < bar - 0.01 ? bar : LoadStep.moved(value, up: up, step: step, floor: bar))
+    }
+
     /// 换过几次磅和公斤。撤销语音记的组时，用来分清重量是换算过还是用户改的
     private(set) static var conversions = 0
 

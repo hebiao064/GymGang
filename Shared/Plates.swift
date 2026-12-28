@@ -88,12 +88,12 @@ enum PlateRack {
 
 /// 加减重量和换单位。都用显示的数字，不是 kg
 enum LoadStep {
-    static func size(isPounds: Bool, isJin: Bool = false) -> Double { isPounds || isJin ? 5 : 2.5 }
+    /// 没有特别规定时加减一下变多少。每个动作自己的见 WeightStep
+    static func standard(isPounds: Bool, isJin: Bool = false) -> Double { isPounds || isJin ? 5 : 2.5 }
 
-    /// 加减一档。数字不在整档上时（多半是从另一种单位换来的）先到最近的整档
+    /// 加减一下。原来是多少就在那个数上加减，不凑整：72.5 加 10 就是 82.5。只去掉两位小数以下的换算误差
     static func moved(_ value: Double, up: Bool, step: Double, floor: Double = 0) -> Double {
-        let half = step / 2, isOnGrid = abs(value / half - (value / half).rounded()) < 0.004
-        let next = isOnGrid ? ((value / half).rounded() * half) + (up ? step : -step) : (up ? (value / step).rounded(.up) : (value / step).rounded(.down)) * step
+        let next = ((value + (up ? step : -step)) * 100).rounded() / 100
         return max(min(floor, value), max(0, next))
     }
 

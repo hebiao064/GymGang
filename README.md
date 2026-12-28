@@ -14,6 +14,8 @@ The second screen shows 165 lb. With a 45 lb bar, that’s a 45 and a 15 on each
 
 You don’t have to go in order. Today’s exercises sit in a row near the bottom. Tap one to switch, and unfinished sets wait for you. After a set each of bench and triceps, the rest screen offers to alternate them. Accept once and it switches back and forth for you.
 
+You choose how much − and + change the weight. Tap the weight, or the number between the two buttons. Lifts you load on both sides, like bench, start at 10 lb. Cables and dumbbells start at 5 lb. Each exercise keeps its own step, with pounds and kilograms remembered separately.
+
 Add or drop a set right under the weight. In a free workout, each strength exercise starts with five sets, and sets you don’t do aren’t counted. When everything is done, GymGang waits for you to add another exercise or end the workout.
 
 Start with a built-in plan or make one for the equipment you have. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.

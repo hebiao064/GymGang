@@ -299,7 +299,7 @@ final class VoiceLogger {
         if question == nil, let action = interpreter.plain(text) { return Heard(text: text, steps: [.ready(action)]) }
         guard let cloud = cloud() else { return Heard(text: text, steps: [.ready(try await understandHere(texts, interpreter))]) }
         do {
-            let commands = try await cloud.commands(prompt(text, question, interpreter))
+            let commands = try await cloud.commands(prompt(interpreter.spelledOut(text), question, interpreter))
             UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
             return Heard(text: text, steps: commands.map { .command($0) })
         } catch {
