@@ -938,7 +938,6 @@ final class GymGangUITests: XCTestCase {
         caption.tap()
         caption.typeText(words)
         app.buttons["收起键盘"].tap()
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '10 分钟'")).firstMatch.exists, "名字没确认过，不会自动发")
         snap("summary-post")
         // 昵称可能是登录时带来的真名，第一次发之前要确认
         let named = app.alerts["用什么名字发？"]
@@ -1010,6 +1009,47 @@ final class GymGangUITests: XCTestCase {
         sleep(3)
         seen = try await posts()
         XCTAssertEqual(seen.map { $0["scope"] as? String }, ["friends"], "只发一条，只给朋友")
+    }
+
+    /// 没点就离开：服务器上什么都没有；回来还在这一页，点了「结束并分享」才发到默认的范围
+    @MainActor
+    func testLeavingPostsNothing() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let login = "ui-\(UUID().uuidString.prefix(8))", me = try await Person(login, name: "测试员")
+        // 自己的动态里，排着还没公开的也会列出来
+        func scopes() async throws -> [String] { (try await me.call("GET", "/v1/moments/people/\(me.id)/posts")["posts"] as? [[String: Any]] ?? []).compactMap { $0["scope"] as? String } }
+
+        let app = summary(as: login, "-moments.autoPost", "YES", "-moments.autoScope", "friends")
+        XCTAssertTrue(app.buttons["朋友"].firstMatch.isSelected, "先选好默认的")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自动发'")).firstMatch.exists)
+        snap("summary-default-friends")
+        XCUIDevice.shared.press(.home)
+        sleep(6)
+        var seen = try await scopes()
+        XCTAssertEqual(seen, [], "没点就不发，也不排队")
+        app.activate()
+        let share = app.buttons["finishAndShare"]
+        XCTAssertTrue(share.waitForExistence(timeout: wait))
+        share.tap()
+        let named = app.alerts["用什么名字发？"]
+        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        for _ in 0..<10 where seen.isEmpty { sleep(1); seen = try await scopes() }
+        XCTAssertEqual(seen, ["friends"])
+    }
+
+    /// 「我的 → 朋友圈」：只剩默认分享给谁，没有自动发的开关
+    @MainActor
+    func testMomentSettings() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        for (name, args, title) in [("zh", ["-appLanguage", "zh"], "默认分享给谁"), ("en", ["-appLanguage", "en"], "Default audience"), ("zh-large", ["-appLanguage", "zh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"], "默认分享给谁")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "YES", "-screen", "momentSettings", "-server", Self.server, "-devLogin", "ui-layout"] + args
+            app.launch()
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: wait))
+            XCTAssertFalse(app.switches["autoPost"].exists)
+            snap("moment-settings-\(name)")
+        }
     }
 
     /// 没登录：「结束并分享」请人登录，不登录也能回来点「结束」

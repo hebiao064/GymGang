@@ -2240,10 +2240,8 @@
 "最近三天" = "Last 3 days";
 "最近一个月" = "Last month";
 "最近半年" = "Last 6 months";
-"练完自动发" = "Post workouts automatically";
-"没点按钮就离开，10 分钟后自动发。不想发就点「结束」" = "If you leave without tapping a button, your results are posted after 10 minutes. Tap Finish to skip.";
-"想发的那次，点「结束并分享」" = "To post one, tap Finish & share";
-"自动发到" = "Post to";
+"默认分享给谁" = "Default audience";
+"练完点「结束并分享」才会发，每次都可以换。" = "Workouts are posted only when you tap Finish & share. You can pick a different audience each time.";
 "允许看多久以前的" = "How far back friends can see";
 "发到广场的不受影响。" = "Public posts aren’t affected.";
 "朋友圈" = "Moments";
@@ -2306,8 +2304,7 @@
 "看总结" = "See summary";
 "今天没安排" = "Nothing planned today";
 "下次是%@，%@" = "Next: %2$@, %1$@";
-"练完自动发到%@" = "Posts to %@";
-"练完不自动发" = "Off";
+"默认分享到%@" = "Default: %@";
 "杠铃和片" = "Bars and plates";
 "杆 %@ %@" = "Bar %@ %@";
 "语音" = "Voice";
@@ -2346,7 +2343,6 @@
 "改好了" = "Save changes";
 "停" = "Stop";
 "%@记上了，%@" = "%@ logged, %@";
-"10 分钟后发到%@，只有训练成绩。点开可以改，也可以不发。" = "Posting your results to %@ in 10 minutes. Open to edit or skip the post.";
 "有哪些片" = "Available plates";
 "杠铃杆" = "Barbell";
 "你的健身房有哪些片" = "Plates at your gym";
@@ -2404,7 +2400,7 @@
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
 "再来一组" = "One more set";
 "取消##unlike" = "Unlike";
-"登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。点「结束」只保存，不会发。什么都没点就离开，或者在手表、锁屏上结束的，默认 10 分钟后自动发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片；自动发的只有训练，不带文字和照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成只给朋友看或不自动发，也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. Finish only saves the workout and never posts it. If you leave without tapping either button, or finish on your watch or the lock screen, the workout is posted automatically after 10 minutes unless you turn this off. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Automatic posts contain only the workout, without text or photos. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can post only to friends or turn this off, and you can delete posts at any time.";
+"登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。点「结束」、什么都没点就离开，或者在手表、锁屏上结束的，都只保存，不会发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成默认只给朋友看，发出去的也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. If you tap Finish, leave without tapping either button, or finish on your watch or the lock screen, the workout is only saved, never posted. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can make friends the default audience, and you can delete posts at any time.";
 "服务器版本太旧，还没有朋友圈。更新服务器后就能用。" = "This server is too old for Moments. It will work once the server is updated.";
 /* 由谁听懂：Apple 本机、Claude、GPT */
 "由谁听懂" = "Understood by";
@@ -2506,8 +2502,6 @@
 "我们会尽快查看。不想再看到 TA，可以加入黑名单。" = "We’ll look into it soon. Block them if you don’t want to see them again.";
 "写点心得，只有自己看得到…" = "Add notes, only visible to you…";
 "用上训练里写的心得" = "Use my workout notes";
-"这条已经在朋友圈里改过，这里不会再动它。" = "You already edited this post in Moments, so nothing here will change it.";
-"没点按钮就离开，10 分钟后会自动发到%@，只有训练成绩，不带文字和照片。" = "If you leave without tapping a button, your results are posted to %@ after 10 minutes, without text or photos.";
 "训练##tab" = "Train";
 "我的##templates" = "Mine";
 "动作库" = "Exercises";

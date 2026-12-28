@@ -5,7 +5,7 @@ struct MomentCompose: Identifiable {
     var id = UUID()
     var text = "", card: MomentCard?, photos: [MomentPhoto] = []
     var scope = MomentPref.scope, people: [String] = [], mentions: [MomentPerson] = []
-    var at: Date?, publishAt: Date?
+    var at: Date?
     var isEditing = false
     /// 点相机进来的，先打开相册
     var picksPhotos = false
@@ -16,13 +16,12 @@ struct MomentCompose: Identifiable {
     init(_ post: MomentPost) {
         (id, text, card, photos) = (UUID(uuidString: post.id) ?? UUID(), post.text, post.card, post.photos)
         (scope, people, mentions, at, isEditing) = (post.scope, post.people, post.mentions, post.date, true)
-        publishAt = post.publishesAt.map { Date(ms: $0) }
         let others = post.comments.contains { $0.author.id != post.author.id || $0.replyTo.map { $0.id != post.author.id } ?? false }
         staysPrivate = post.scope != .everyone && (post.likes.count > (post.likes.mine ? 1 : 0) || others || post.commentCount > post.comments.count)
     }
     init(_ item: MomentOutbox.Item) {
         (id, text, card, photos) = (item.id, item.text, item.card, item.photos)
-        (scope, people, mentions, at, publishAt, isEditing) = (item.scope, item.people, item.mentions, item.at, item.publishAt, true)
+        (scope, people, mentions, at, isEditing) = (item.scope, item.people, item.mentions, item.at, true)
     }
     /// 选朋友的两种要先选人
     var needsPeople: Bool { (scope == .only || scope == .except) && people.isEmpty }
@@ -117,7 +116,7 @@ struct MomentComposeView: View {
     private func send() {
         guard !compose.isEmpty, !compose.needsPeople else { return }
         guard MomentStore.shared.hasName else { return isNaming = true }
-        MomentStore.shared.send(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date(), publishAt: compose.publishAt))
+        MomentStore.shared.send(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date()))
         dismiss()
     }
 }

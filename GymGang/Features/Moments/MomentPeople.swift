@@ -403,30 +403,16 @@ struct MomentNoticesView: View {
 
 /// 「我的 → 朋友圈」
 struct MomentSettingsView: View {
-    @AppStorage(MomentPref.autoPost) private var isAuto = true
-    @AppStorage(MomentPref.autoScope) private var scope = MomentScope.everyone
+    @AppStorage(MomentPref.defaultScope) private var scope = MomentScope.everyone
     private var store: MomentStore { .shared }
     private static var ranges: [(Int, String)] { [(3, tr("最近三天")), (30, tr("最近一个月")), (180, tr("最近半年")), (0, tr("全部"))] }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                RowGroup {
-                    Toggle(isOn: $isAuto.animation()) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(tr("练完自动发")).fontWeight(.medium)
-                            Text(isAuto ? tr("没点按钮就离开，10 分钟后自动发。不想发就点「结束」") : tr("想发的那次，点「结束并分享」")).font(.footnote).foregroundStyle(Color.ink2)
-                        }
-                    }
-                    .tint(Color.brand)
-                    .frame(minHeight: 66)
-                    .padding(.horizontal, 16)
-                    .accessibilityIdentifier("autoPost")
-                }
-                if isAuto {
-                    SmallHeader(tr("自动发到"))
-                    RowGroup { ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } } }
-                }
+                SmallHeader(tr("默认分享给谁"))
+                RowGroup { ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } } }
+                Text(tr("练完点「结束并分享」才会发，每次都可以换。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 16).padding(.top, 10)
                 ShareRoutinesSetting()
                 if let me = store.me {
                     SmallHeader(tr("允许看多久以前的"))

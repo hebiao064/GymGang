@@ -11,7 +11,6 @@ extension AccountAPI {
     }
     struct PostBody: Encodable, Sendable {
         var text: String, card: MomentCard?, scope: MomentScope, people: [String], mentions: [String], photos: [MomentPhoto], at: Int
-        var delay: Int?
     }
     enum Target: Sendable {
         case post(String), comment(String), person(String)

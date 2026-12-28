@@ -28,7 +28,7 @@ Under **Profile → Voice**, you can choose Claude or GPT to handle several chan
 
 Your API key stays in this iPhone’s Keychain, excluded from sync and backups. The phone sends the transcript, current workout, plan and exercise list directly to the provider. It leaves out the recording, body measurements, food log, name and account details.
 
-**Finish & share posts the workout to Moments, publicly by default,** including the weight and reps of every set. Finish only saves it. If you’re signed in and leave without tapping either, it’s posted after 10 minutes unless you turn that off. You can also share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
+**Finish & share posts the workout to Moments, publicly by default,** including the weight and reps of every set. If you tap Finish, or leave without tapping either, it’s only saved. You can also share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
 
 The food log is off by default. Nutrition and calorie estimates are approximate. GymGang doesn’t provide medical advice.
 

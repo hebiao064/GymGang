@@ -185,7 +185,7 @@ struct RootView: View {
         if !opensWorkout { session.presented = context.activeWorkout }
     }
 
-    /// 总结页上什么都没点就离开过：没过十分钟就回到总结页，过了就算完成
+    /// 总结页上什么都没点就离开过：没过十分钟就回到总结页，过了就算结束，只保存
     private func finishOrResume() {
         guard let id = FinishFlow.shared.draft?.workoutID else { return }
         if let workout = FinishFlow.shared.restore(in: context) { if session.presented == nil { session.presented = workout } } else if session.presented?.id == id { session.presented = nil }

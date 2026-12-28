@@ -43,7 +43,7 @@ private struct StartTrainingModifier: ViewModifier {
 extension Session {
     func start(_ request: StartRequest, in context: ModelContext) {
         RestTimer.requestPermission()
-        if let last = context.activeWorkout, FinishFlow.shared.isFinishing(last) { FinishFlow.shared.complete(last, in: context, .next) }
+        if let last = context.activeWorkout, FinishFlow.shared.isFinishing(last) { FinishFlow.shared.complete(last, in: context, .save) }
         presented = switch request {
         case .free: WorkoutService.start(routine: nil, in: context)
         case .exercise(let exercise): WorkoutService.start(with: exercise, in: context)

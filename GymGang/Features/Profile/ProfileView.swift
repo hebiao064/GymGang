@@ -11,8 +11,7 @@ struct ProfileView: View {
     @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
     @AppStorage(Pref.coachEnabled) private var coachEnabled = false
     @AppStorage(Pref.dietEnabled) private var dietEnabled = false
-    @AppStorage(MomentPref.autoPost) private var isAutoPosting = true
-    @AppStorage(MomentPref.autoScope) private var scope = MomentScope.everyone
+    @AppStorage(MomentPref.defaultScope) private var scope = MomentScope.everyone
     @State private var totals: ProfileTotals?
     @State private var weightKg: Double?
     /// 数据保存后加一，触发重新统计
@@ -43,7 +42,7 @@ struct ProfileView: View {
                                 NavigationLink(value: MomentRoute.person(me)) { label(tr("我发过的"), "square.stack", "") }.buttonStyle(.plain)
                                 Divider()
                             }
-                            row(tr("朋友圈"), "camera.aperture", isAutoPosting ? tr("练完自动发到\(scope.title)") : tr("练完不自动发")) { MomentSettingsView() }
+                            row(tr("朋友圈"), "camera.aperture", tr("默认分享到\(scope.title)")) { MomentSettingsView() }
                             Divider()
                         }
                         row(tr("杠铃和片"), "dumbbell", tr("杆 \(unit.number(BarWeight.current(for: .barbell, unit: unit))) \(unit.label)")) { GymEquipmentView() }

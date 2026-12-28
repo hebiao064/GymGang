@@ -12,7 +12,7 @@ final class MomentOutbox {
         var scope = MomentScope.everyone, people: [String] = [], mentions: [MomentPerson] = []
         var photos: [MomentPhoto] = []
         var at = Date()
-        /// 到这个时间别人才看得到；空表示马上
+        /// 只有旧版存下的才有：没点按钮就离开，到这个时间自动公开
         var publishAt: Date?
         var isDeletion = false
         /// 改改才能发的错误；断网不算，会自己重试
@@ -27,12 +27,25 @@ final class MomentOutbox {
     @ObservationIgnored private let file: String
     /// 现在登录的人
     @ObservationIgnored var userID = { AccountStore.shared.profile?.id ?? "" }
+    @ObservationIgnored var api = { AccountStore.shared.signedIn }
     /// 成功后更新页面
     @ObservationIgnored var published: ((MomentPost) -> Void)?
 
     init(file: String = "moments-outbox.json") {
         self.file = file
-        items = AccountFiles.read([Item].self, file) ?? []
+        let saved = AccountFiles.read([Item].self, file) ?? []
+        items = saved.compactMap { Self.withoutAutomatic($0) }
+        if items != saved { save() }
+    }
+
+    /// 旧版排着自动发的不再发。没到时间的可能已经传上去了，去撤回来；过了时间的要么已经公开，要么没传上去，都不用管。
+    /// 自己在朋友圈里改过文字、照片或名单的，是点过「发表」的，照发
+    private static func withoutAutomatic(_ item: Item) -> Item? {
+        guard let publishAt = item.publishAt else { return item }
+        var item = item
+        item.publishAt = nil
+        if !item.text.isEmpty || !item.photos.isEmpty || !item.people.isEmpty || !item.mentions.isEmpty { return item }
+        return publishAt > Date() ? Item(id: item.id, userID: item.userID, isDeletion: true) : nil
     }
 
     func item(_ postID: String) -> Item? { items.first { $0.postID == postID && !$0.isDeletion } }
@@ -75,7 +88,8 @@ final class MomentOutbox {
 
     func send() {
         guard running == nil else { needsAnotherRound = true; return }
-        guard let user = AccountStore.shared.profile?.id, let api = AccountStore.shared.signedIn, items.contains(where: { $0.userID == user && $0.failure == nil }) else { return }
+        let user = userID()
+        guard !user.isEmpty, let api = api(), items.contains(where: { $0.userID == user && $0.failure == nil }) else { return }
         // 刚锁屏时也要把手上的发完
         let background = UIApplication.shared.beginBackgroundTask()
         running = Task {
@@ -95,8 +109,7 @@ final class MomentOutbox {
                     for sha in item.photos.flatMap({ [$0.sha, $0.thumb] }) {
                         if let data = Self.localPhoto(sha) { try await api.uploadMoment(data, sha: sha) }
                     }
-                    let delay = item.publishAt.map { Int($0.timeIntervalSinceNow.rounded(.up)) } ?? 0
-                    let post = try await api.publish(item.postID, .init(text: item.text, card: item.card, scope: item.scope, people: item.people, mentions: item.mentions.map(\.id), photos: item.photos, at: item.at.ms, delay: delay > 0 ? delay : nil))
+                    let post = try await api.publish(item.postID, .init(text: item.text, card: item.card, scope: item.scope, people: item.people, mentions: item.mentions.map(\.id), photos: item.photos, at: item.at.ms))
                     // 发的过程中又改了，这次的结果就不算数
                     if items.contains(item) { published?(post) }
                 }
