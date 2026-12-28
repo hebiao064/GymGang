@@ -21,15 +21,19 @@ struct RestActivityAttributes: ActivityAttributes {
     }
     struct Voice: Codable, Hashable {
         enum Phase: String, Codable {
-            case listening, check, logged, failed
-            /// 做完了但不能撤销，或者是在回答问题
+            case listening, failed
+            /// 做好了，正在问要不要撤销
+            case logged
+            /// 过了撤销时间，或者是在回答问题
             case answer
         }
         var phase: Phase
-        /// 听到的话、要确认的事、做了什么或失败原因
+        /// 听到的话、做了什么或失败原因
         var text: String
         /// 说的是哪个动作
         var exercise: String?
+        /// 问到什么时候为止
+        var until: Date?
     }
     var workoutName: String
     var startedAt: Date

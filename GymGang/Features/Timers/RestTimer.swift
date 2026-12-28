@@ -70,6 +70,11 @@ final class RestTimer {
         run(rest)
     }
 
+    /// 撤销时回到原来的休息；已经过了时间就不再继续
+    func resume(_ rest: Rest?) {
+        if let rest, Self.isAlive(rest, now: Date()) { run(rest) } else { stop() }
+    }
+
     func stop() {
         clear()
         Self.removeNotifications()

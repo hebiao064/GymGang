@@ -21,8 +21,8 @@ enum SpokenSetParser {
         var sets: [SetValues]
         /// 说了「热身」「力竭」之类才有
         var kind: SetKind?
-        /// 数字和平时差得远，或者漏说了次数，先给用户看一眼再记
-        var needsCheck = false
+        /// 数字和平时差得远，或者漏说了次数：多等一会儿，或者换一种听写结果
+        var isUnsure = false
     }
 
     /// 听不出重量、次数，也不是「再来一组」「做完了」时返回 nil
@@ -30,7 +30,7 @@ enum SpokenSetParser {
         var builder = Builder(context: context)
         let (tokens, isOdd) = collapsePerSide(tokens(written(text, context.mode)), context)
         var result = builder.run(quantities(tokens, context))
-        if isOdd { result?.needsCheck = true }
+        if isOdd { result?.isUnsure = true }
         return result
     }
 
@@ -508,7 +508,7 @@ enum SpokenSetParser {
                 items = [current]
             }
             let previous = context.last ?? context.planned
-            var needsCheck = false
+            var isUnsure = false
             var sets: [SetValues] = []
             for item in items {
                 // 「休息两分钟」里只有时间，不是做了一组
@@ -522,12 +522,12 @@ enum SpokenSetParser {
                 if let meters = item.distance { set.distanceMeters = meters }
                 guard set.isFilled(context.mode) else { return nil }
                 // 只说了重量，次数是按计划猜的
-                if context.mode.usesReps, item.reps == nil, item.hasLoad, !isSame { needsCheck = true }
-                if isUnusual(set) { needsCheck = true }
+                if context.mode.usesReps, item.reps == nil, item.hasLoad, !isSame { isUnsure = true }
+                if isUnusual(set) { isUnsure = true }
                 sets += Array(repeating: set, count: min(20, max(1, item.count ?? 1)))
             }
-            if sets.count > 10 { needsCheck = true }
-            return Result(sets: Array(sets.prefix(20)), kind: kind, needsCheck: needsCheck)
+            if sets.count > 10 { isUnsure = true }
+            return Result(sets: Array(sets.prefix(20)), kind: kind, isUnsure: isUnsure)
         }
 
         /// 和平时差得远，多半是听错了：18 和 80、15 和 50

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 训练页底部的语音记组状态：正在听、请确认、已记下、没听懂。没在用时不占地方。
+/// 训练页底部的语音记组状态：正在听、做好了要不要撤销、没听懂。没在用时不占地方。
 struct VoiceBar: View {
     @Environment(\.openURL) private var openURL
     private var logger: VoiceLogger { .shared }
@@ -10,17 +10,10 @@ struct VoiceBar: View {
         case .idle: EmptyView()
         case .starting: listening("")
         case .listening(let text), .working(let text): listening(text)
-        case .check(let proposal):
-            card("questionmark.circle.fill", proposal.note.text, tr("没听错的话，点对勾记下")) {
-                button(tr("取消"), "xmark") { logger.cancel() }
-                button(tr("重说"), "mic.fill") { record() }
-                button(tr("记录"), "checkmark", prominent: true) { logger.confirm() }
-            }
         case .logged(let note):
-            card("checkmark.circle.fill", note.text, tr("已记下")) {
-                button(tr("撤销"), "arrow.uturn.backward") { logger.undo() }
+            card("checkmark.circle.fill", note.text, tr("要撤销吗？")) {
+                UndoButton(seconds: logger.undoWindow) { logger.undo() }.id(logger.logCount)
             }
-            .task(id: logger.logCount) { await hide(after: 6) }
         case .answer(let note):
             card("checkmark.circle.fill", note.text, tr("完成")) {
                 button(tr("关闭"), "xmark") { logger.dismiss() }
@@ -41,10 +34,7 @@ struct VoiceBar: View {
     private func hide(after seconds: Double) async {
         try? await Task.sleep(for: .seconds(seconds))
         guard !Task.isCancelled else { return }
-        switch logger.phase {
-        case .logged, .answer: logger.dismiss()
-        default: break
-        }
+        if case .answer = logger.phase { logger.dismiss() }
     }
 
     static func record() { Task { try? await VoiceLogger.shared.record() } }
@@ -87,5 +77,34 @@ struct VoiceBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+    }
+}
+
+/// 圆圈走完就不再问了
+private struct UndoButton: View {
+    let seconds: Double
+    let action: () -> Void
+    @State private var left = 1.0
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Circle()
+                    .trim(from: 0, to: left)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .background(Circle().stroke(.white.opacity(0.35), lineWidth: 2.5))
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+                Text(tr("撤销")).font(.subheadline.weight(.semibold)).fixedSize()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(Color.accentColor, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tr("撤销"))
+        .onAppear { withAnimation(.linear(duration: seconds)) { left = 0 } }
     }
 }

@@ -90,7 +90,16 @@ private struct TrainingView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .pageBackground()
-        .onAppear { if expanded.isEmpty { expandNext(after: nil) } }
+        .onAppear {
+            if expanded.isEmpty { expandNext(after: nil) }
+            VoiceLogger.shared.openWorkout = workout
+        }
+        .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
+        .onChange(of: VoiceLogger.shared.finishRequest) { _, date in
+            guard let date else { return }
+            VoiceLogger.shared.finishRequest = nil
+            finish(at: date)
+        }
         .onChange(of: VoiceLogger.shared.logCount) {
             guard let entry = VoiceLogger.shared.lastEntry, entry.workout === workout else { return }
             expanded.insert(entry.persistentModelID)

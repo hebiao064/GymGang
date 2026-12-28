@@ -2,7 +2,7 @@ import Observation
 import SwiftData
 import UIKit
 
-/// 语音助手的全过程：听 → 听懂 → 执行 → 可以撤销。界面、锁屏按钮、控制中心和 Siri 都走这里。
+/// 语音助手的全过程：听 → 听懂 → 直接执行 → 几秒内可以撤销。相信用户说的话，不事先问。界面、锁屏按钮、控制中心和 Siri 都走这里。
 @MainActor @Observable
 final class VoiceLogger {
     static let shared: VoiceLogger = {
@@ -12,10 +12,6 @@ final class VoiceLogger {
         return VoiceLogger(source: SpeechListener(), timer: .shared)
     }()
 
-    struct Proposal {
-        let action: VoiceAction
-        let note: Note
-    }
     /// 「杠铃卧推 · 80 kg × 8」
     struct Note {
         var exercise: String
@@ -27,10 +23,9 @@ final class VoiceLogger {
         case listening(String)
         /// 正在收尾和理解
         case working(String)
-        /// 可能听错了，先给用户看一眼
-        case check(Proposal)
+        /// 做好了，正在问要不要撤销
         case logged(Note)
-        /// 回答问题，或做了不能撤销的事
+        /// 回答问题，或者撤销好了
         case answer(Note)
         case failed(VoiceError)
     }
@@ -39,16 +34,33 @@ final class VoiceLogger {
     /// 每记一次加一，训练页据此展开下一个动作
     private(set) var logCount = 0
     private(set) var lastEntry: WorkoutEntry?
+    /// 说了结束训练而训练页开着：由训练页收起自己再结束，不然它还在读要删掉的组
+    var finishRequest: Date?
+    /// 正开着的训练页
+    @ObservationIgnored weak var openWorkout: Workout?
 
     /// 规则听不懂时来判断想做什么；没有就直接提示没听懂
     @ObservationIgnored var assistant: VoiceAssistant? = VoiceAssistants.onDevice()
-    /// 停顿多久算说完：已经听懂时短一些，话没说全时多等一会儿
-    @ObservationIgnored var pauses = (complete: 1.4, partial: 3.0, silence: 7.0, longest: 25.0)
+    /// 停顿多久算说完：已经听懂时短一些，话没说全时多等一会儿；没有数字的多半是一句要求，不用等下半句
+    @ObservationIgnored var pauses = (complete: 1.4, phrase: 2.0, partial: 3.0, silence: 7.0, longest: 25.0)
+    /// 做完之后问几秒要不要撤销。过后还可以说「撤销」。
+    @ObservationIgnored var undoSeconds: Double = {
+        #if DEBUG
+        let seconds = UserDefaults.standard.double(forKey: "undoSeconds")
+        if seconds > 0 { return seconds }
+        #endif
+        return 3
+    }()
+    /// 旁白要先念完内容，3 秒来不及
+    var undoWindow: Double { UIAccessibility.isVoiceOverRunning ? max(10, undoSeconds) : undoSeconds }
 
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private let source: SpeechSource
     @ObservationIgnored private let timer: RestTimer
-    @ObservationIgnored private var undoable: (() -> Void)?
+    @ObservationIgnored private var undoable: (() -> Bool)?
+    /// 过了撤销时间才做的事
+    @ObservationIgnored private var pending: (() -> Void)?
+    @ObservationIgnored private var undoTask: Task<Void, Never>?
     /// 刚加的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
     @ObservationIgnored private var focus: (entry: WorkoutEntry, since: Date)?
     /// 这一轮用的动作名单，不用每听到几个字就重读一遍
@@ -77,7 +89,6 @@ final class VoiceLogger {
         switch command {
         case .record: try await record()
         case .finish: await finish()
-        case .confirm: confirm()
         case .cancel: cancel()
         case .undo: undo()
         }
@@ -97,6 +108,8 @@ final class VoiceLogger {
         defer { isOpening = false }
         round += 1
         let round = round
+        // 还没真的结束训练就又开口，说明还要接着练
+        closeUndoWindow()
         do {
             guard let workout else { throw VoiceError.noWorkout }
             phase = .starting
@@ -141,7 +154,8 @@ final class VoiceLogger {
         }
         // 锁屏上不用逐字刷新
         if Date().timeIntervalSince(lastShown) > 0.4 { show(.init(phase: .listening, text: text)) }
-        wait(interpreter?.rules(text).map { $0.needsCheck ? pauses.partial : pauses.complete } ?? pauses.partial, round)
+        let action = interpreter?.rules(text)
+        wait(action.map { $0.isUnsure ? pauses.partial : pauses.complete } ?? (SpokenSetParser.hasNumber(text) ? pauses.partial : pauses.phrase), round)
     }
 
     private func wait(_ seconds: Double, _ round: Int) {
@@ -167,31 +181,27 @@ final class VoiceLogger {
     }
 
     private func settle(_ texts: [String], _ round: Int) async {
-        guard let text = texts.first else { return fail(.silence) }
-        guard let action = await understand(texts) else {
-            if round == self.round { fail(interpreter?.current == nil ? .noExercise : .notUnderstood(text)) }
-            return
-        }
-        guard round == self.round, let runner else { return }
-        if case .finishWorkout = action, runner.workout.completedSets.isEmpty { return fail(.nothingDone) }
-        if action.needsCheck {
-            let proposal = Proposal(action: action, note: runner.describe(action))
-            phase = .check(proposal)
-            source.close(.ask)
-            show(.init(phase: .check, text: proposal.note.detail, exercise: proposal.note.exercise))
-        } else {
+        do {
+            let action = try await understand(texts)
+            guard round == self.round else { return }
             source.close(.go)
             perform(action)
+        } catch {
+            if round == self.round { fail(error as? VoiceError ?? .changed) }
         }
     }
 
-    private func understand(_ texts: [String]) async -> VoiceAction? {
-        guard let interpreter, let text = texts.first else { return nil }
+    private func understand(_ texts: [String]) async throws -> VoiceAction {
+        guard let interpreter, let text = texts.first else { throw VoiceError.silence }
         // 第一种写法有疑问时，看看其他写法有没有更合理的
-        let ruled = texts.lazy.compactMap(interpreter.rules)
-        if let action = ruled.first(where: { !$0.needsCheck }) ?? ruled.first { return action }
-        guard let intent = await assistant?.intent(of: text) else { return nil }
-        return interpreter.check(intent, text)
+        let ruled = texts.lazy.compactMap { text in interpreter.rules(text).map { (action: $0, text: text) } }
+        let best = ruled.first { !$0.action.isUnsure } ?? ruled.first
+        if let best {
+            guard interpreter.wantsSecondOpinion(best.action, best.text), let intent = await assistant?.intent(of: best.text) else { return best.action }
+            return interpreter.secondOpinion(intent, best.text) ?? best.action
+        }
+        if let intent = await assistant?.intent(of: text), let action = interpreter.check(intent, text) { return action }
+        throw interpreter.current == nil ? VoiceError.noExercise : .notUnderstood(text)
     }
 
     private func makeInterpreter(_ workout: Workout) -> VoiceInterpreter {
@@ -210,39 +220,66 @@ final class VoiceLogger {
 
     // MARK: - 做
 
-    func confirm() {
-        guard case .check(let proposal) = phase else { return }
-        perform(proposal.action)
-    }
-
     private func perform(_ action: VoiceAction) {
+        closeUndoWindow()
         if case .undo = action {
-            guard undoable != nil else { return fail(.nothingToUndo) }
-            undoable?()
-            undoable = nil
+            guard let undoable else { return fail(.nothingToUndo) }
+            self.undoable = nil
+            guard undoable() else { return fail(.cannotUndo) }
         }
+        if case .finishWorkout = action, workout?.completedSets.isEmpty == true { return fail(.nothingDone) }
         let wasBusy = workout.flatMap(current(in:))?.sets?.contains { !$0.isCompleted } == true
         guard let runner, let outcome = runner.run(action) else { return fail(.changed) }
-        switch action {
-        case .undo, .history: break
-        default: undoable = outcome.undo
-        }
         if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { focus = (entry, Date()) }
         lastEntry = outcome.entry
         logCount += 1
-        phase = outcome.undo == nil ? .answer(outcome.note) : .logged(outcome.note)
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-        show(.init(phase: outcome.undo == nil ? .answer : .logged, text: outcome.note.detail, exercise: outcome.note.exercise))
+        guard let undo = outcome.undo else {
+            phase = .answer(outcome.note)
+            return show(.init(phase: .answer, text: outcome.note.detail, exercise: outcome.note.exercise))
+        }
+        undoable = undo
+        pending = outcome.commit
+        phase = .logged(outcome.note)
+        show(.init(phase: .logged, text: outcome.note.detail, exercise: outcome.note.exercise, until: Date().addingTimeInterval(undoWindow)))
+        openUndoWindow(outcome.note)
+    }
+
+    /// 锁屏上 App 随时会被挂起，这几秒要向系统申请
+    private func openUndoWindow(_ note: Note) {
+        let background = UIApplication.shared.beginBackgroundTask()
+        undoTask = Task { [weak self, undoWindow] in
+            try? await Task.sleep(for: .seconds(undoWindow))
+            if !Task.isCancelled { self?.undoWindowPassed(note) }
+            await LiveActivityController.flush()
+            UIApplication.shared.endBackgroundTask(background)
+        }
+    }
+
+    private func undoWindowPassed(_ note: Note) {
+        guard case .logged = phase else { return }
+        phase = .idle
+        if let pending {
+            (self.pending, undoable) = (nil, nil)
+            if let workout, openWorkout === workout { finishRequest = Date() } else { pending() }
+        } else {
+            // 休息时锁屏上还留着刚才记了什么，只是不再问
+            show(timer.current == nil ? nil : .init(phase: .answer, text: note.detail, exercise: note.exercise))
+        }
+    }
+
+    private func closeUndoWindow() {
+        undoTask?.cancel()
+        pending = nil
     }
 
     func undo() {
         guard let undoable else { return }
         self.undoable = nil
-        undoable()
-        dismiss()
+        if undoable() { dismiss() } else { fail(.cannotUndo) }
     }
 
-    /// 停止听，或放弃要确认的成绩
+    /// 停止听
     func cancel() {
         if case .idle = phase { return }
         source.close(nil)
@@ -253,6 +290,7 @@ final class VoiceLogger {
     func dismiss() {
         round += 1
         stopWaiting()
+        closeUndoWindow()
         phase = .idle
         show(nil)
     }
@@ -273,20 +311,11 @@ final class VoiceLogger {
 
     // MARK: - Siri
 
-    enum Reply { case done(Note), check(Proposal) }
-
-    /// Siri 已经把话转成了文字。需要确认时由 Siri 问，用户同意后调用 confirm(_:)。
-    func handle(_ text: String) async throws -> Reply {
+    /// Siri 已经把话转成了文字。返回做了什么。
+    func handle(_ text: String) async throws -> Note {
         guard let workout else { throw VoiceError.noWorkout }
         interpreter = makeInterpreter(workout)
-        guard let action = await understand([text]), let runner else { throw interpreter?.current == nil ? VoiceError.noExercise : .notUnderstood(text) }
-        if case .finishWorkout = action, workout.completedSets.isEmpty { throw VoiceError.nothingDone }
-        if action.needsCheck { return .check(Proposal(action: action, note: runner.describe(action))) }
-        return .done(try confirm(action))
-    }
-
-    func confirm(_ action: VoiceAction) throws -> Note {
-        perform(action)
+        perform(try await understand([text]))
         switch phase {
         case .logged(let note), .answer(let note): return note
         case .failed(let error): throw error

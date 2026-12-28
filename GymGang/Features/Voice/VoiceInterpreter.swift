@@ -32,6 +32,8 @@ struct VoiceInterpreter {
         static let past = #"了|\b(did|done|finished|got|completed)\b"#
         static let tired = #"等|累|喘|缓|没好|\btired\b|\bwait\b|\bhold on\b|\blonger\b|\bmore\b|\bnot ready\b"#
         static let thisExercise = #"动作|这个|\bexercise\b|\bthis\b"#
+        /// 「休息加到三分钟」说的是以后每次休多久
+        static let restUpTo = #"休息.*(到|成|为)|\brest\b.*\bto\b"#
         static let another = #"来|再|\banother\b|\bsome\b|\bmore\b"#
         static let more = #"再|多|另外|延长|\banother\b|\bmore\b|\bextra\b|\blonger\b"#
         static let everyRest = #"每|组间|改|调|设|\bset\b|\bevery\b|\beach\b|\bbetween\b|\brests?\b"#
@@ -90,7 +92,7 @@ struct VoiceInterpreter {
     private func addVerb(_ text: String) -> Range<String.Index>? { says(Say.add, text).flatMap { SpokenSetParser.hasNumber(String(text[..<$0.lowerBound])) ? nil : $0 } }
     private func afterVerb(_ text: String) -> String? { addVerb(text).map { String(text[$0.upperBound...]) } }
 
-    /// 名字说得不全或不太一样：找最像的，先问再加
+    /// 名字说得不全或不太一样：找最像的
     private func addSimilar(_ text: String) -> VoiceAction? {
         guard let rest = afterVerb(text), says(Say.rest, text) == nil, says(Say.time, text) == nil, SpokenSetParser.hasUnknownWords(rest) else { return nil }
         let name = String(rest.prefix { !$0.isNumber && !"，,。.一二两三四五六七八九十".contains($0) })   // l10n: 要听懂的说法
@@ -113,7 +115,7 @@ struct VoiceInterpreter {
 
     private func log(_ text: String) -> VoiceAction? {
         var named = mention(in: text)
-        // 「肩推」是简称，训练里的「坐姿哑铃推举」也算，但要先问
+        // 「肩推」是简称，训练里的「坐姿哑铃推举」也算
         if let name = named, name.exercise != nil, !name.isFull, let entry = entries.first(where: { $0.spokenNames.contains { $0.contains(name.said) } }) {
             (named!.what, named!.isLoose) = (.entry(entry), true)
         }
@@ -139,8 +141,8 @@ struct VoiceInterpreter {
         guard var result = SpokenSetParser.parse(rest, in: context) else { return nil }
         // 光一个「一」多半是别的意思，例如 that last one
         if entry.mode.usesReps, result.sets.count == 1, result.sets[0].reps == 1, !SpokenSetParser.saysWork(rest) { return nil }
-        // 可能说的是别的动作，让用户看一眼记到了哪里
-        if named?.isLoose == true || SpokenSetParser.hasUnknownWords(rest) { result.needsCheck = true }
+        // 可能说的是别的动作，再让大模型看一眼
+        if named?.isLoose == true || SpokenSetParser.hasUnknownWords(rest) { result.isUnsure = true }
         return .log(result, entry)
     }
 
@@ -159,6 +161,21 @@ struct VoiceInterpreter {
     }
 
     // MARK: - 核对大模型的回答
+
+    /// 规则听到了成绩，但动作不在训练里，或者有不认识的词：可能是想安排，不是做完了
+    func wantsSecondOpinion(_ action: VoiceAction, _ text: String) -> Bool {
+        switch action {
+        case .logNew: true
+        case .log(let result, _): result.isUnsure && SpokenSetParser.hasUnknownWords(text)
+        default: false
+        }
+    }
+
+    /// 规则已经听到成绩时，大模型只能改成这几种，免得好好的一组被当成别的
+    func secondOpinion(_ intent: VoiceIntent, _ text: String) -> VoiceAction? {
+        guard !SpokenSetParser.saysLoadOrReps(text) || [.addExercise, .addSets, .replaceExercise].contains(intent.kind) else { return nil }
+        return check(intent, text)
+    }
 
     func check(_ intent: VoiceIntent, _ text: String) -> VoiceAction? {
         // 名字必须是原话里有的，模型偶尔会编一个
@@ -199,6 +216,8 @@ struct VoiceInterpreter {
             // 「再给我一分钟」只管这一次
             if says(Say.more, text) != nil, says(Say.everyRest, text) == nil { return .extendRest(seconds) }
             return .setRest(seconds, entry)
+        case .extendRest where says(Say.restUpTo, text) != nil:
+            return check(.init(kind: .setRest), text)
         case .extendRest, .skipRest:
             // 「再给我一分钟」「等等，我还累」不可能是跳过休息
             if intent.kind == .skipRest, says(Say.time, text) == nil, says(Say.tired, text) == nil { return .skipRest }
@@ -261,7 +280,7 @@ struct VoiceInterpreter {
         /// 原话里的动作名
         var said = ""
         var isFull = true
-        /// 器材对不上，要先问
+        /// 器材对不上，不太确定
         var isLoose = false
         var entry: WorkoutEntry? { if case .entry(let e) = what { e } else { nil } }
         var exercise: Exercise? { if case .exercise(let e) = what { e } else { nil } }
@@ -320,7 +339,7 @@ struct VoiceInterpreter {
         return entries.compactMap { entry in extra(entry).map { (entry, $0) } }.min { $0.1 < $1.1 }?.0
     }
 
-    /// 只说了一部分时找最接近的；isGuess 表示不太确定，要先问用户
+    /// 只说了一部分时找最接近的；isGuess 表示不太确定
     private func exerciseNamed(_ name: String) -> (exercise: Exercise, isGuess: Bool)? {
         if let what = mention(in: name)?.what {
             switch what {

@@ -12,7 +12,7 @@ final class SpokenSetParserTests: XCTestCase {
                 planned: SetValues(weightKg: unit == .lb ? WeightUnit.lb.toKg(185) : 80, reps: 8), last: SetValues(weightKg: unit == .lb ? WeightUnit.lb.toKg(185) : 80, reps: 10))
     }
 
-    /// 「80×8 80×8」，重量用当前单位；要再确认的末尾加「?」
+    /// 「80×8 80×8」，重量用当前单位；拿不准的末尾加「?」
     private func text(_ said: String, _ context: Context) -> String {
         guard let result = SpokenSetParser.parse(said, in: context) else { return "nil" }
         return result.sets.map { set in
@@ -21,7 +21,7 @@ final class SpokenSetParserTests: XCTestCase {
             case .cardio: "\(set.durationSeconds)s/\(Int(set.distanceMeters.rounded()))m"
             default: "\(context.unit.number(set.weightKg))×\(set.reps)"
             }
-        }.joined(separator: " ") + (result.needsCheck ? "?" : "")
+        }.joined(separator: " ") + (result.isUnsure ? "?" : "")
     }
 
     private func check(_ cases: [(String, String)], _ context: Context, line: UInt = #line) {
@@ -109,8 +109,8 @@ final class SpokenSetParserTests: XCTestCase {
         XCTAssertNil(try parse("80公斤8个").kind)
     }
 
-    /// 可能听错的先问一下，不直接记
-    func testAsksWhenUnsure() {
+    /// 可能听错的要标出来，好换一种听写结果
+    func testMarksUnsure() {
         check([("18公斤8个", "18×8?"), ("180公斤8个", "180×8?"), ("85公斤", "85×8?"), ("80公斤88个", "80×88?"), ("90公斤8个", "90×8"), ("60公斤12个", "60×12")], bench())
         // 没有参考时不乱怀疑
         check([("18公斤8个", "18×8"), ("180公斤3个", "180×3")], Context())
@@ -186,7 +186,7 @@ final class VoiceLoggerTests: XCTestCase {
         logger = VoiceLogger(source: speech, timer: timer)
         logger.activate(container)
         logger.assistant = nil
-        logger.pauses = (complete: 0.05, partial: 0.3, silence: 0.3, longest: 5)
+        logger.pauses = (complete: 0.05, phrase: 0.1, partial: 0.3, silence: 0.3, longest: 5)
     }
 
     override func tearDown() async throws {
@@ -237,7 +237,7 @@ final class VoiceLoggerTests: XCTestCase {
     func testSeveralSetsAddMissingOnes() async throws {
         let workout = try workout("bench_press")
         let entry = workout.sortedEntries[0]
-        guard case .done = try await logger.handle("四组都是65公斤8个") else { return XCTFail() }
+        _ = try await logger.handle("四组都是65公斤8个")
         XCTAssertEqual(text(entry), Array(repeating: "✓65×8", count: 4))
         logger.undo()
         XCTAssertEqual(text(entry), ["60×10", "60×10", "60×10"], "加出来的组也要撤掉")
@@ -246,17 +246,117 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(text(entry), ["✓62.5×6", "✓62.5×6", "62.5×10"])
     }
 
-    func testAsksBeforeLoggingOddWeight() async throws {
+    /// 相信用户说的：数字少见也直接记，再问要不要撤销
+    func testLogsOddWeightRightAway() async throws {
         let entry = try workout("bench_press").sortedEntries[0]
         try await logger.record()
         speech.results = ["160公斤8个"]
         speech.hear("160公斤8个")
-        await waitUntil { if case .check = logger.phase { true } else { false } }
-        XCTAssertEqual(text(entry), ["60×10", "60×10", "60×10"], "确认前不能写进去")
-        logger.confirm()
+        await waitUntil { logger.logCount == 1 }
         XCTAssertEqual(text(entry)[0], "✓160×8")
-        guard case .check = try await logger.handle("18公斤8个") else { return XCTFail("Siri 也要先问") }
-        XCTAssertEqual(logger.logCount, 1)
+        guard case .logged = logger.phase else { return XCTFail("\(logger.phase)") }
+        logger.undo()
+        XCTAssertEqual(text(entry), ["60×10", "60×10", "60×10"])
+    }
+
+    /// 几秒后不再问，但还能说「撤销」
+    func testUndoWindowCloses() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        logger.undoSeconds = 0.05
+        _ = try await logger.handle("60公斤8个")
+        await waitUntil { if case .idle = logger.phase { true } else { false } }
+        guard case .idle = logger.phase else { return XCTFail("\(logger.phase)") }
+        XCTAssertEqual(text(entry)[0], "✓60×8")
+        let undone = try await logger.handle("撤销")
+        XCTAssertEqual(undone.text, "已撤销")
+        XCTAssertEqual(text(entry)[0], "60×10")
+    }
+
+    /// 结束训练会删掉没做的组，过了撤销时间才真的结束
+    func testFinishWaitsForUndo() async throws {
+        let workout = try workout("bench_press")
+        logger.undoSeconds = 0.3
+        _ = try await logger.handle("60公斤8个")
+        let note = try await logger.handle("结束训练")
+        XCTAssertEqual(note.text, "测试 · 结束训练，保存已完成的 1 组")
+        XCTAssertNil(workout.endedAt)
+        logger.undo()
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertNil(workout.endedAt, "撤销后接着练")
+        XCTAssertNotNil(timer.current, "休息也没停")
+        XCTAssertEqual(text(workout.sortedEntries[0]), ["✓60×8", "60×10", "60×10"])
+
+        _ = try await logger.handle("结束训练")
+        _ = try await logger.handle("6个")
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertNil(workout.endedAt, "又说了一组，说明还没结束")
+
+        // 训练页开着时由训练页来结束
+        logger.openWorkout = workout
+        _ = try await logger.handle("结束训练")
+        await waitUntil { logger.finishRequest != nil }
+        XCTAssertNotNil(logger.finishRequest)
+        XCTAssertNil(workout.endedAt)
+        logger.openWorkout = nil
+        _ = try await logger.handle("结束训练")
+        await waitUntil { workout.endedAt != nil }
+        XCTAssertNotNil(workout.endedAt)
+        XCTAssertEqual(text(workout.sortedEntries[0]), ["✓60×8", "✓60×6"])
+    }
+
+    /// 换掉、删掉的动作要能原样回来
+    func testUndoRestoresExercise() async throws {
+        let workout = try workout("bench_press", "squat", "db_fly")
+        let squat = workout.sortedEntries[1]
+        (squat.note, squat.restSeconds) = ("膝盖", 150)
+        (squat.supersetID, workout.sortedEntries[2].supersetID) = ("a", "a")
+        _ = try await say("深蹲100公斤5个")
+        func state() -> [String] { workout.sortedEntries.map { "\($0.exerciseName) \($0.note) \($0.restSeconds) \($0.supersetID) \(text($0))" } }
+        let before = state()
+        for (said, intent) in [
+            ("深蹲不做了", VoiceIntent(kind: .removeExercise, exercise: "深蹲")), ("深蹲换成倒蹬", .init(kind: .replaceExercise, exercise: "深蹲", newExercise: "倒蹬")), ("卧推换成俯卧撑", .init(kind: .replaceExercise, exercise: "卧推", newExercise: "俯卧撑")),
+            ("卧推不做了", .init(kind: .removeExercise, exercise: "卧推")), ("飞鸟不做了", .init(kind: .removeExercise, exercise: "飞鸟")),
+        ] {
+            _ = try await say(said, intent)
+            XCTAssertNotEqual(state(), before, said)
+            logger.undo()
+            XCTAssertEqual(state(), before, "撤销「\(said)」")
+            XCTAssertEqual(try context.fetch(FetchDescriptor<WorkoutEntry>()).count, 3, "不能留下没用的记录")
+        }
+        XCTAssertNotNil(workout.sortedEntries[1].sortedSets[0].completedAt)
+    }
+
+    func testUndoRestoresRest() async throws {
+        let bench = try workout("bench_press").sortedEntries[0], seconds = bench.restSeconds
+        _ = try await say("60公斤8个")
+        let rest = try XCTUnwrap(timer.current)
+        for (said, intent) in [("多休息30秒", VoiceIntent(kind: .extendRest)), ("不歇了", .init(kind: .skipRest)), ("休息改成两分钟", .init(kind: .setRest))] {
+            _ = try await say(said, intent)
+            XCTAssertNotEqual(timer.current, rest, said)
+            logger.undo()
+            XCTAssertEqual(timer.current, rest, said)
+            XCTAssertEqual(bench.restSeconds, seconds)
+        }
+    }
+
+    /// 新动作已经做了几组，再说「撤销」不能把成绩一起删掉
+    func testUndoKeepsFinishedSets() async throws {
+        let workout = try workout("bench_press")
+        _ = try await say("加深蹲")
+        workout.sortedEntries[1].sortedSets[0].isCompleted = true
+        do { _ = try await logger.handle("撤销"); XCTFail("不能撤销") } catch { XCTAssertEqual(error as? VoiceError, .cannotUndo) }
+        XCTAssertEqual(names(workout), ["杠铃卧推", "杠铃深蹲"])
+    }
+
+    /// 动作不在训练里或有不认识的词时，再让大模型判断是做完了还是想安排
+    func testSecondOpinion() async throws {
+        let workout = try workout("bench_press")
+        _ = try await say("提踵20公斤4组15个", .init(kind: .addExercise, exercise: "提踵"))
+        XCTAssertEqual(workout.sortedEntries.count, 2)
+        XCTAssertFalse(workout.sortedEntries[1].sortedSets.contains(where: \.isCompleted), "模型说是想加，就不算做完")
+        logger.undo()
+        let odd = try await say("60公斤推了8个差点没起来", .init(kind: .finishWorkout))
+        XCTAssertEqual(odd, "杠铃卧推 · 60 kg × 8", "有重量有次数，不会是结束训练")
     }
 
     /// Siri 走的指令
@@ -369,19 +469,12 @@ final class VoiceLoggerTests: XCTestCase {
         func intent(of text: String) async -> VoiceIntent? { asked.append(text); return intent }
     }
 
-    /// 说一句话，返回做了什么；要确认的加「?」，没听懂是 nil
-    private func say(_ text: String, _ intent: VoiceIntent? = nil, confirm: Bool = true) async throws -> String? {
+    /// 说一句话，返回做了什么；没听懂是 nil
+    private func say(_ text: String, _ intent: VoiceIntent? = nil) async throws -> String? {
         let assistant = FakeAssistant()
         assistant.intent = intent
         logger.assistant = assistant
-        do {
-            switch try await logger.handle(text) {
-            case .done(let note): return note.text
-            case .check(let proposal):
-                if confirm { _ = try logger.confirm(proposal.action) }
-                return proposal.note.text + "?"
-            }
-        } catch VoiceError.notUnderstood { return nil }
+        do { return try await logger.handle(text).text } catch VoiceError.notUnderstood { return nil }
     }
 
     private func names(_ workout: Workout) -> [String] { workout.sortedEntries.map(\.exerciseName) }
@@ -393,17 +486,18 @@ final class VoiceLoggerTests: XCTestCase {
             ("add lat pulldown", "高位下拉", ["0×10", "0×10", "0×10"]), ("add push ups, 3 sets of 15", "俯卧撑", ["0×15", "0×15", "0×15"]), ("加身蹲", "杠铃深蹲", ["0×10", "0×10", "0×10"]),
             ("加上斜哑铃卧推", "上斜哑铃卧推", ["0×10", "0×10", "0×10"]),
         ] {
-            let said = said, result = try await say(said, confirm: false)
+            let said = said, result = try await say(said)
             XCTAssertEqual(names(workout), ["杠铃卧推", name], "\(said) → \(result ?? "nil")")
             XCTAssertEqual(workout.sortedEntries.last.map(text), sets, said)
             logger.undo()
             XCTAssertEqual(names(workout), ["杠铃卧推"], "撤销「\(said)」")
         }
         XCTAssertEqual(text(workout.sortedEntries[0]), ["60×10", "60×10", "60×10"], "不影响正在做的动作")
-        let partial = try await say("add dips, 3 sets of 8", confirm: false)
-        XCTAssertEqual(partial, "双杠臂屈伸（胸） · 加进训练，3 组 8 次?", "名字只说了一部分，先问再加")
+        let partial = try await say("add dips, 3 sets of 8")
+        XCTAssertEqual(partial, "双杠臂屈伸（胸） · 加进训练，3 组 8 次")
+        logger.undo()
         for (said, name) in [("加腿举", "倒蹬"), ("加个龙门架夹胸", "绳索夹胸"), ("加引体", "引体向上"), ("加卷腹", "卷腹"), ("加个哑铃弯举", "哑铃交替弯举"), ("再来个腿弯举吧", "俯卧腿弯举"), ("add cable curls", "绳索弯举"), ("我想练侧平举", "哑铃侧平举"), ("顺便练下小腿，加站姿提踵3组20个", "站姿提踵")] {
-            let result = try await say(said, confirm: false)
+            let result = try await say(said)
             XCTAssertEqual(result?.hasPrefix(name + " · 加进训练"), true, "\(said) → \(result ?? "nil")")
             logger.undo()
         }
@@ -412,12 +506,10 @@ final class VoiceLoggerTests: XCTestCase {
     }
 
     /// 训练里没有的动作不能记到正在做的动作上
-    func testNewExerciseAsksFirst() async throws {
+    func testLogsNewExercise() async throws {
         let workout = try workout("bench_press")
-        let asked = try await say("哑铃飞鸟20公斤12个", confirm: false)
-        XCTAssertEqual(asked, "哑铃飞鸟 · 新加这个动作，记下 20 kg × 12?")
-        XCTAssertEqual(names(workout), ["杠铃卧推"])
-        _ = try await say("哑铃飞鸟20公斤12个")
+        let result = try await say("哑铃飞鸟20公斤12个")
+        XCTAssertEqual(result, "哑铃飞鸟 · 新加这个动作，记下 20 kg × 12")
         XCTAssertEqual(names(workout), ["杠铃卧推", "哑铃飞鸟"])
         XCTAssertEqual(text(workout.sortedEntries[1]).first, "✓20×12")
         logger.undo()
@@ -425,20 +517,20 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(text(workout.sortedEntries[0]), ["60×10", "60×10", "60×10"])
     }
 
-    /// 听不懂的词可能是动作名：先问，或者干脆不记
-    func testUnknownWordsNeverLogSilently() async throws {
+    /// 听懂了成绩就记，并说清楚记到了哪个动作；想安排却没听懂的，不能当成做完了
+    func testUnknownWords() async throws {
         let workout = try workout("bench_press"), entry = workout.sortedEntries[0]
         for said in ["zottman thing 20 kg 12 reps", "蝎子摆尾20公斤12个"] {
-            let result = try await say(said, confirm: false)
-            XCTAssertEqual(result, "杠铃卧推 · 20 kg × 12?", said)
+            let result = try await say(said)
+            XCTAssertEqual(result, "杠铃卧推 · 20 kg × 12", said)
+            logger.undo()
         }
         for said in ["加蝎子摆尾，3组12个", "add zottman thing, 3 sets of 12", "接下来做100公斤5个", "换一个", "删掉一组", "give me another minute", "再休息一会儿", "休息改成90秒", "每组之间休息两分钟", "两组之间休息90秒", "再等一分钟", "scratch that last one", "that last one", "tack on another set of zottman things"] {
-            let result = try await say(said, confirm: false)
+            let result = try await say(said)
             XCTAssertNil(result, said)
         }
         XCTAssertEqual(text(entry), ["60×10", "60×10", "60×10"])
         XCTAssertEqual(names(workout), ["杠铃卧推"])
-        // 平常的说法不能多问
         for (said, expected) in [("我刚才推了60公斤8个", "60 kg × 8"), ("换成65公斤，8个", "65 kg × 8"), ("65公斤8个，休息两分钟", "65 kg × 8"), ("I just did 65 for 8", "65 kg × 8"), ("加了5公斤，6个", "70 kg × 6"), ("推了七个，比上次少一个", "70 kg × 7"), ("这组轻一点，50公斤15个", "50 kg × 15"), ("okay that was 70 kg for 6 reps", "70 kg × 6")] {
             let result = try await say(said)
             XCTAssertEqual(result, "杠铃卧推 · " + expected, said)
@@ -449,25 +541,24 @@ final class VoiceLoggerTests: XCTestCase {
     func testTellsSimilarNamesApart() async throws {
         let workout = try workout("bench_press", "leg_press", "db_shoulder_press", "incline_db_bench")
         for (said, expected) in [("哑铃推举20公斤8个", "坐姿哑铃推举 · 20 kg × 8"), ("肩推20公斤8个", "坐姿哑铃推举 · 20 kg × 8"), ("腿举100公斤8个", "倒蹬 · 100 kg × 8"), ("上斜卧推20公斤8个", "上斜哑铃卧推 · 20 kg × 8"), ("我推60公斤8个", "杠铃卧推 · 60 kg × 8")] {
-            let result = try await say(said, confirm: false)
-            XCTAssertEqual(result?.replacingOccurrences(of: "?", with: ""), expected, said)
+            let result = try await say(said)
+            XCTAssertEqual(result, expected, said)
             logger.undo()
         }
-        let short = try await say("肩推20公斤8个", confirm: false)
-        XCTAssertEqual(short?.last, "?", "简称对上训练里的动作，也要先问")
         for (said, intent, expected) in [
-            ("哑铃推举不想做了", VoiceIntent(kind: .removeExercise, exercise: "哑铃推举"), "坐姿哑铃推举 · 从这次训练里删掉?"),
-            ("用哑铃卧推代替杠铃卧推", .init(kind: .replaceExercise, exercise: "哑铃卧推", newExercise: "杠铃卧推"), "杠铃卧推 · 换成 哑铃卧推?"),
+            ("哑铃推举不想做了", VoiceIntent(kind: .removeExercise, exercise: "哑铃推举"), "坐姿哑铃推举 · 已从这次训练里删掉"),
+            ("用哑铃卧推代替杠铃卧推", .init(kind: .replaceExercise, exercise: "哑铃卧推", newExercise: "杠铃卧推"), "杠铃卧推 · 换成 哑铃卧推"),
             ("哑铃卧推不做了", .init(kind: .removeExercise, exercise: "哑铃卧推"), nil),
             ("可以了，开始下一组", .init(kind: .addSets), "休息 · 结束休息"), ("再给我一分钟", .init(kind: .setRest), "休息 · 多休息 1 分钟"),
             ("刚才多记了一组，去掉", .init(kind: .removeExercise), "已撤销"),
-            ("swap out the leg press for hack squats", .init(kind: .replaceExercise, exercise: "腿举", newExercise: "哈克深蹲"), "倒蹬 · 换成 哈克深蹲?"), ("不想推了，换硬拉", .init(kind: .replaceExercise, exercise: "硬拉", newExercise: "划船"), "杠铃卧推 · 换成 传统硬拉?"),
+            ("swap out the leg press for hack squats", .init(kind: .replaceExercise, exercise: "腿举", newExercise: "哈克深蹲"), "倒蹬 · 换成 哈克深蹲"), ("不想推了，换硬拉", .init(kind: .replaceExercise, exercise: "硬拉", newExercise: "划船"), "杠铃卧推 · 换成 传统硬拉"),
         ] as [(String, VoiceIntent, String?)] {
             if expected == "已撤销" { _ = try await say("60公斤8个") }
-            let result = try await say(said, intent, confirm: false)
+            let result = try await say(said, intent)
             XCTAssertEqual(result, expected, said)
+            logger.undo()
         }
-        XCTAssertEqual(workout.sortedEntries.count, 4)
+        XCTAssertEqual(names(workout), ["杠铃卧推", "倒蹬", "坐姿哑铃推举", "上斜哑铃卧推"])
     }
 
     /// 空的自由训练也能直接开口
@@ -521,6 +612,8 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(bench.restSeconds, 120)
         _ = try await say("rest should be 2 and a half minutes", .init(kind: .setRest))
         XCTAssertEqual(bench.restSeconds, 150)
+        _ = try await say("bump my rest up to three minutes", .init(kind: .extendRest))
+        XCTAssertEqual(bench.restSeconds, 180)
         _ = try await say("休息改成两分钟", .init(kind: .setRest))
         XCTAssertEqual(try XCTUnwrap(timer.current).total, 120, accuracy: 0.1)
         let before = try XCTUnwrap(timer.current).end
@@ -531,14 +624,13 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(text(bench), ["✓60×8", "60×10", "60×10"], "这些话都不能记成一组")
 
         let replace = try await say("把飞鸟换成俯卧撑", .init(kind: .replaceExercise, exercise: "飞鸟", newExercise: "俯卧撑"))
-        XCTAssertEqual(replace, "哑铃飞鸟 · 换成 俯卧撑?")
+        XCTAssertEqual(replace, "哑铃飞鸟 · 换成 俯卧撑")
         XCTAssertEqual(names(workout), ["杠铃卧推", "俯卧撑"])
         _ = try await say("俯卧撑不想做了", .init(kind: .removeExercise, exercise: "俯卧撑"))
         XCTAssertEqual(names(workout), ["杠铃卧推"])
-        let end = try await say("今天就练到这", .init(kind: .finishWorkout), confirm: false)
-        XCTAssertEqual(end?.last, "?", "结束训练一定要先问")
-        XCTAssertNil(workout.endedAt)
+        logger.undoSeconds = 0.05
         _ = try await say("今天就练到这", .init(kind: .finishWorkout))
+        await waitUntil { workout.endedAt != nil }
         XCTAssertNotNil(workout.endedAt)
     }
 
@@ -572,11 +664,11 @@ final class VoiceLoggerTests: XCTestCase {
     /// 设置和提示里写的例子，没有大模型的手机也要听得懂
     func testShownExamplesWork() async throws {
         for (said, expected) in [
-            ("每边20，10个", "杠铃卧推 · 60 kg × 10"), ("45 each side for 8", "杠铃卧推 · 110 kg × 8?"), ("加深蹲，4组8个", "杠铃深蹲 · 加进训练，4 组 8 次"), ("add squats, 4 sets of 8", "杠铃深蹲 · 加进训练，4 组 8 次"),
+            ("每边20，10个", "杠铃卧推 · 60 kg × 10"), ("45 each side for 8", "杠铃卧推 · 110 kg × 8"), ("加深蹲，4组8个", "杠铃深蹲 · 加进训练，4 组 8 次"), ("add squats, 4 sets of 8", "杠铃深蹲 · 加进训练，4 组 8 次"),
             ("卧推再加一组", "杠铃卧推 · 再加 1 组"), ("add one more set", "杠铃卧推 · 再加 1 组"), ("上次深蹲做了多少", "杠铃深蹲 · 还没有记录"), ("what did I squat last time", "杠铃深蹲 · 还没有记录"),
         ] {
             _ = try workout("bench_press")
-            let result = try await say(said, confirm: false)
+            let result = try await say(said)
             XCTAssertEqual(result, expected, said)
             for old in try context.fetch(FetchDescriptor<Workout>()) { context.delete(old) }
             try context.save()

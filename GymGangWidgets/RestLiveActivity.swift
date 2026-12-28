@@ -113,14 +113,13 @@ struct TrainingStatus: View {
         } else {
             HStack(spacing: 10) {
                 RestStatusRow(context: context)
-                if context.state.voice?.phase == .logged { VoiceButton(command: .undo) }
-                VoiceButton(command: .record, prominent: true)
+                if let voice = context.state.voice, voice.phase == .logged { UndoButton(until: voice.until) } else { VoiceButton(command: .record, prominent: true) }
             }
         }
     }
 }
 
-/// 正在听、请确认、没听懂
+/// 正在听、没听懂
 private struct VoiceStatusRow: View {
     let voice: RestActivityAttributes.Voice
     var body: some View {
@@ -128,29 +127,17 @@ private struct VoiceStatusRow: View {
             Image(systemName: symbol).font(.title2).foregroundStyle(Color.brand).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(voice.text.isEmpty ? tr("正在听…") : voice.text).font(.headline).lineLimit(2).minimumScaleFactor(0.7)
-                Text(voice.phase == .check ? tr("\(voice.exercise ?? "")，对吗？") : VoiceExample.text).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
+                Text(VoiceExample.text).font(.caption).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.8)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             VoiceButton(command: .cancel)
-            switch voice.phase {
-            case .listening: VoiceButton(command: .finish, prominent: true)
-            case .check:
-                VoiceButton(command: .record)
-                VoiceButton(command: .confirm, prominent: true)
-            default: VoiceButton(command: .record, prominent: true)
-            }
+            VoiceButton(command: voice.phase == .listening ? .finish : .record, prominent: true)
         }
         // 和休息状态一样高，切换时卡片不跳
         .frame(minHeight: 56)
     }
-    private var symbol: String {
-        switch voice.phase {
-        case .listening: "waveform"
-        case .check: "questionmark.circle.fill"
-        default: "exclamationmark.circle.fill"
-        }
-    }
+    private var symbol: String { voice.phase == .listening ? "waveform" : "exclamationmark.circle.fill" }
 }
 
 /// 手机锁着时，系统要先认出面容或指纹才会执行按钮
@@ -178,7 +165,7 @@ private struct VoiceButton: View {
     private var symbol: String {
         switch command {
         case .record: "mic.fill"
-        case .finish, .confirm: "checkmark"
+        case .finish: "checkmark"
         case .cancel: "xmark"
         case .undo: "arrow.uturn.backward"
         }
@@ -187,10 +174,33 @@ private struct VoiceButton: View {
         switch command {
         case .record: tr("说一组")
         case .finish: tr("说完了")
-        case .confirm: tr("记录")
         case .cancel: tr("取消")
         case .undo: tr("撤销")
         }
+    }
+}
+
+/// 做好之后的几秒里代替麦克风，圆圈走完就收起
+private struct UndoButton: View {
+    let until: Date?
+    var body: some View {
+        Button(intent: VoiceActionIntent(.undo)) {
+            HStack(spacing: 6) {
+                if let until, until > .now {
+                    ProgressView(timerInterval: .now...until, countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                        .progressViewStyle(.circular)
+                        .tint(.white)
+                        .frame(width: 18, height: 18)
+                }
+                Text(tr("撤销")).font(.subheadline.weight(.semibold)).fixedSize()
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background(Color.brand, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tr("撤销"))
     }
 }
 

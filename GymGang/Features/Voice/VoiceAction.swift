@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 说一句话能让 App 做的事。规则和大模型都只能从这里选，由 App 检查、执行，能撤销的都能撤销。
+/// 说一句话能让 App 做的事。规则和大模型都只能从这里选，由 App 检查、执行。听懂了就直接做，做完都能撤销。
 enum VoiceAction {
     case log(SpokenSetParser.Result, WorkoutEntry)
     /// 说的动作不在训练里：加进来并记下
@@ -20,13 +20,12 @@ enum VoiceAction {
     case finishWorkout
     case history(Exercise, best: Bool)
 
-    /// 不好撤销的，或者没把握的，先问一句
-    var needsCheck: Bool {
+    /// 话可能还没说全，或者听错了
+    var isUnsure: Bool {
         switch self {
-        case .log(let result, _): result.needsCheck
+        case .log(let result, _), .logNew(let result, _): result.isUnsure
         case .add(_, _, _, let isGuess): isGuess
-        case .logNew, .replace, .remove, .finishWorkout: true
-        case .correct, .addSets, .setRest, .extendRest, .skipRest, .undo, .history: false
+        default: false
         }
     }
 }
@@ -36,7 +35,12 @@ enum VoiceAction {
 struct VoiceOutcome {
     var note: VoiceLogger.Note
     var entry: WorkoutEntry?
-    var undo: (() -> Void)?
+    /// 没法撤销时返回 false，例如后面又做了几组
+    var undo: (() -> Bool)?
+    /// 过了撤销时间才做的事
+    var commit: (() -> Void)?
+
+    init(note: VoiceLogger.Note, entry: WorkoutEntry? = nil, undo: (() -> Bool)? = nil) { (self.note, self.entry, self.undo) = (note, entry, undo) }
 }
 
 @MainActor
@@ -47,7 +51,7 @@ struct VoiceActionRunner {
 
     private var unit: WeightUnit { UserDefaults.standard.string(forKey: Pref.unit).flatMap(WeightUnit.init) ?? .kg }
 
-    // MARK: - 先说清楚要做什么
+    // MARK: - 做了什么
 
     func describe(_ action: VoiceAction) -> VoiceLogger.Note {
         switch action {
@@ -57,7 +61,7 @@ struct VoiceActionRunner {
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
         case .addSets(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组"))
         case .replace(let entry, let exercise): .init(exercise: entry.title, detail: tr("换成 \(exercise.displayName)"))
-        case .remove(let entry): .init(exercise: entry.title, detail: tr("从这次训练里删掉"))
+        case .remove(let entry): .init(exercise: entry.title, detail: tr("已从这次训练里删掉"))
         case .setRest(let seconds, let entry): .init(exercise: entry.title, detail: tr("组间休息") + spokenDuration(seconds))
         case .extendRest(let seconds): .init(exercise: tr("休息"), detail: tr("多休息") + spokenDuration(seconds))
         case .skipRest: .init(exercise: tr("休息"), detail: tr("结束休息"))
@@ -91,14 +95,14 @@ struct VoiceActionRunner {
         case .log(let result, let entry):
             guard isHere(entry) else { return nil }
             let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
-            return .init(note: note, entry: entry) { SpokenSetWriter.revert(written, in: context, timer: timer) }
+            return .init(note: note, entry: entry) { SpokenSetWriter.revert(written, in: context, timer: timer); return true }
 
         case .logNew(let result, let exercise):
             let entry = WorkoutService.add(exercise, to: workout, in: context)
             let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
-            return .init(note: .init(exercise: exercise.displayName, detail: summary(result.sets, exercise.mode)), entry: entry) {
+            return .init(note: note, entry: entry) {
                 SpokenSetWriter.revert(written, in: context, timer: timer)
-                removeIfHere(entry)
+                return removeUnlessUsed(entry)
             }
 
         case .correct(let values, let set):
@@ -107,16 +111,17 @@ struct VoiceActionRunner {
             set.values = values
             try? context.save()
             return .init(note: note, entry: entry) {
-                guard set.modelContext != nil, !set.isDeleted else { return }
+                guard set.modelContext != nil, !set.isDeleted else { return false }
                 set.values = old
                 try? context.save()
+                return true
             }
 
         case .add(let exercise, let plan, _, _):
             let entry = WorkoutService.add(exercise, to: workout, sets: plan.isEmpty ? 3 : plan.count, in: context)
             for (set, values) in zip(entry.sortedSets, plan) { set.values = values }
             try? context.save()
-            return .init(note: note, entry: entry) { removeIfHere(entry) }
+            return .init(note: note, entry: entry) { removeUnlessUsed(entry) }
 
         case .addSets(let count, let entry):
             guard isHere(entry) else { return nil }
@@ -124,26 +129,29 @@ struct VoiceActionRunner {
             for _ in 0..<count { WorkoutService.addSet(to: entry, in: context) }
             let added = (entry.sets ?? []).filter { set in !known.contains { $0 === set } }
             return .init(note: note, entry: entry) {
-                guard isHere(entry) else { return }
+                guard isHere(entry) else { return false }
                 for set in added where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
+                return true
             }
 
         case .replace(let entry, let exercise):
             guard isHere(entry) else { return nil }
             stopStopwatch(in: entry)
-            return .init(note: note, entry: WorkoutService.replace(entry, with: exercise, in: workout, context: context))
+            let old = EntrySnapshot(entry, in: workout), new = WorkoutService.replace(entry, with: exercise, in: workout, context: context)
+            return .init(note: note, entry: new) { removeUnlessUsed(new) && old.restore(in: workout, context) }
 
         case .remove(let entry):
             guard isHere(entry) else { return nil }
             stopStopwatch(in: entry)
+            let old = EntrySnapshot(entry, in: workout)
             WorkoutService.remove(entry, from: workout, in: context)
-            return .init(note: .init(exercise: note.exercise, detail: tr("已从这次训练里删掉")))
+            return .init(note: note) { workout.modelContext != nil && workout.endedAt == nil && old.restore(in: workout, context) }
 
         case .setRest(let seconds, let entry):
             guard isHere(entry) else { return nil }
             // 超级组一起休息，时间也一起改
             let group = entry.supersetID.isEmpty ? [entry] : workout.sortedEntries.filter { $0.supersetID == entry.supersetID }
-            let old = group.map(\.restSeconds)
+            let old = group.map(\.restSeconds), resting = timer.current
             group.forEach { $0.restSeconds = seconds }
             try? context.save()
             // 正在休息时，这一次也按新的时间
@@ -151,21 +159,31 @@ struct VoiceActionRunner {
             return .init(note: note) {
                 for (entry, seconds) in zip(group, old) where isHere(entry) { entry.restSeconds = seconds }
                 try? context.save()
+                timer.resume(resting)
+                return true
             }
 
         case .extendRest(let seconds):
+            let old = timer.current
             if timer.current == nil { timer.start(seconds, title: SpokenSetWriter.current(in: workout)?.title ?? "") } else { timer.adjust(TimeInterval(seconds)) }
-            return .init(note: note)
+            return .init(note: note) { timer.resume(old); return true }
 
         case .skipRest:
+            let old = timer.current
             timer.stop()
-            return .init(note: note)
+            return .init(note: note) { timer.resume(old); return true }
 
         case .finishWorkout:
             guard !workout.completedSets.isEmpty else { return nil }
-            timer.stop()
-            WorkoutService.finish(workout, in: context)
-            return .init(note: note)
+            // 结束后没做的组会删掉，还会写进「健康」，所以过了撤销时间才真的结束
+            let date = Date()
+            var outcome = VoiceOutcome(note: note) { true }
+            outcome.commit = {
+                guard workout.modelContext != nil, workout.endedAt == nil else { return }
+                timer.stop()
+                WorkoutService.finish(workout, in: context, at: date)
+            }
+            return outcome
 
         case .undo, .history:
             return .init(note: note)
@@ -176,9 +194,54 @@ struct VoiceActionRunner {
         if SetStopwatch.shared.set?.entry === entry { SetStopwatch.shared.cancel() }
     }
 
-    private func removeIfHere(_ entry: WorkoutEntry) {
-        guard entry.modelContext != nil, !entry.isDeleted, workout.modelContext != nil, workout.endedAt == nil else { return }
+    /// 撤销新加的动作。已经在做了就留着，不能把成绩一起删掉。
+    private func removeUnlessUsed(_ entry: WorkoutEntry) -> Bool {
+        guard entry.modelContext != nil, !entry.isDeleted, workout.modelContext != nil, workout.endedAt == nil, entry.sets?.contains(where: \.isCompleted) != true else { return false }
         stopStopwatch(in: entry)
         WorkoutService.remove(entry, from: workout, in: context)
+        return true
+    }
+}
+
+/// 换掉或删掉之前的样子。删掉的对象不能再用，撤销时照着重建。
+@MainActor
+private struct EntrySnapshot {
+    private struct Row { let values: SetValues, order: Int, isCompleted: Bool, completedAt: Date? }
+    private let entry: WorkoutEntry, exercise: Exercise?, name: String, rest: Int, note: String, sets: [Row]
+    /// 每个动作原来的位置和超级组
+    private let places: [(entry: WorkoutEntry, order: Int, supersetID: String)]
+
+    init(_ entry: WorkoutEntry, in workout: Workout) {
+        self.entry = entry
+        (exercise, name, rest, note) = (entry.exercise, entry.exerciseName, entry.restSeconds, entry.note)
+        sets = entry.sortedSets.map { Row(values: $0.values, order: $0.order, isCompleted: $0.isCompleted, completedAt: $0.completedAt) }
+        places = workout.sortedEntries.map { ($0, $0.order, $0.supersetID) }
+    }
+
+    func restore(in workout: Workout, _ context: ModelContext) -> Bool {
+        let isAlive = entry.modelContext != nil && !entry.isDeleted && entry.workout === workout
+        guard let exercise, exercise.modelContext != nil else { return false }
+        let target = isAlive ? entry : WorkoutEntry(order: 0, exercise: exercise, restSeconds: rest)
+        if !isAlive {
+            (target.exerciseName, target.note) = (name, note)
+            context.insert(target)
+            target.workout = workout
+        }
+        // 换动作时，做完的组还留在原来的动作里
+        for row in sets where !isAlive || !row.isCompleted {
+            let set = SetEntry(order: row.order, weightKg: 0, reps: 0)
+            context.insert(set)
+            set.values = row.values
+            (set.isCompleted, set.completedAt) = (row.isCompleted, row.completedAt)
+            set.entry = target
+        }
+        for place in places {
+            let entry = place.entry === self.entry ? target : place.entry
+            guard entry === target || (entry.modelContext != nil && !entry.isDeleted) else { continue }
+            (entry.order, entry.supersetID) = (place.order, place.supersetID)
+        }
+        // 先保存，新对象的标识才固定
+        try? context.save()
+        return true
     }
 }

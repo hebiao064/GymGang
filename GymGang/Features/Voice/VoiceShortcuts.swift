@@ -10,18 +10,11 @@ struct LogSetIntent: AppIntent {
     var phrase: String
 
     @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
-        let reply: VoiceLogger.Reply
+        let note: VoiceLogger.Note
         do {
-            reply = try await VoiceLogger.shared.handle(phrase)
+            note = try await VoiceLogger.shared.handle(phrase)
         } catch VoiceError.notUnderstood(let text) {
             throw $phrase.needsValueError(IntentDialog(stringLiteral: VoiceError.notUnderstood(text).message + tr("，再说一次重量和次数")))
-        }
-        let note: VoiceLogger.Note
-        switch reply {
-        case .done(let done): note = done
-        case .check(let proposal):
-            try await requestConfirmation(dialog: IntentDialog(stringLiteral: tr("\(proposal.note.text)，对吗？")))
-            note = try VoiceLogger.shared.confirm(proposal.action)
         }
         await LiveActivityController.flush()
         return .result(dialog: IntentDialog(stringLiteral: tr("记好了，\(note.text)")))

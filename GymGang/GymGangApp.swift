@@ -69,6 +69,8 @@ struct RootView: View {
     @Environment(RestTimer.self) private var restTimer
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var phase
+    /// App 还没到前台时弹不出训练页，先记着
+    @State private var opensWorkout = false
 
     var body: some View {
         #if DEBUG
@@ -102,6 +104,7 @@ struct RootView: View {
         .onChange(of: phase) {
             // 回到前台时顺延过期的计划，退到后台时更新小组件和手表
             if phase == .active {
+                if opensWorkout { openWorkout() }
                 ProgramService.sync(in: context)
                 AccountStore.shared.resume()
             }
@@ -115,7 +118,7 @@ struct RootView: View {
         .task {
             guard DemoData.isEnabled else { return }
             session.tab = AppTab(rawValue: UserDefaults.standard.integer(forKey: "tab")) ?? .plans
-            if UserDefaults.standard.bool(forKey: "openWorkout") { session.presented = context.activeWorkout }
+            if UserDefaults.standard.bool(forKey: "openWorkout") { openWorkout() }
         }
         #endif
     }
@@ -133,9 +136,14 @@ struct RootView: View {
         switch url.host {
         case "history", "stats": session.tab = .history
         case "today", "diet": session.tab = .today
-        case "workout": session.presented = context.activeWorkout
+        case "workout": openWorkout()
         default: break
         }
+    }
+
+    private func openWorkout() {
+        opensWorkout = phase != .active
+        if !opensWorkout { session.presented = context.activeWorkout }
     }
 
     private func discardIfNeeded() {

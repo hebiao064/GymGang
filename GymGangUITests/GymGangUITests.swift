@@ -60,7 +60,7 @@ final class GymGangUITests: XCTestCase {
     /// 点麦克风 → 听 → 记下 → 撤销，再从锁屏卡片上记一次
     @MainActor
     func testVoiceLogsFromAppAndLockScreen() {
-        let app = launch("-openWorkout", "YES", "-say", "每边20公斤做了8个")
+        let app = launch("-openWorkout", "YES", "-say", "每边20公斤做了8个", "-undoSeconds", "12")
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let microphone = app.buttons["说一组"]
         XCTAssertTrue(microphone.waitForExistence(timeout: wait))
@@ -69,11 +69,8 @@ final class GymGangUITests: XCTestCase {
         microphone.tap()
         XCTAssertTrue(app.buttons["说完了"].waitForExistence(timeout: wait))
         snap("voice-listening")
-        let undo = app.buttons["撤销"], confirm = app.buttons["记录"]
-        // 和计划重量差得远时会先问一句
-        for _ in 0..<40 where !undo.exists && !confirm.exists { usleep(250_000) }
-        if confirm.exists { snap("voice-check"); confirm.tap() }
-        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        let undo = app.buttons["撤销"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 12))
         snap("voice-logged")
         XCTAssertNotEqual(done.label, before)
         undo.tap()
@@ -90,13 +87,59 @@ final class GymGangUITests: XCTestCase {
         lockButton.tap()
         XCTAssertTrue(springboard.buttons["说完了"].waitForExistence(timeout: 10))
         snap("voice-lock-listening")
-        let lockUndo = springboard.buttons["撤销"], lockConfirm = springboard.buttons["记录"]
-        for _ in 0..<40 where !lockUndo.exists && !lockConfirm.exists { usleep(250_000) }
-        if lockConfirm.exists { snap("voice-lock-check"); lockConfirm.tap() }
-        XCTAssertTrue(lockUndo.waitForExistence(timeout: 10))
+        let lockUndo = springboard.buttons["撤销"]
+        XCTAssertTrue(lockUndo.waitForExistence(timeout: 15))
         snap("voice-lock-logged")
+        XCTAssertTrue(lockUndo.waitForNonExistence(timeout: 20), "几秒后不再问")
+        XCTAssertTrue(lockButton.exists)
+        snap("voice-lock-after")
         app.activate()
         XCTAssertNotEqual(done.label, before)
+    }
+
+    /// 训练页开着时说「结束训练」：等几秒，然后换成总结页
+    @MainActor
+    func testVoiceFinishesWorkout() {
+        let app = launch("-openWorkout", "YES", "-say", "结束训练", "-undoSeconds", "5")
+        let microphone = app.buttons["说一组"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        microphone.tap()
+        let undo = app.buttons["撤销"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+        usleep(5_500_000)
+        XCTAssertTrue(microphone.exists, "撤销后接着练")
+        microphone.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertTrue(microphone.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["分享海报"].waitForExistence(timeout: wait))
+        snap("voice-finished")
+    }
+
+    /// 锁着屏说「结束训练」，卡片几秒后收起，回到 App 是总结页
+    @MainActor
+    func testVoiceFinishesFromLockScreen() {
+        let app = launch("-openWorkout", "YES", "-say", "结束训练", "-undoSeconds", "5")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCTAssertTrue(app.buttons["说一组"].waitForExistence(timeout: wait))
+        // 演示训练没有实时活动，先说一次再取消，让卡片出现
+        app.buttons["说一组"].tap()
+        XCTAssertTrue(app.buttons["撤销"].waitForExistence(timeout: 10))
+        app.buttons["撤销"].tap()
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        usleep(1_500_000)
+        XCUIDevice.shared.press(.home)
+        let lockButton = springboard.buttons["说一组"]
+        XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
+        lockButton.tap()
+        XCTAssertTrue(springboard.buttons["撤销"].waitForExistence(timeout: 15))
+        snap("voice-lock-finish")
+        XCTAssertTrue(springboard.buttons["撤销"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(lockButton.waitForNonExistence(timeout: 10), "训练结束后卡片要收起")
+        app.activate()
+        XCTAssertTrue(app.buttons["分享海报"].waitForExistence(timeout: wait))
     }
 
     @MainActor

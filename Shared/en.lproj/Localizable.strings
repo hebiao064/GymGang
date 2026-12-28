@@ -2155,7 +2155,7 @@
 /* 语音记组 */
 "说话的语言" = "Spoken language";
 "语音记组" = "Voice logging";
-"训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。没把握时会先问你。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "During a workout, tap the microphone on the Lock Screen card or the workout page and say your weight and reps, such as “45 each side for 8”, “3 sets of 10 at 135”, or “same again”.\n\nYou can also say “add squats, 4 sets of 8”, “add one more set”, or “what did I squat last time”. On iPhones with Apple Intelligence, “swap bench for push-ups”, “set rest to two minutes”, and “I’m done for today” work too. When GymGang isn’t sure, it asks first.\n\nYou can also tell Siri “Log a set with GymGang”, or add Record Set to the Action button, Control Center, or the bottom of the Lock Screen.";
+"训练时在锁屏卡片或训练页点麦克风，说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "During a workout, tap the microphone on the Lock Screen card or the workout page and say your weight and reps, such as “45 each side for 8”, “3 sets of 10 at 135”, or “same again”.\n\nYou can also say “add squats, 4 sets of 8”, “add one more set”, or “what did I squat last time”. On iPhones with Apple Intelligence, “swap bench for push-ups”, “set rest to two minutes”, and “I’m done for today” work too. Changes are made right away. Tap Undo within 3 seconds, or say “undo” later.\n\nYou can also tell Siri “Log a set with GymGang”, or add Record Set to the Action button, Control Center, or the bottom of the Lock Screen.";
 "说一组" = "Record Set";
 "说出重量和次数来记录" = "Say the weight and reps to log them";
 "跟随界面语言" = "Same as app language";
@@ -2168,9 +2168,7 @@
 "没听到声音，再说一次" = "Didn’t hear anything. Try again.";
 "没听懂「%@」" = "Didn’t understand “%@”";
 "%@ 组 %@" = "%@ sets of %@";
-"没听错的话，点对勾记下" = "If that’s right, tap the checkmark";
 "重说" = "Say again";
-"已记下" = "Logged";
 "撤销" = "Undo";
 "到系统设置里打开后就能用" = "Turn it on in Settings to use voice logging";
 "正在听…" = "Listening…";
@@ -2180,7 +2178,6 @@
 "成绩" = "Result";
 "这一组的重量和次数？" = "What were the weight and reps?";
 "，再说一次重量和次数" = ". Say the weight and reps again.";
-"%@，对吗？" = "%@. Is that right?";
 "记好了，%@" = "Logged %@";
 "例如「每边 20，10 个」「加深蹲，4 组 8 个」" = "Try “45 each side for 10” or “add squats, 4 sets of 8”";
 "说出重量和次数，记到正在进行的训练里。" = "Say the weight and reps to log them in your current workout.";
@@ -2192,7 +2189,6 @@
 "加进训练，%@" = "Added to workout, %@";
 "再加 %@ 组" = "%@ more {1|set|sets}";
 "换成 %@" = "Swap for %@";
-"从这次训练里删掉" = "Remove from this workout";
 "已从这次训练里删掉" = "Removed from this workout";
 "多休息" = "Extra rest";
 "结束休息" = "Rest ended";
@@ -2201,3 +2197,5 @@
 "最好 %@" = "Best %@";
 "没有可以撤销的" = "Nothing to undo";
 "训练已经变了，再说一次" = "The workout has changed. Please say it again.";
+"要撤销吗？" = "Undo this?";
+"后面又做了几组，不能撤销了" = "You've done more sets since, so this can't be undone";
