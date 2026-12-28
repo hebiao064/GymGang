@@ -124,8 +124,8 @@ enum RoutineTransfer {
         if !routine.note.isEmpty { lines.append(routine.note) }
         for (i, item) in routine.sortedItems.enumerated() {
             guard let e = item.exercise else { continue }
-            let plan = item.planned
-            lines.append("\(i + 1). \(e.displayName)  \(plan.summary(mode: e.mode, unit: unit))" + (item.note.isEmpty ? "" : tr("（\(item.note)）")))
+            let plan = item.planned, note = PlanNote.official(item.note)
+            lines.append("\(i + 1). \(e.displayName)  \(plan.summary(mode: e.mode, unit: unit))" + (note.isEmpty ? "" : tr("（\(note)）")))
             if let sets = plan.setsText(mode: e.mode, unit: unit) { lines.append("   \(sets)") }
         }
         return lines.joined(separator: "\n")

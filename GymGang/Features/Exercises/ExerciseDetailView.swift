@@ -203,14 +203,14 @@ private struct ExerciseGuideSection: View {
         let guide = ExerciseGuide.guide(for: exercise.seedKey)
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                SectionTitle(tr("置顶备注"))
+                SectionTitle(tr("备注"))
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: "pencil.line").foregroundStyle(.secondary).accessibilityHidden(true)
                     TextField(tr("座椅高度、握距、注意事项…"), text: $exercise.note, axis: .vertical)
-                        .accessibilityLabel(tr("置顶备注"))
+                        .accessibilityLabel(tr("备注"))
                 }
                 .frame(minHeight: 44)
-                Text(tr("每次练这个动作时都会显示")).font(.caption).foregroundStyle(.secondary)
+                Text(tr("只在这一页显示，训练时不会出现")).font(.caption).foregroundStyle(.secondary)
             }
             .card()
 
@@ -227,7 +227,7 @@ private struct ExerciseGuideSection: View {
                 }
                 .card()
             } else {
-                Text(tr("自定义动作没有内置讲解，可以把动作要领写在置顶备注里。"))
+                Text(tr("自定义动作没有内置讲解，可以把动作要领写在上面的备注里。"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .card()

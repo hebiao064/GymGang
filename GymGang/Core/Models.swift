@@ -18,7 +18,7 @@ final class Exercise {
     var secondaryRaw: String = ""
     var equipmentRaw: String = Equipment.barbell.rawValue
     var modeRaw: String = TrackingMode.weightReps.rawValue
-    /// 置顶备注，每次练这个动作都会显示
+    /// 用户给动作写的备注，只在动作详情页显示
     var note: String = ""
     /// 用户给这个动作设的组间休息；0 表示没设过，用 effectiveRest
     var defaultRest: Int = 0
@@ -263,7 +263,7 @@ final class WorkoutEntry {
     /// 名称快照
     var exerciseName: String = ""
     var restSeconds: Int = 90
-    /// 本次备注
+    /// 官方计划的说明，或用户以前写的本次备注。训练中只显示前者，见 PlanNote
     var note: String = ""
     /// 相同且非空的动作组成超级组
     var supersetID: String = ""

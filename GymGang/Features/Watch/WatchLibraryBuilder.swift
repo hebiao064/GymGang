@@ -42,7 +42,7 @@ enum WatchLibraryBuilder {
             let defaultRest = e.effectiveRest(defaults)
             let last = history.sets[key] ?? (used.contains(key) ? values(e.finishedEntries.first) : [])
             let step = e.step(weightUnit, defaults)
-            return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, note: e.note, last: last, bar: e.equipment == .barbell ? bar : nil, step: step == standard ? nil : step)
+            return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, last: last, bar: e.equipment == .barbell ? bar : nil, step: step == standard ? nil : step)
         }
         // 热身组没写重量时按正式重量推算；找不到的动作手机上也会跳过
         let byKey = Dictionary(exercises.map { ($0.refKey, $0) }, uniquingKeysWith: { a, _ in a })
@@ -73,7 +73,7 @@ enum WatchLibraryBuilder {
     private static func plan(_ routine: Routine) -> WatchPlan {
         let items = routine.sortedItems.compactMap { item -> WatchPlan.Item? in
             guard let exercise = item.exercise else { return nil }
-            return WatchPlan.Item(key: exercise.refKey, sets: item.planned.sets.map(WatchValues.init), rest: item.restSeconds, note: item.note, superset: item.supersetID)
+            return WatchPlan.Item(key: exercise.refKey, sets: item.planned.sets.map(WatchValues.init), rest: item.restSeconds, note: PlanNote.official(item.note), superset: item.supersetID)
         }
         return WatchPlan(id: routine.id, name: routine.name, items: items)
     }
@@ -95,7 +95,7 @@ enum WatchLibraryBuilder {
 
     private static func plan(_ day: ProgramDay, program: Program) -> WatchPlan {
         let items = day.items.map { item in
-            WatchPlan.Item(key: item.exerciseKey, sets: item.sets.map(WatchValues.init), rest: item.restSeconds, note: item.note, superset: item.supersetID)
+            WatchPlan.Item(key: item.exerciseKey, sets: item.sets.map(WatchValues.init), rest: item.restSeconds, note: PlanNote.official(item.note), superset: item.supersetID)
         }
         return WatchPlan(id: day.id, name: day.title, subtitle: tr("\(program.displayName) · 第 \(day.week) 周"), date: day.date, items: items)
     }

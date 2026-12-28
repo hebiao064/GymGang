@@ -155,7 +155,7 @@ struct PlannedRow: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let item: PlannedExercise
     let exercise: Exercise?
-    /// 下面已经展开了每一组和备注
+    /// 下面已经展开了每一组
     var isExpanded = false
 
     var body: some View {
@@ -170,7 +170,8 @@ struct PlannedRow: View {
                 Text(sets == nil && !isExpanded ? item.summary(mode: mode, unit: unit, rest: true) : item.countText(rest: true))
                     .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).multilineTextAlignment(.leading)
                 if let sets, !isExpanded { Text(sets).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Color.ink).multilineTextAlignment(.leading) }
-                if !isExpanded, !item.note.isEmpty { Text(item.note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
+                let note = PlanNote.official(item.note)
+                if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading) }
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -256,7 +257,7 @@ struct WeekdayPicker: View {
 
 // MARK: - 编辑一个动作
 
-/// 每一组、休息和备注，模板和计划共用
+/// 每一组和休息，模板和计划共用
 struct PlanItemFields: View {
     let id: AnyHashable
     let exercise: Exercise?
@@ -283,8 +284,9 @@ struct PlanItemFields: View {
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
                 }
                 .frame(minHeight: 44)
+                // 最后一行，上下留的空一样多
+                .padding(.bottom, -6)
             }
-            TextField(tr("备注，训练时会显示"), text: $item.note, axis: .vertical).padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 44).well(radius: 12)
         }
         .font(.callout)
     }

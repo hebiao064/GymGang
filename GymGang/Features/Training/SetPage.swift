@@ -36,7 +36,7 @@ struct SetPage: View {
             stage
             VStack(alignment: .leading, spacing: 0) {
                 SetCells(entry: entry, current: set, isFixing: isFixing, onPick: onPick)
-                notes
+                note
                 switch mode {
                 case .weightReps, .bodyweight, .assisted:
                     GearStage(load: load, height: isShort ? 52 : 80).padding(.horizontal, 12).padding(.vertical, isShort ? 8 : 14)
@@ -112,15 +112,11 @@ struct SetPage: View {
         .accessibilityLabel(tr("\(entry.title)设置"))
     }
 
-    @ViewBuilder private var notes: some View {
-        let lines = [entry.exercise?.note ?? "", entry.note].filter { !$0.isEmpty }
-        if !lines.isEmpty {
-            Button(action: onSettings) {
-                Text(lines.joined(separator: "\n")).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2).multilineTextAlignment(.leading)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 10)
-            .accessibilityLabel(tr("备注：\(lines.joined(separator: tr("、")))"))
+    /// 官方计划自带的说明，例如「1RM 的 75%」
+    @ViewBuilder private var note: some View {
+        let text = PlanNote.official(entry.note)
+        if !text.isEmpty {
+            Text(text).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading).padding(.top, 10)
         }
     }
 

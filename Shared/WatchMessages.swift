@@ -83,7 +83,7 @@ struct WatchExercise: Codable, Hashable, Identifiable {
     /// 肌群中文名，用于分组
     var muscle: String
     var rest: Int
-    /// 置顶备注
+    /// 以前是置顶备注，现在总是空的；旧版手表要读这一项，不能去掉
     var note = ""
     /// 上次训练的正式组
     var last: [WatchValues] = []

@@ -38,10 +38,6 @@ struct EntrySettingsView: View {
                         Button(tr("以后练这个动作都休息 \(durationText(TimeInterval(entry.restSeconds)))")) { exercise.defaultRest = entry.restSeconds }
                     }
                 }
-                Section(tr("备注")) {
-                    TextField(tr("本次备注，只记在这次训练里"), text: $entry.note, axis: .vertical).lineLimit(1...5)
-                    if let exercise = entry.exercise { PinnedNoteField(exercise: exercise) }
-                }
                 Section(tr("辅助", "tools")) {
                     if entry.mode == .weightReps {
                         Button(tr("生成热身组"), systemImage: "flame", action: makeWarmups)
@@ -150,16 +146,6 @@ private struct StepButtonStyle: ButtonStyle {
             .frame(width: 48, height: 44)
             .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
             .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
-private struct PinnedNoteField: View {
-    @Bindable var exercise: Exercise
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Image(systemName: "pin.fill").font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
-            TextField(tr("置顶备注，每次练都会显示"), text: $exercise.note, axis: .vertical).lineLimit(1...5)
-        }
     }
 }
 

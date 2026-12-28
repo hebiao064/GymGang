@@ -459,6 +459,22 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertFalse(days.contains { $0.items.contains { $0.exerciseKey == "push_up" } })
     }
 
+    /// 说「周一加上划船」没说几组：力量动作 5 组，说了就照说的，有氧不套
+    func testPlanAddDefaultsToFiveSets() throws {
+        let workout = try workout("bench_press"), program = try program()
+        func added(_ exercise: String, _ sets: [CloudCommand.Row] = [], number: Double = -1) throws -> [PlannedSet] {
+            var editor = editor(program, workout)
+            try editor.apply(command(.planAdd, day: weekday(1), exercise: exercise, sets: sets, number: number))
+            let undo = try XCTUnwrap(XCTUnwrap(editor.change).apply(in: context))
+            defer { XCTAssertTrue(undo()) }
+            return try XCTUnwrap(program.sortedDays.first { $0.title == "推日" }?.items.last).sets
+        }
+        XCTAssertEqual(try added("俯卧撑"), Array(repeating: PlannedSet(reps: 10), count: 5))
+        XCTAssertEqual(try added("俯卧撑", [.init(reps: 15)]), Array(repeating: PlannedSet(reps: 15), count: 5))
+        XCTAssertEqual(try added("俯卧撑", [.init(reps: 15)], number: 3), Array(repeating: PlannedSet(reps: 15), count: 3))
+        XCTAssertEqual(try added("跑步机跑步").count, 1)
+    }
+
     func testMovesDays() throws {
         let workout = try workout("bench_press"), program = Program(name: "p", startDate: Date(), weeks: 2)
         context.insert(program)

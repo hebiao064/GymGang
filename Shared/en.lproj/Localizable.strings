@@ -552,7 +552,6 @@
 "备份里没有照片，现有的进度照片会保留。" = "The backup has no photos, so your existing progress photos will be kept. ";
 "备注" = "Note";
 "备注（可选）" = "Note (optional)";
-"备注，训练时会显示" = "Note, shown during your workout";
 "复制" = "Copy";
 "复制##duplicate" = "Duplicate";
 "复合动作 8 次左右，小肌群 12 次左右" = "About 8 reps on compound lifts, 12 on smaller muscles";
@@ -965,7 +964,6 @@
 "本月练了哪几天，一眼看清。" = "See which days you trained this month.";
 "本机上的自动备份" = "Automatic backups on this iPhone";
 "本机现有的 %@ 次训练和其他记录会被清空，换成 %@ 的备份（%@ 次训练）。" = "The %@ {1|workout|workouts} and other records on this iPhone will be erased and replaced with the backup from %@ (%@ {3|workout|workouts}). ";
-"本次备注，只记在这次训练里" = "Note for this workout only";
 "杠" = "BB";
 "杠重" = "Bar weight";
 "杠铃" = "Barbell";
@@ -1058,7 +1056,7 @@
 "每次动作" = "Rep by rep";
 "每次平均向心速度（m/s）" = "Mean concentric velocity per rep (m/s)";
 "每次替换数据前自动保存。卸载 App 会一起删除，重要的请分享出去另存。" = "Saved automatically each time before your data is replaced. Uninstalling the app deletes these too, so share any important ones and save them elsewhere.";
-"每次练这个动作时都会显示" = "Shown every time you do this exercise";
+"只在这一页显示，训练时不会出现" = "Shown only on this page, not during workouts";
 "每组最后一轮结束后直接进入组间休息。计时期间屏幕保持常亮。" = "Rest between sets starts right after the last round of each set. The screen stays on while the timer is running.";
 "比目鱼肌" = "Soleus";
 "比计划建议的每周 %@ 次更密，请留意恢复。" = "That’s more often than the recommended %@ {1|workout|workouts} a week. Watch your recovery.";
@@ -1256,8 +1254,6 @@
 "编辑模板" = "Edit template";
 "编辑照片" = "Edit photo";
 "编辑训练" = "Edit workout";
-"置顶备注" = "Pinned note";
-"置顶备注，每次练都会显示" = "Pinned note, shown every time";
 "肌群" = "Muscle group";
 "肌群分布" = "Muscle groups";
 "肌群图" = "Muscle map";
@@ -1287,7 +1283,7 @@
 "自动顺延" = "Auto-postpone";
 "自动顺延：有一天没练，后面的训练整体往后推，间隔不变。" = "Auto-postpone: if you miss a day, all later workouts move back with the same spacing.";
 "自定义动作" = "Custom exercises";
-"自定义动作没有内置讲解，可以把动作要领写在置顶备注里。" = "Custom exercises don’t have a built-in guide. Add your own form tips to the pinned note.";
+"自定义动作没有内置讲解，可以把动作要领写在上面的备注里。" = "Custom exercises have no built-in guide. You can write your own cues in the notes above.";
 "自重" = "Bodyweight";
 "自重 + %@" = "Bodyweight + %@";
 "自重（可负重）" = "Bodyweight (+ added weight)";
@@ -1916,7 +1912,6 @@
 "动作设置" = "Exercise settings";
 "这组没做" = "Mark as not done";
 "删除这组" = "Delete set";
-"备注：%@" = "Note: %@";
 "换成公斤" = "Switch to kg";
 "换成磅" = "Switch to lb";
 "减少 %@ %@" = "%@ %@ less";

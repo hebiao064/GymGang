@@ -2,7 +2,7 @@ import SwiftData
 import XCTest
 @testable import GymGang
 
-/// 自由训练默认五组、页面上加减组、做完最后一个动作不自动结束
+/// 自由训练和模板里新加的力量动作默认五组、页面上加减组、做完最后一个动作不自动结束
 @MainActor
 final class FreeWorkoutTests: XCTestCase {
     private var container: ModelContainer!
@@ -74,6 +74,48 @@ final class FreeWorkoutTests: XCTestCase {
         let planned = WorkoutService.start(name: "推日", planned: [PlannedExercise("bench_press", sets: sets)], in: context)
         XCTAssertEqual(text(planned.sortedEntries[0]), ["60×10", "70×8", "80×5"])
         XCTAssertEqual(WorkoutService.add(try exercise("squat"), to: planned, in: context).sortedSets.count, 3)
+    }
+
+    // MARK: 往模板和计划日里加动作
+
+    /// 力量动作和自由训练里加的一模一样：5 组，每组照上次同一组；没练过的重量空着
+    func testTemplatesAlsoDefaultToFiveSets() throws {
+        try past("bench_press", [(60, 10), (65, 8), (70, 6)])
+        try past("squat", [(80, 8), (90, 7), (100, 6), (100, 5), (100, 4), (60, 20)])
+        let assisted = try XCTUnwrap(try context.fetch(FetchDescriptor<Exercise>()).first { $0.mode == .assisted })
+        let free = WorkoutService.start(routine: nil, in: context)
+        func text(_ plan: PlannedExercise) -> [String] { plan.sets.map { "\(SetValues.number($0.weightKg))×\($0.reps)" } }
+        for exercise in try ["bench_press", "squat", "barbell_row", "pull_up"].map(exercise) + [assisted] {
+            let plan = PlannedExercise(default: exercise)
+            XCTAssertEqual(text(plan), self.text(WorkoutService.add(exercise, to: free, in: context)), exercise.name)
+            XCTAssertEqual(plan.sets.count, WorkoutService.strengthSets, exercise.name)
+        }
+        XCTAssertEqual(text(PlannedExercise(default: try exercise("bench_press"))), ["60×10", "65×8", "70×6", "70×6", "70×6"])
+        XCTAssertEqual(text(PlannedExercise(default: try exercise("barbell_row"))), Array(repeating: "0×10", count: 5))
+        // 存进模板再开始，还是这样
+        let routine = Routine(name: "推日")
+        context.insert(routine)
+        RoutineService.add(try exercise("bench_press"), PlannedExercise(default: try exercise("bench_press")), to: routine, in: context)
+        XCTAssertEqual(self.text(WorkoutService.start(routine: routine, in: context).sortedEntries[0]), ["60×10", "65×8", "70×6", "70×6", "70×6"])
+    }
+
+    /// 有氧和计时的不套 5 组
+    func testTemplatesKeepCardioAndTimed() throws {
+        try past("plank", [(0, 0), (0, 0)])
+        let run = PlannedExercise(default: try exercise("treadmill_run")), plank = PlannedExercise(default: try exercise("plank"))
+        XCTAssertEqual(run.sets, [PlannedSet(reps: 0, durationSeconds: 1200)])
+        XCTAssertEqual(plank.sets, Array(repeating: PlannedSet(reps: 0, durationSeconds: 45), count: 3))
+    }
+
+    /// 换动作时组数留着，不变成 5 组
+    func testReplacingKeepsSetCount() throws {
+        try past("db_bench", [(30, 12), (32.5, 9)])
+        let (bench, dumbbell, plank) = (try exercise("bench_press"), try exercise("db_bench"), try exercise("plank"))
+        let plan = PlannedExercise("bench_press", sets: [PlannedSet(reps: 8, weightKg: 60), PlannedSet(reps: 6, weightKg: 70)])
+        XCTAssertEqual(plan.replacing(bench, with: dumbbell).sets.map(\.reps), [8, 6])
+        XCTAssertEqual(plan.replacing(bench, with: plank).sets, Array(repeating: PlannedSet(reps: 0, durationSeconds: 45), count: 2))
+        let timed = PlannedExercise("plank", sets: Array(repeating: PlannedSet(reps: 0, durationSeconds: 45), count: 3))
+        XCTAssertEqual(timed.replacing(plank, with: dumbbell).sets, [PlannedSet(reps: 12, weightKg: 30), PlannedSet(reps: 9, weightKg: 32.5), PlannedSet(reps: 9, weightKg: 32.5)])
     }
 
     /// 改了名字还是自由训练；模板碰巧叫「自由训练」也还是模板；没记过的看名字

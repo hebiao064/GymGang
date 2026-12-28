@@ -368,7 +368,9 @@ final class PlansTests: XCTestCase {
         XCTAssertEqual(copy.sortedItems[0].weightKg, 60)
         XCTAssertEqual(copy.sortedItems[0].warmupSets, 1)
         XCTAssertEqual(copy.sortedItems[2].durationSeconds, 45)
-        XCTAssertTrue(RoutineTransfer.text(routine, unit: .kg).contains("1. 杠铃划船  热身 1 组 + 4 组 × 8 次 · 60 kg（收肩胛）"))
+        let text = RoutineTransfer.text(routine, unit: .kg)
+        XCTAssertTrue(text.contains("1. 杠铃划船  热身 1 组 + 4 组 × 8 次 · 60 kg\n"), text)
+        XCTAssertFalse(text.contains("收肩胛"), "用户自己写的备注不发出去")
     }
 
     func testImportCreatesMissingExerciseAndClamps() throws {

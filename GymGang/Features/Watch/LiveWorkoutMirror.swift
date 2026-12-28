@@ -29,7 +29,7 @@ final class LiveWorkoutMirror {
         result.dayID = workout.programDayID
         result.entries = workout.sortedEntries.map { entry in
             WatchEntry(id: ref(entry), key: entry.exercise?.refKey ?? "", name: entry.exercise?.name ?? entry.exerciseName, mode: entry.mode.rawValue, rest: entry.restSeconds,
-                       note: entry.note, superset: entry.supersetID, sets: entry.sortedSets.map { snapshot(of: $0, now: now) })
+                       note: PlanNote.official(entry.note), superset: entry.supersetID, sets: entry.sortedSets.map { snapshot(of: $0, now: now) })
         }
         return result
     }

@@ -8,7 +8,7 @@ enum WorkoutService {
         let workout = begin(routine?.name ?? trKey("自由训练"), isFree: routine == nil, in: context)
         for item in routine?.sortedItems ?? [] {
             guard let exercise = item.exercise else { continue }
-            append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: item.note, supersetID: item.supersetID, to: workout, in: context)
+            append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: PlanNote.official(item.note), supersetID: item.supersetID, to: workout, in: context)
         }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
@@ -30,7 +30,7 @@ enum WorkoutService {
         let byKey = context.exercisesByKey()
         for p in planned {
             guard let exercise = byKey[p.exerciseKey] else { continue }
-            append(exercise, sets: p.sets, rest: p.restSeconds, note: p.note, supersetID: p.supersetID, to: workout, in: context)
+            append(exercise, sets: p.sets, rest: p.restSeconds, note: PlanNote.official(p.note), supersetID: p.supersetID, to: workout, in: context)
         }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
@@ -45,18 +45,24 @@ enum WorkoutService {
         return workout
     }
 
-    /// 训练中加动作默认几组：自由训练里的力量动作 5 组，计时、有氧和跟着模板、计划练的 3 组
-    static func defaultSets(for exercise: Exercise, in workout: Workout) -> Int { workout.isFree && exercise.mode.usesReps ? 5 : 3 }
+    /// 自己安排时一个力量动作默认几组：自由训练里加的，和往模板、计划日里加的
+    static let strengthSets = 5
+    /// 训练中加动作默认几组：计时、有氧和跟着模板、计划练的 3 组
+    static func defaultSets(for exercise: Exercise, in workout: Workout) -> Int { workout.isFree && exercise.mode.usesReps ? strengthSets : 3 }
 
-    /// 训练中手动加动作。每组照上次同一组的，上次没那么多组就照最后一组
+    /// 每组照上次同一组的重量和次数，上次没那么多组就照最后一组；没练过就是 10 次，重量空着
+    static func setsLikeLast(_ exercise: Exercise, count: Int) -> [PlannedSet] {
+        let last = lastSets(exercise)
+        return (0..<max(1, count)).map { i in
+            let p = i < last.count ? last[i] : last.last
+            return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), weightKg: p?.weightKg ?? 0, durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
+        }
+    }
+
+    /// 训练中手动加动作
     @discardableResult
     static func add(_ exercise: Exercise, to workout: Workout, sets: Int? = nil, in context: ModelContext) -> WorkoutEntry {
-        let last = lastSets(exercise)
-        let planned = (0..<max(1, sets ?? defaultSets(for: exercise, in: workout))).map { i in
-            let p = i < last.count ? last[i] : last.last
-            return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
-        }
-        let entry = append(exercise, sets: planned, rest: exercise.effectiveRest(), to: workout, in: context)
+        let entry = append(exercise, sets: setsLikeLast(exercise, count: sets ?? defaultSets(for: exercise, in: workout)), rest: exercise.effectiveRest(), to: workout, in: context)
         // 立即保存：新对象保存后标识才固定，否则列表里的行会被当成另一行重建
         try? context.save()
         return entry
@@ -305,7 +311,7 @@ enum WorkoutService {
         for (i, entry) in workout.sortedEntries.enumerated() {
             guard let exercise = entry.exercise else { continue }
             let item = RoutineItem(order: i, exercise: exercise)
-            item.take(PlannedExercise(exercise.refKey, sets: entry.sortedSets.map(PlannedSet.init(repeating:)), rest: rests[i], note: entry.note, supersetID: entry.supersetID))
+            item.take(PlannedExercise(exercise.refKey, sets: entry.sortedSets.map(PlannedSet.init(repeating:)), rest: rests[i], note: PlanNote.official(entry.note), supersetID: entry.supersetID))
             context.insert(item)
             item.routine = routine
         }

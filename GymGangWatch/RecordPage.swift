@@ -322,7 +322,8 @@ private struct EntrySetsView: View {
         NavigationStack {
             if let entry = training.workout?.entry(entryID) {
                 List {
-                    notes(entry)
+                    // 官方计划自带的说明；用户自己写的备注手机不会发过来
+                    if !entry.note.isEmpty { Text(entry.note).font(.footnote).foregroundStyle(.secondary) }
                     Section {
                         ForEach(entry.sets) { set in row(set, in: entry) }
                         Button(tr("加一组"), systemImage: "plus") { training.addSet(to: entryID) }
@@ -340,12 +341,6 @@ private struct EntrySetsView: View {
                 .navigationTitle(entry.displayName)
             }
         }
-    }
-
-    @ViewBuilder
-    private func notes(_ entry: WatchEntry) -> some View {
-        let lines = [store.library.exercise(entry.key)?.note ?? "", entry.note].filter { !$0.isEmpty }
-        if !lines.isEmpty { Text(lines.joined(separator: "\n")).font(.footnote).foregroundStyle(.secondary) }
     }
 
     private func row(_ set: WatchSet, in entry: WatchEntry) -> some View {

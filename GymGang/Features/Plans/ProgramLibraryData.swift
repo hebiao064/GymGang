@@ -18,7 +18,7 @@ extension ProgramLibrary {
             equipment: "健身房器械",
             audience: "刚开始去健身房，或停练半年以上的人。动作以固定轨迹的器械为主，不需要先学会自由重量。",
             schedule: "每周 3 次，中间至少隔一天，比如周一、周三、周五。每次约 45 分钟，三次内容不同，都会练到全身。",
-            notes: ["前两周用很轻的重量，把动作做稳比加重更重要。", "所有组都能做到目标次数后，下次加一小格重量。", "第一次用器械时，先调好座椅高度，并记在动作备注里。"]),
+            notes: ["前两周用很轻的重量，把动作做稳比加重更重要。", "所有组都能做到目标次数后，下次加一小格重量。", "第一次用器械时，先调好座椅高度，并记下来。"]),
         PlanTemplate(
             key: "basic_twice", name: "每周两练", glyph: "两", tagline: "2 练 · 忙的时候也能坚持",
             categories: [.beginner, .fatLoss], level: .beginner, weeks: 8,

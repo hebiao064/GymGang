@@ -312,7 +312,7 @@ enum PlanBuilder {
                 let (x, y) = (rank(a.element, request), rank(b.element, request))
                 return x == y ? a.offset < b.offset : x < y
             }.map { planned($0.element, request) }
-            if PlanMath.catalog[items[0].exerciseKey]?.mode == .weightReps { items[0].note = tr("先做 2 组轻重量热身") }
+            if PlanMath.catalog[items[0].exerciseKey]?.mode == .weightReps { items[0].note = PlanNote.warmup }
             if hasCardio(request), let cardio = cardio(day: d, request) { items.append(cardio) }
             var title = split.title
             if duplicated.contains(split) {
@@ -383,7 +383,7 @@ enum PlanBuilder {
     private static func cardio(day: Int, _ request: PlanRequest) -> PlannedExercise? {
         let steady = ["incline_walk", "stationary_bike", "elliptical", "rowing_machine", "outdoor_run"].filter { isAllowed($0, request) }
         if !steady.isEmpty {
-            return PlannedExercise(steady[day % steady.count], sets: [PlannedSet(reps: 0, durationSeconds: cardioMinutes(request) * 60)], rest: 0, note: tr("能完整说一句话的强度"))
+            return PlannedExercise(steady[day % steady.count], sets: [PlannedSet(reps: 0, durationSeconds: cardioMinutes(request) * 60)], rest: 0, note: PlanNote.easyPace)
         }
         let quick = ["jump_rope", "jumping_jack", "mountain_climber"].filter { isAllowed($0, request) }
         guard !quick.isEmpty else { return nil }

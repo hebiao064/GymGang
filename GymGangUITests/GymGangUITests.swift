@@ -440,6 +440,17 @@ final class GymGangUITests: XCTestCase {
         // 重量 → 次数 → 下一组，一路「下一格」
         let first = app.textFields["第 1 组，重量，单位 kg"], next = app.buttons["nextCell"]
         XCTAssertTrue(first.waitForExistence(timeout: wait))
+        // 新加的力量动作默认 5 组，上次练过的重量带出来；没有备注框
+        let fifth = app.textFields["第 5 组，重量，单位 kg"]
+        XCTAssertTrue(fifth.exists)
+        XCTAssertFalse(app.textFields["第 6 组，重量，单位 kg"].exists)
+        XCTAssertGreaterThan(Double(fifth.value as? String ?? "") ?? 0, 0)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '备注' OR placeholderValue CONTAINS '备注'")).firstMatch.exists)
+        snap("editor-new")
+        for i in [5, 4] {
+            app.buttons["删掉第 \(i) 组"].tap()
+            XCTAssertTrue(app.textFields["第 \(i) 组，重量，单位 kg"].waitForNonExistence(timeout: wait))
+        }
         tap(first, until: next)
         for (i, value) in ["60", "10", "70", "8", "80", "5"].enumerated() {
             let cell = app.textFields["第 \(i / 2 + 1) 组，" + (i % 2 == 0 ? "重量，单位 kg" : "次数")]
