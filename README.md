@@ -4,8 +4,6 @@
 
 GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side for 8” and it logs 135 lb for 8 reps. If the weight and reps are already right on screen, just tap Done.
 
-The screenshots show the upcoming redesign. It adds the plate view and Moments, moves voice settings from Settings to Profile and hides the food log by default.
-
 ![Today’s push workout, the third set of bench press, the public feed and a month of training](Design/Screenshots/screens-en.png)
 
 You can train offline without an account. The app is in English and Simplified Chinese. It’s **not on the App Store yet**. [Build it in Xcode](#build).
@@ -26,7 +24,7 @@ Under **Profile → Voice**, you can choose Claude or GPT to handle several chan
 
 Your API key stays in this iPhone’s Keychain, excluded from sync and backups. The phone sends the transcript, current workout, plan and exercise list directly to the provider. It leaves out the recording, body measurements, food log, name and account details.
 
-**Moments shares finished workouts publicly by default** when you’re signed in. You can turn off automatic posting, share with friends or pick individual people. Accounts, sync and Moments need a [server you can host yourself](Server/README.md). The server has only been tested locally. Sign-in with real Apple and Google accounts is still untested.
+**Moments shares finished workouts publicly by default** when you’re signed in. You can turn off automatic posting, share with friends or pick individual people. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
 
 The food log is off by default. Nutrition and calorie estimates are approximate. GymGang doesn’t provide medical advice.
 
