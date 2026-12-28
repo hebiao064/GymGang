@@ -2140,6 +2140,8 @@
 "没有可以撤销的" = "Nothing to undo";
 "训练已经变了，再说一次" = "The workout has changed. Please say it again.";
 "后面又做了几组，不能撤销了" = "You've done more sets since, so this can't be undone";
+"这一组后来改过，没有撤销" = "You've changed this set since, so it wasn't undone";
+"已撤销，后来做完或改过的没有动" = "Undone, except for what you've finished or changed since";
 
 /* 朋友圈和新版界面 */
 "比空杆轻" = "Lighter than the empty bar";
@@ -2463,6 +2465,7 @@
 "那天已经有%@了" = "%@ is already on that day";
 "要改成多少组、多少次？" = "How many sets and reps should it be?";
 "这个动作每周的安排原来不一样，说到的部分会改成一样。" = "This exercise varies from week to week. The parts you mentioned will become the same every week.";
+"这个动作每周的安排不一样，每次都在原来的组数上加。" = "This exercise varies from week to week. The extra sets go on top of what each week already has.";
 "从星期几挪到星期几？" = "Move it from which day to which day?";
 "这周的已经来不及挪，从下周开始。" = "It’s too late to move this week’s, so it starts next week.";
 "%@原来也有训练，那天会有两次。" = "%@ already has a workout, so there will be two that day.";

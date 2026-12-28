@@ -75,11 +75,13 @@ struct PlanEditor {
 
     mutating func apply(_ command: CloudCommand) throws {
         if command.kind == .planMoveDay { return try move(command) }
-        let weekday = try weekday(command.day), on = days.filter { weekday == nil || self.weekday(of: $0) == weekday }
+        let weekday = try weekday(command.day), on = weekday.map(days(on:)) ?? days
         guard !on.isEmpty else { throw VoiceError.message(tr("计划里没有以后的\(weekday.map(WeekdayText.short) ?? tr("训练"))了")) }
         let exercise = try resolver.exercise(command.exercise)
         func has(_ day: ProgramDay, _ exercise: Exercise) -> Bool { items[day.id]?.contains { $0.exerciseKey == exercise.refKey } == true }
-        let with = on.filter { has($0, exercise) }
+        var with = on.filter { has($0, exercise) }
+        // 周一的训练挪走了、别的又挪了过来：说的动作在挪走的那次里，就改那次
+        if with.isEmpty, command.kind != .planAdd, let weekday { with = days(originallyOn: weekday).filter { has($0, exercise) } }
 
         if command.kind == .planAdd, with.isEmpty {
             // 「以后都加」没说哪天时，不能每个训练日都塞一份
@@ -111,6 +113,12 @@ struct PlanEditor {
             // 休息也变了就写出来，让用户确认时看得到
             let showsRest = item?.restSeconds != old.restSeconds
             rows.append(.init(day: title(with), before: text(old, rest: showsRest), after: item.map { text($0, rest: showsRest) }))
+        case .planAdd where command.number > 0:
+            // 已经有这个动作，「加一组」是在原来的组数上加
+            let all = with.map { items[$0.id]!.first { $0.exerciseKey == exercise.refKey }! }, new = try adding(to: all, exercise, command)
+            if Set(all.map(\.sets)).count > 1 { warnings.append(tr("这个动作每周的安排不一样，每次都在原来的组数上加。")) }
+            for (day, item) in zip(with, new) { items[day.id]![items[day.id]!.firstIndex { $0.exerciseKey == exercise.refKey }!] = item }
+            rows.append(.init(day: title(with), before: text(old), after: text(new[0])))
         default:
             guard command.number > 0 || command.sets.first.map({ $0 != .init() }) == true else { throw VoiceQuestion(text: tr("要改成多少组、多少次？")) }
             // 有的周可能已经是这样，拿第一个真的会变的来说
@@ -160,6 +168,33 @@ struct PlanEditor {
         return item
     }
 
+    /// 多做几组，原来的组和其他设置不变
+    private func adding(to all: [PlannedExercise], _ exercise: Exercise, _ command: CloudCommand) throws -> [PlannedExercise] {
+        guard let count = try resolver.count(command.number, 1...20), all.allSatisfy({ $0.workSets + count <= 20 }) else { throw VoiceQuestion(text: tr("数字好像不对，再说一次？")) }
+        let said = try resolver.values(command.sets.first ?? .init(), base: .init(), mode: exercise.mode, context: VoiceInterpreter.context(for: exercise))
+        // 模型常把计划里现在的数值也填上。和现在都不同的才是说到的，只用在新加的组上。
+        func isNew(_ value: Double, _ now: (PlannedExercise) -> Double) -> Bool { value > 0 && !all.contains { abs(now($0) - value) < 0.1 } }
+        let weight = isNew(said.weightKg) { $0.weightKg }, reps = isNew(Double(said.reps)) { Double($0.reps) }
+        let time = isNew(Double(said.durationSeconds)) { Double($0.durationSeconds) }, distance = isNew(said.distanceMeters) { $0.distanceMeters }
+        return all.map { item in
+            var item = item
+            item.workSets += count
+            for i in item.sets.indices.suffix(count) {
+                if weight { item.sets[i].weightKg = said.weightKg }
+                if reps { item.sets[i].reps = said.reps }
+                if time { item.sets[i].durationSeconds = said.durationSeconds }
+                if distance { item.sets[i].distanceMeters = said.distanceMeters }
+            }
+            return item
+        }
+    }
+
+    /// 说的「周一」是哪几次。前面刚把周一挪走、那天空了，或者只剩来不及挪的，指的就还是原来周一的训练。
+    private func days(on weekday: Int) -> [ProgramDay] {
+        let now = days.filter { self.weekday(of: $0) == weekday }, original = days(originallyOn: weekday)
+        return now.allSatisfy { day in original.contains { $0 === day } } ? original : now
+    }
+    private func days(originallyOn weekday: Int) -> [ProgramDay] { days.filter { Calendar.training.component(.weekday, from: $0.date) == weekday } }
     private func weekday(of day: ProgramDay) -> Int { Calendar.training.component(.weekday, from: dates[day.id] ?? day.date) }
 
     /// nil 表示所有天
