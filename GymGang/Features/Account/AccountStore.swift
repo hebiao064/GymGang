@@ -271,12 +271,18 @@ final class AccountStore {
 
     /// 没登录时整份替换本机数据。备份里没有的不是用户删的，所以先清掉同步进度，下次登录时从头合并，不会去删云端的。
     /// 和同步一起排队：替换完之前就算登录成功了，也不会开始同步
+    /// work 抛错时，数据必须还是原样
     func replaceLocally<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let previous = running
         let task = Task {
             _ = await previous?.value
+            let old = AccountFiles.read(SyncState.self, AccountFiles.sync)
             guard forgetProgress() else { throw BackupActions.ActionError.safetyCopyFailed }
-            return try await work()
+            do { return try await work() } catch {
+                // 没替换成，数据没变，进度也放回去，退出期间的修改和删除才能接着传。App 中途被杀时分不清写没写成，就让它清着
+                if let old { AccountFiles.write(old, AccountFiles.sync) }
+                throw error
+            }
         }
         // 取消同步时不会连它一起取消
         running = Task {

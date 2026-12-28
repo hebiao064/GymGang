@@ -220,6 +220,15 @@ private final class Device {
     }
 }
 
+/// 服务器一分钟只让登录 30 次，碰到了就等一会儿再试
+@MainActor
+private func waitingForLimit<T>(_ signIn: () async throws -> T) async throws -> T {
+    for _ in 0..<30 {
+        do { return try await signIn() } catch let error as AccountError where error.code == "rate_limited" { try await Task.sleep(for: .seconds(2)) }
+    }
+    return try await signIn()
+}
+
 @MainActor
 final class SyncTests: XCTestCase {
     private var cloud: (any SyncCloud)!
@@ -227,7 +236,7 @@ final class SyncTests: XCTestCase {
     override func setUp() async throws {
         if let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"], let url = URL(string: server) {
             var api = AccountAPI(server: url)
-            api.token = try await api.signIn(.init(provider: "dev", fields: ["name": String(UUID().uuidString.prefix(30))]), device: "test").token
+            api.token = try await waitingForLimit { [api] in try await api.signIn(.init(provider: "dev", fields: ["name": String(UUID().uuidString.prefix(30))]), device: "test").token }
             cloud = api
         } else { cloud = FakeCloud() }
     }
@@ -1144,6 +1153,44 @@ final class SignedOutRestoreTests: XCTestCase {
         }
     }
 
+    /// 没替换成：数据没变，退出期间的修改和删除登录后照常上传
+    func testFailedReplaceKeepsProgress() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        let first = try a.addWorkout("甲", day: 0), backup = try file(a), second = try a.addWorkout("乙", day: 1)
+        for d in [a, b, a] { try await d.sync(cloud) }
+        a.state.userID = "账号"
+        AccountFiles.write(a.state, AccountFiles.sync)
+        let before = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        for d in [a, b] { d.clock += 1000 }
+        try rename(first, "甲，退出后改的", on: a)
+        try delete(second, on: a)
+
+        // 开始替换之后，又从手表或 Siri 开始了一次训练，写数据库时会拒绝
+        let store = AccountStore(), restoring = Task { try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store) }
+        while !UIApplication.shared.isIdleTimerDisabled { await Task.yield() }
+        let running = Workout(name: "进行中")
+        a.context.insert(running)
+        try a.context.save()
+        do {
+            _ = try await restoring.value
+            XCTFail("应该失败")
+        } catch { XCTAssertTrue(error is BackupService.RestoreError, "\(error)") }
+        a.context.delete(running)
+        try a.context.save()
+        XCTAssertEqual(try names(a), ["甲，退出后改的"])
+        a.state = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        XCTAssertEqual(a.state, before)
+
+        for d in [a, b, a] { try await d.sync(cloud) }
+        XCTAssertEqual([try names(a), try names(b)], [["甲，退出后改的"], ["甲，退出后改的"]])
+
+        // 写到一半 App 被杀，分不清写没写成：进度这时已经清了，下次登录只合并
+        AccountFiles.write(before, AccountFiles.sync)
+        let during = try await store.replaceLocally { AccountFiles.read(SyncState.self, AccountFiles.sync) }
+        XCTAssertEqual(during?.userID, "账号")
+        XCTAssertEqual(during?.marks.isEmpty, true)
+    }
+
     /// 旧版本的进度读不出来，就认不出数据属于哪个账号
     func testOldProgressStillReads() throws {
         var state = SyncState(userID: "账号")
@@ -1161,7 +1208,7 @@ final class SignedOutRestoreTests: XCTestCase {
     private func api(_ name: String) async throws -> AccountAPI {
         guard let server = ProcessInfo.processInfo.environment["GYMGANG_SERVER"].flatMap(URL.init), server == AccountConfig.server else { throw XCTSkip("没有开发服务器") }
         var api = AccountAPI(server: server)
-        api.token = try await api.signIn(credential(name), device: "test").token
+        api.token = try await waitingForLimit { [api] in try await api.signIn(credential(name), device: "test").token }
         return api
     }
     private func credential(_ name: String) -> AccountAPI.Credential { .init(provider: "dev", fields: ["name": name]) }
@@ -1175,7 +1222,7 @@ final class SignedOutRestoreTests: XCTestCase {
     }
     private func signIn(_ name: String, on d: Device) async throws -> AccountStore {
         let store = await launch(d)
-        try await store.signIn(credential(name))
+        try await waitingForLimit { try await store.signIn(credential(name)) }
         _ = await store.sync().value
         return store
     }
@@ -1219,20 +1266,20 @@ final class SignedOutRestoreTests: XCTestCase {
 
         // 先问要不要合并。取消的话两边都不变
         var next = await launch(a)
-        try await next.signIn(credential(two))
+        try await waitingForLimit { try await next.signIn(credential(two)) }
         XCTAssertNotNil(next.awaitingMerge)
         try await next.resolveMerge(false)
         XCTAssertEqual(try names(a), ["甲"])
         // 合并
         next = await launch(a)
-        try await next.signIn(credential(two))
+        try await waitingForLimit { try await next.signIn(credential(two)) }
         try await next.resolveMerge(true)
         _ = await next.sync().value
         var kept = [try await cloudNames(cloud), try await cloudNames(other)]
         XCTAssertEqual(kept, [["乙", "甲"], ["另一个账号的", "甲"]])
         // 再换回原来的账号
         try await next.signOut(everywhere: false)
-        try await next.signIn(credential(one))
+        try await waitingForLimit { try await next.signIn(credential(one)) }
         XCTAssertNotNil(next.awaitingMerge)
         try await next.resolveMerge(true)
         _ = await next.sync().value
@@ -1321,7 +1368,7 @@ final class SignedOutRestoreTests: XCTestCase {
             let (store, backup, _, _) = try await prepare(name, a, b, cloud)
             let restoring = Task { try await BackupActions.restore(backup, mode: .replace, in: a.context, account: store) }
             try await Task.sleep(for: .milliseconds(delay))
-            try await store.signIn(credential(name))
+            try await waitingForLimit { try await store.signIn(credential(name)) }
             _ = try await restoring.value
             for _ in 0..<2 { _ = await store.sync().value }
             try await b.sync(cloud)

@@ -168,4 +168,4 @@ node src/moderate.ts done 举报编号        # 看过了，不用处理
 npm install && npm run check && npm test
 ```
 
-App 端的同步测试也可以对着真实服务器跑：先 `npm run dev`，再给测试进程设环境变量 `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787`，运行 `SyncTests`。
+App 端的同步测试也可以对着真实服务器跑：先 `npm run dev`，再给测试进程设环境变量 `TEST_RUNNER_GYMGANG_SERVER=http://localhost:8787`，运行 `SyncTests` 和 `SignedOutRestoreTests`。

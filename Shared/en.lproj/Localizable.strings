@@ -241,6 +241,7 @@
 "与之前等长的一段时间对比。容量和组数不含热身组。" = "Compared with the previous period of the same length. Volume and sets don’t include warm-ups.";
 "与去年同期对比。容量和组数不含热身组。" = "Compared with the same period last year. Volume and sets don’t include warm-ups.";
 "两年以上" = "Over 2 years";
+"两边不一样的以云端为准；云端已删、备份里还有的会回到所有设备。没上传过的记录只留在自动备份里。" = "Where they differ, the cloud version is kept. Records deleted from the cloud but still in this backup return to all your devices. Records never uploaded stay only in the automatic backup.";
 "个人信息" = "Personal info";
 "个人模板" = "My templates";
 "个人纪录" = "Personal records";
@@ -325,7 +326,7 @@
 "体重（%@）" = "Weight (%@)";
 "你已登录账号，替换后云端和其他设备上的记录也会跟着变成备份里的样子；只想改这台手机的话，请先退出登录。" = "You’re signed in, so records in the cloud and on your other devices will also change to match the backup. To change only this iPhone, sign out first.";
 "你换过的动作会丢失。" = "Exercises you swapped will be lost.";
-"你没有登录，这次替换只影响这台手机。重新登录后会和云端合并，备份里没有的记录会回来，两边不一样的以云端为准。" = "You’re signed out, so this changes only this iPhone. When you sign in again, your records will be merged with the cloud. Records missing from the backup will come back, and where the two differ, the cloud version is kept.";
+"你没有登录，现在只改这台手机，重新登录后会和云端合并。" = "You’re signed out, so only this iPhone changes for now. When you sign in again, it’s merged with the cloud. ";
 "你的 1RM（%@）" = "Your 1RM (%@)";
 "使用中" = "Active";
 "使用当前位置（另有 %@ 个候选）" = "Current position (%@ other {1|match|matches})";
