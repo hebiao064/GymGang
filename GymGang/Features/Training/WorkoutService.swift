@@ -46,8 +46,7 @@ enum WorkoutService {
             let p = i < last.count ? last[i] : last.last
             return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
         }
-        let rest = exercise.defaultRest > 0 ? exercise.defaultRest : UserDefaults.standard.object(forKey: Pref.defaultRest) as? Int ?? 90
-        let entry = append(exercise, sets: planned, rest: rest, to: workout, in: context)
+        let entry = append(exercise, sets: planned, rest: exercise.effectiveRest(), to: workout, in: context)
         // 立即保存：新对象保存后标识才固定，否则列表里的行会被当成另一行重建
         try? context.save()
         return entry
@@ -199,7 +198,9 @@ enum WorkoutService {
                        durationSeconds: exercise.mode == entry.mode ? $0.durationSeconds : 0)
         }
         let fallback = PlannedSet(reps: exercise.mode.usesReps ? 10 : 0)
-        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned, rest: exercise.defaultRest > 0 ? exercise.defaultRest : entry.restSeconds,
+        // 原来的休息只是原动作的默认值时，换成新动作的默认值；计划写明的、自己改过的和超级组的照旧
+        let isDefaultRest = entry.supersetID.isEmpty && entry.restSeconds == entry.exercise?.effectiveRest()
+        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned, rest: exercise.defaultRest > 0 || isDefaultRest ? exercise.effectiveRest() : entry.restSeconds,
                          supersetID: entry.supersetID, to: workout, in: context)
         // 先保存新记录让标识固定下来，再删旧的；删除留给自动保存，免得正在移除的行读到失效的对象
         try? context.save()

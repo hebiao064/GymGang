@@ -104,7 +104,7 @@ enum WorkoutCSVStore {
             let supersets = Dictionary(uniqueKeysWithValues: Set(row.exercises.map(\.superset)).filter { !$0.isEmpty }.map { ($0, UUID().uuidString) })
             for (n, e) in row.exercises.enumerated() {
                 guard let exercise = byName[e.name] else { continue }
-                let entry = WorkoutEntry(order: n, exercise: exercise)
+                let entry = WorkoutEntry(order: n, exercise: exercise, restSeconds: exercise.effectiveRest())
                 entry.note = e.note
                 entry.supersetID = supersets[e.superset] ?? ""
                 context.insert(entry)

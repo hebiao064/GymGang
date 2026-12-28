@@ -26,7 +26,7 @@ struct PlanTemplateView: View {
 
     var body: some View {
         let byKey = Dictionary(exercises.map { ($0.refKey, $0) }, uniquingKeysWith: { a, _ in a })
-        let days = draft.days(week: week)
+        let days = draft.days(week: week).map { PlanDay(id: $0.id, title: $0.title, items: $0.items.map { $0.resolvingRest(byKey) }) }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 hero

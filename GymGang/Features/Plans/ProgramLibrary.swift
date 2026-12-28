@@ -72,7 +72,7 @@ enum ProgramLibrary {
     }
 
     /// 解析一周的安排。每行一天：`标题: 动作 组数x次数/休息秒数, …`
-    /// 次数后缀 s 表示秒，m 表示分钟；省略休息时为 90 秒；结尾 *A 表示同字母的相邻动作组成超级组。
+    /// 次数后缀 s 表示秒，m 表示分钟；省略休息时用动作的推荐值；结尾 *A 表示同字母的相邻动作组成超级组，要写明休息。
     static func parse(_ text: String) -> [PlanDay] {
         text.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: ":", maxSplits: 1)
@@ -96,6 +96,9 @@ enum ProgramLibrary {
         case "m": PlannedSet(reps: 0, durationSeconds: amount * 60)
         default: PlannedSet(reps: amount)
         }
-        return PlannedExercise(String(m.1), sets: Array(repeating: set, count: sets), rest: m.5.flatMap { Int($0) } ?? 90, supersetID: m.6.map(String.init) ?? "")
+        let key = String(m.1), rest = m.5.flatMap { Int($0) }
+        var item = PlannedExercise(key, sets: Array(repeating: set, count: sets), rest: rest ?? RestAdvice.builtIn(key).defaultSeconds, supersetID: m.6.map(String.init) ?? "")
+        item.followsDefaultRest = rest == nil
+        return item
     }
 }

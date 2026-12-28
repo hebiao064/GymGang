@@ -7,7 +7,6 @@ enum WatchLibraryBuilder {
         let calendar = Calendar.training
         let today = calendar.startOfDay(for: now)
         let day = { (n: Int) in calendar.date(byAdding: .day, value: n, to: today) ?? today }
-        let defaultRest = defaults.object(forKey: Pref.defaultRest) as? Int ?? 90
 
         var library = WatchLibrary()
         library.unit = defaults.string(forKey: Pref.unit) ?? WeightUnit.kg.rawValue
@@ -36,6 +35,7 @@ enum WatchLibraryBuilder {
         let history = lastSets(in: context)
         library.exercises = exercises.map { e in
             let key = e.refKey
+            let defaultRest = e.effectiveRest(defaults)
             let last = history.sets[key] ?? (used.contains(key) ? values(e.finishedEntries.first) : [])
             return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, note: e.note, last: last)
         }

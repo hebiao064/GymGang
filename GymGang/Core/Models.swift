@@ -20,7 +20,7 @@ final class Exercise {
     var modeRaw: String = TrackingMode.weightReps.rawValue
     /// 置顶备注，每次练这个动作都会显示
     var note: String = ""
-    /// 默认组间休息；0 表示用全局默认
+    /// 用户给这个动作设的组间休息；0 表示没设过，用 effectiveRest
     var defaultRest: Int = 0
     var isFavorite: Bool = false
     /// 用户从动作库里隐藏的内置动作
@@ -187,6 +187,10 @@ struct PlannedExercise: Codable, Hashable, Identifiable {
     var restSeconds = 90
     var note = ""
     var supersetID = ""
+    /// 内置计划没写明休息，restSeconds 只是推荐值。不存进数据库，启用前由 resolvingRest 换成用户自己设的
+    var followsDefaultRest = false
+
+    private enum CodingKeys: String, CodingKey { case id, exerciseKey, sets, restSeconds, note, supersetID }
 
     init(_ key: String, sets: [PlannedSet], rest: Int = 90, note: String = "", supersetID: String = "") {
         exerciseKey = key

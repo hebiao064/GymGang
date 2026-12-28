@@ -312,8 +312,9 @@ struct WideButton: View {
 /// 组数、次数、重量等输入，模板和计划共用
 struct PlanItemFields: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    let mode: TrackingMode
+    let exercise: Exercise?
     @Binding var item: PlannedExercise
+    private var mode: TrackingMode { exercise?.mode ?? .weightReps }
 
     var body: some View {
         Stepper(value: $item.workSets, in: 1...20) { LabeledContent(tr("组数"), value: tr("\(item.workSets) 组")) }
@@ -346,8 +347,15 @@ struct PlanItemFields: View {
                 .frame(minHeight: 44)
             }
         }
-        if mode != .cardio {
-            Stepper(value: $item.restSeconds, in: 0...600, step: 15) { LabeledContent(tr("休息"), value: item.restSeconds == 0 ? tr("不计时") : PlanText.seconds(item.restSeconds)) }
+        let recommended = exercise?.recommendedRest
+        if mode != .cardio || recommended != nil {
+            Picker(tr("休息"), selection: $item.restSeconds) {
+                Text(tr("不计时")).tag(0)
+                ForEach(RestAdvice.options(RestPicker.choices, including: item.restSeconds, recommended), id: \.self) {
+                    Text(RestAdvice.label(PlanText.seconds($0), $0, recommended: recommended)).tag($0)
+                }
+            }
+            .frame(minHeight: 44)
         }
         TextField(tr("备注，训练时会显示"), text: $item.note, axis: .vertical).frame(minHeight: 44)
     }

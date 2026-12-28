@@ -25,10 +25,16 @@ struct EntrySettingsView: View {
         NavigationStack {
             Form {
                 Section(tr("组间休息")) {
-                    ChipPicker(options: Set([0, 30, 45, 60, 90, 120, 150, 180, 240, 300, entry.restSeconds]).sorted().map { ($0, $0 == 0 ? tr("不休息") : durationText(TimeInterval($0))) },
-                               selection: Binding(get: { entry.restSeconds }, set: setRest))
-                        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
-                    if let exercise = entry.exercise, exercise.defaultRest != entry.restSeconds, entry.restSeconds > 0 {
+                    ScrollViewReader { proxy in
+                        ChipPicker(options: [(0, tr("不休息"))] + RestAdvice.options([30, 45, 60, 90, 120, 150, 180, 240, 300], including: entry.restSeconds, recommendedRest).map {
+                                       ($0, RestAdvice.label(durationText(TimeInterval($0)), $0, recommended: recommendedRest))
+                                   },
+                                   selection: Binding(get: { entry.restSeconds }, set: setRest))
+                            // 当前的时长可能排在右边，打开时先滚到它
+                            .onAppear { proxy.scrollTo(entry.restSeconds, anchor: .center) }
+                    }
+                    .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 0))
+                    if let exercise = entry.exercise, exercise.effectiveRest() != entry.restSeconds, entry.restSeconds > 0 {
                         Button(tr("以后练这个动作都休息 \(durationText(TimeInterval(entry.restSeconds)))")) { exercise.defaultRest = entry.restSeconds }
                     }
                 }
@@ -95,6 +101,12 @@ struct EntrySettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("好", "done")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    /// 超级组一轮后统一休息，按组里需要最久的动作推荐
+    private var recommendedRest: Int? {
+        let group = entry.supersetID.isEmpty ? [entry] : (workout.entries ?? []).filter { $0.supersetID == entry.supersetID }
+        return group.compactMap { $0.exercise?.recommendedRest }.max()
     }
 
     /// 超级组一轮后统一休息，所以组内一起改

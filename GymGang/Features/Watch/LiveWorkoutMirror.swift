@@ -117,7 +117,7 @@ final class LiveWorkoutMirror {
         if let old = workout.sortedEntries.last(where: { $0.exercise?.refKey == exerciseKey }) {
             entry = old
         } else if let exercise = context.exercisesByKey()[exerciseKey] {
-            entry = WorkoutEntry(order: (workout.sortedEntries.last?.order ?? -1) + 1, exercise: exercise)
+            entry = WorkoutEntry(order: (workout.sortedEntries.last?.order ?? -1) + 1, exercise: exercise, restSeconds: exercise.effectiveRest())
             context.insert(entry)
             entry.workout = workout
         } else { return }

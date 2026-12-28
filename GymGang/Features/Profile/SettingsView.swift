@@ -8,7 +8,7 @@ struct SettingsView: View {
     @AppStorage(Pref.gender) private var gender = Gender.male
     @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
     @AppStorage(Pref.autoRest) private var autoRest = true
-    @AppStorage(Pref.defaultRest) private var defaultRest = 90
+    @AppStorage(Pref.defaultRest) private var defaultRest = 0
     @AppStorage(Pref.restCountUp) private var restCountUp = false
     @AppStorage(Pref.countUpAlert) private var countUpAlert = 0
     @AppStorage(Pref.voiceCues) private var voiceCues = false
@@ -35,8 +35,11 @@ struct SettingsView: View {
             Section {
                 Toggle(tr("完成一组后自动休息"), isOn: $autoRest)
                 Picker(tr("默认组间休息"), selection: $defaultRest) {
+                    Text(tr("按动作推荐")).tag(0)
                     ForEach(Self.options(Self.restOptions, including: defaultRest), id: \.self) { Text(spokenDuration($0).trimmingCharacters(in: .whitespaces)).tag($0) }
                 }
+                // 手表上加动作时也用它
+                .onChange(of: defaultRest) { AppEvents.refresh(in: context) }
                 Picker(tr("休息计时方式"), selection: $restCountUp) {
                     Text(tr("倒计时")).tag(false)
                     Text(tr("正计时")).tag(true)
