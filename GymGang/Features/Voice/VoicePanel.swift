@@ -38,7 +38,7 @@ struct MicKey: View {
 }
 
 extension View {
-    /// 右下角放话筒，说话时换成对话框；列表最后留出一段，内容不会停在话筒下面
+    /// 右下角放话筒，说话时换成对话框。页面底部给话筒留的空见 AboveMic
     func talks(_ isOn: Bool = true) -> some View { modifier(TalkingPage(isOn: isOn)) }
 }
 
@@ -55,26 +55,23 @@ private final class MicSpot {
 extension View {
     /// 固定在底部的主要按钮
     func bottomBar(@ViewBuilder _ content: () -> some View) -> some View { modifier(BottomBar(bar: content())) }
-    /// 浮在左下角，和话筒对称的键
-    func besideMic(@ViewBuilder _ key: () -> some View) -> some View { modifier(BesideMic(key: key())) }
 }
 
-/// 左下角的键和右下角的话筒同一条底线。话筒让出来的空间不一定传得进导航栈，所以照话筒的实际位置放，
-/// 也让列表底部真的空出这一段，最后一行不会停在两个键下面
-private struct BesideMic<Key: View>: ViewModifier {
-    let key: Key
+/// 滚到底时最后一行停在话筒上面，不被挡住。话筒在导航外面，它留的空传不进来，所以每一页按话筒的实际位置自己留。
+/// 弹出来的页面一直到屏幕底，没有这个话筒，不用留
+struct AboveMic: ViewModifier {
     @State private var bottom: CGFloat?
-    /// 话筒的底线比这一页的底边低多少
-    private var drop: CGFloat { if let floor = MicSpot.shared.floor, let bottom { floor - bottom } else { 0 } }
+    private var room: CGFloat {
+        let spot = MicSpot.shared
+        guard let floor = spot.floor, let bottom, bottom < floor + 1 else { return 0 }
+        return min(FloatingKey.room, max(0, FloatingKey.room + spot.lift - (floor - bottom)))
+    }
 
     func body(content: Content) -> some View {
-        content
-            .contentMargins(.bottom, min(FloatingKey.room, max(0, FloatingKey.room - drop)), for: .scrollContent)
-            .overlay(alignment: .bottomLeading) { key.padding(FloatingKey.margin).offset(y: drop) }
-            .overlay(alignment: .bottom) {
-                Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
-                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
-            }
+        content.safeAreaPadding(.bottom, room).overlay(alignment: .bottom) {
+            Color.clear.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
+        }
     }
 }
 
@@ -106,7 +103,7 @@ private struct TalkingPage: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, isOn ? FloatingKey.room : 0).overlay(alignment: .bottomTrailing) {
+        content.overlay(alignment: .bottomTrailing) {
             // 训练页盖在上面时用它自己的话筒
             if isOn, session.presented == nil {
                 ZStack(alignment: .bottomTrailing) {

@@ -108,7 +108,6 @@ struct LibraryView: View {
                 .accessibilityHidden(filter.isSearching)
                 if filter.isSearching { LibraryGrid(sections: filter.found(exercises), uses: uses ?? [:], leading: 14) { notFound }.id(filter.equipment) }
             }
-            .safeAreaPadding(.bottom, 64)   // 滚到底时最后一行在话筒上面；talks() 在导航外面留的空传不进来
         }
         .pageBackground()
         .toolbar(.hidden, for: .navigationBar)

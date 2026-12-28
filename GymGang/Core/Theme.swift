@@ -18,8 +18,8 @@ extension View {
     }
     /// 往下凹的格子
     func well(radius: CGFloat = 20) -> some View { background(Color.well.shadow(.inner(color: .black.opacity(0.28), radius: 3, y: 2)), in: .rect(cornerRadius: radius)) }
-    /// 页面底色
-    func pageBackground() -> some View { background(Color.page.ignoresSafeArea()) }
+    /// 页面底色，底部给话筒留空
+    func pageBackground() -> some View { modifier(AboveMic()).background(Color.page.ignoresSafeArea()) }
 }
 
 struct Surface: View {

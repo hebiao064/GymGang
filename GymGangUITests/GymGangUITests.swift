@@ -735,6 +735,30 @@ final class GymGangUITests: XCTestCase {
         }
     }
 
+    /// 滚到底时，最后一行停在话筒上面，不被挡住；点进去的页面也一样
+    @MainActor
+    func testLastRowStaysAboveMic() {
+        let app = launch("-tab", "4")
+        func atBottom(_ title: String) -> XCUIElement {
+            let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch, mic = app.buttons["mic"].firstMatch
+            XCTAssertTrue(mic.waitForExistence(timeout: wait))
+            for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
+            for _ in 0..<2 { app.swipeUp() }
+            snap("bottom-\(title)")
+            XCTAssertLessThanOrEqual(row.frame.maxY, mic.frame.minY, title)
+            return row
+        }
+        tap(atBottom("设置"), until: app.navigationBars["设置"])
+        XCTAssertTrue(atBottom("关于").exists)
+        app.tabBars.buttons["训练"].tap()
+        XCTAssertTrue(atBottom("管理全部模板").exists)
+        for tab in ["动作库", "朋友圈", "朋友"] {
+            app.tabBars.buttons[tab].tap()
+            for _ in 0..<3 { app.swipeUp() }
+            snap("bottom-\(tab)")
+        }
+    }
+
     /// 对方申请 → 接受 → 看得到只给朋友的动态 → 权限 → 写一条选人看的 → 消息
     @MainActor
     func testFriends() async throws {

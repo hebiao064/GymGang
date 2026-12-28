@@ -116,8 +116,9 @@ private struct TrainingHome: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
         }
-        .besideMic { addMenu }
         .pageBackground()
+        // 和右下角的话筒对称，同一条底线
+        .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
         .startsTraining($request)
         .problemAlert($problem)
         .navigationDestination(isPresented: $building) { PlanBuilderView() }
