@@ -158,7 +158,8 @@ final class MomentDetailUITests: XCTestCase {
         func author() -> XCUIElement? { authors.allElementsBoundByIndex.first { (130..<(screen - 150)).contains($0.frame.minY) } }
         for _ in 0..<4 where author() == nil { app.swipeDown(velocity: .slow) }
         try XCTUnwrap(author()).tap()
-        XCTAssertTrue(app.staticTexts["13 个动作 \(id)"].waitForExistence(timeout: wait))
+        // 个人页整行能点，里面的文字算按钮
+        XCTAssertTrue(app.descendants(matching: .any)["13 个动作 \(id)"].firstMatch.waitForExistence(timeout: wait))
         snap("cards-person")
         app.swipeUp()
         snap("cards-person-2")
