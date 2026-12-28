@@ -31,7 +31,7 @@ struct YearReviewView: View {
             ForEach(YearPage.allCases) { item in
                 ScrollView { YearPageContent(report: report, page: item).padding(20) }
                     .scrollBounceBehavior(.basedOnSize)
-                    .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+                    .surface(radius: 22)
                     .clipShape(.rect(cornerRadius: 22))
                     .padding(.horizontal)
                     .padding(.top, 8)

@@ -102,29 +102,27 @@ struct MomentImageView: View {
     }
 }
 
-/// 浅色圆底加深色首字，每个人固定一种颜色；换了头像就显示照片
+/// 深色方块加白色首字，每个人固定一种颜色；换了头像就显示照片
 struct Avatar: View {
     let person: MomentPerson
-    var size: CGFloat = 44
+    var size: CGFloat = 40
 
-    static let colors: [(UInt32, UInt32)] = [(0xDDE7FC, 0x1251D3), (0xCDE4CD, 0x067906), (0xFEF5D0, 0x836B01), (0xF6D8EC, 0xB8057C), (0xEAE0FD, 0x661AFF), (0xD8E8F0, 0x086DA0), (0xF5D7D7, 0xBE0404), (0xEAE6D5, 0x7D6F40), (0xD2D2DC, 0x4F4F6D)]
+    static let colors: [UInt32] = [0x5B4B8A, 0x7A5236, 0x2F5F86, 0x8A3F5C, 0x3F6B57, 0x46588F, 0x6E5A2B, 0x744775, 0x4C5666]
     /// 用 id 算，换名字和重开 App 都不变
-    static func color(_ id: String) -> (background: Color, ink: Color) {
-        let pair = colors[id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % colors.count]
-        return (Color(hex: pair.0), Color(hex: pair.1))
-    }
+    static func color(_ id: String) -> Color { Color(hex: colors[id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % colors.count]) }
 
     var body: some View {
-        let color = Self.color(person.id)
-        Circle().fill(color.background)
+        let shape = RoundedRectangle(cornerRadius: size * 0.32)
+        shape.fill(Self.color(person.id))
             .overlay {
                 if let sha = person.avatar { MomentImageView(source: .avatar(user: person.id, sha: sha)) } else if let first = person.name.trimmingCharacters(in: .whitespaces).first {
-                    Text(String(first).uppercased()).font(.system(size: size * 0.41, weight: .semibold)).foregroundStyle(color.ink)
+                    Text(String(first).uppercased()).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
                 } else {
-                    Image(systemName: "person.fill").font(.system(size: size * 0.41)).foregroundStyle(color.ink)
+                    Image(systemName: "person.fill").font(.system(size: size * 0.42)).foregroundStyle(.white)
                 }
             }
-            .clipShape(.circle)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.22), .white.opacity(0)], startPoint: .top, endPoint: .center)) }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

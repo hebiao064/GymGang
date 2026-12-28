@@ -126,10 +126,10 @@ private struct WeekDots: View {
             ForEach(0..<7, id: \.self) { i in
                 Text(WeekdayText.letter(i + 2))
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(week.days[i] ? Color.white : i == week.today ? Color.primary : Color.secondary)
+                    .foregroundStyle(week.days[i] ? Color.onTrained : i == week.today ? Color.primary : Color.secondary)
                     .frame(maxWidth: .infinity)
                     .frame(height: 18)
-                    .background(week.days[i] ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
+                    .background(week.days[i] ? AnyShapeStyle(Color.trained) : AnyShapeStyle(.quaternary), in: .rect(cornerRadius: 6))
             }
         }
         .accessibilityHidden(true)
@@ -169,7 +169,7 @@ struct StartView: View {
                 Button { training.start(plan) } label: {
                     Label(tr("开始"), systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrand)
                 .listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.brand))
             }
             if let plan {

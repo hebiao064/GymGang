@@ -98,13 +98,13 @@ struct LiftVideoHomeView: View {
         } description: {
             Text(tr("手机固定在身体侧面，与杠铃片差不多高，整组都能看到完整的杠铃片。\n视频只在这台设备上处理，不会上传。"))
         } actions: {
-            if LiftVideoCamera.isAvailable { Button(tr("拍摄视频"), action: openCamera).buttonStyle(.borderedProminent) }
+            if LiftVideoCamera.isAvailable { Button(tr("拍摄视频"), action: openCamera).buttonStyle(.key) }
             Button(tr("从相册选择")) { showsPicker = true }
         }
     }
 
     private var list: some View {
-        List {
+        PageList {
             Section {
                 ForEach(videos) { video in
                     Button { opened = Opened(video: video) } label: { LiftVideoRow(video: video) }

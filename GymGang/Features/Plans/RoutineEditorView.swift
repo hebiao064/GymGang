@@ -18,7 +18,7 @@ struct RoutineEditorView: View {
     var body: some View {
         let items = routine.sortedItems
         NavigationStack {
-            List {
+            PageList {
                 Section {
                     NameField(tr("模板名称"), name: $routine.name).font(.headline).frame(minHeight: 44).accessibilityLabel(tr("模板名称"))
                     LabeledContent(tr("文件夹")) {

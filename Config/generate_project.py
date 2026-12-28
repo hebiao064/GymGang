@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.6.0", "9", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.7.0", "10", "GymGang"
 LOCAL = "--local" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -27,7 +27,7 @@ T = {
     "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
     "INFOPLIST_KEY_CFBundleDisplayName": NAME, "INFOPLIST_KEY_ITSAppUsesNonExemptEncryption": "NO",
     "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.healthcare-fitness",
-    "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
+    "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
     "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
     "INFOPLIST_KEY_NSSupportsLiveActivities": "YES",
     "INFOPLIST_KEY_NSCameraUsageDescription": "用于拍朋友圈照片、进度照片和训练视频，以及扫朋友的二维码和食品条码。",

@@ -15,7 +15,8 @@ enum SpokenSetWriter {
         let latest = entries.compactMap { entry in sets(entry, done: true).compactMap(\.completedAt).max().map { (entry, $0) } }.max { $0.1 < $1.1 }?.0
         guard let latest, let index = entries.firstIndex(where: { $0 === latest }) else { return entries.first(where: isPending) ?? entries.first }
         let group = latest.supersetID.isEmpty ? [latest] : entries.filter { $0.supersetID == latest.supersetID }
-        if let next = group.filter(isPending).min(by: { sets($0, done: true).count < sets($1, done: true).count }) { return next }
+        // 从刚做的那个往后轮。半路才组成一组的，两边做过的组数不一样，不能按谁做得少来挑
+        if let at = group.firstIndex(where: { $0 === latest }), let next = (group[(at + 1)...] + group[...at]).first(where: isPending) { return next }
         return (entries[index...] + entries[..<index]).first(where: isPending) ?? latest
     }
 

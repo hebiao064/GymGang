@@ -41,7 +41,7 @@ struct FoodLogEditView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 if isQuick {
                     QuickFields(name: $name, nutrition: $nutrition)
                 } else {
@@ -107,7 +107,7 @@ struct QuickKcalView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 QuickFields(name: $name, nutrition: $nutrition)
                 Section { Picker(tr("餐次"), selection: $meal) { ForEach(Meal.options(Meal.decode(mealsData), including: meal)) { Text($0.displayName).tag($0) } } }
             }
@@ -159,7 +159,7 @@ struct CopyMealView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     LabeledContent(meal.displayName, value: tr("\(logs.count) 项 · \(DietText.int(logs.map(\.nutrition).sum().kcal)) 千卡"))
                 } footer: {

@@ -18,7 +18,12 @@ struct ProfileView: View {
     /// 数据保存后加一，触发重新统计
     @State private var version = 0
     @State private var path = NavigationPath()
-    private enum Page: Hashable { case diet }
+    /// 这一个月的训练，画日历
+    @State private var month: [HistorySession] = []
+    /// 最近 30 天每个肌群练了几组
+    @State private var muscles: [Muscle: Double] = [:]
+    /// 这几页自己还会再往下开，要用值跳转，否则会不停重画
+    private enum Page: Hashable { case history(Date?), workout(UUID), diet, coach, video }
     private var store: MomentStore { .shared }
     private var account: AccountStore { .shared }
 
@@ -27,37 +32,65 @@ struct ProfileView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     identity
-                    if AccountConfig.isAvailable {
-                        row(tr("朋友"), "person.2", friends) { if store.isSignedIn { MomentFriendsView { path.append($0) } } else { AccountView() } }
-                        row(tr("朋友圈"), "circle.hexagongrid", isAutoPosting ? tr("练完自动发到\(scope.title)") : tr("练完不自动发")) { MomentSettingsView() }
+                    calendar
+                    if !muscles.isEmpty {
+                        SmallHeader(tr("练到哪了"), tr("最近 30 天"))
+                        MuscleCallouts(sets: muscles, height: 168).card().tray()
                     }
-                    row(tr("杠铃和片"), "dumbbell", tr("杆 \(unit.number(BarWeight.current(for: .barbell, unit: unit))) \(unit.label)")) { GymEquipmentView() }
-                    row(tr("语音"), "mic", "") { VoiceSettingsView() }
-                    gap
-                    row(tr("身体数据"), "figure.arms.open", weightKg.map { "\(unit.number($0)) \(unit.label)" } ?? "") { BodyDataView() }
-                    row(tr("月报与年报"), "doc.text", "") { ReportsView() }
-                    row(tr("Apple 健康"), "heart", "") { HealthSettingsView() }
-                    row(tr("间歇计时"), "timer", "") { IntervalTimerView() }
-                    row(tr("动作视频分析"), "video", "") { LiftVideoHomeView() }
-                    if cycleEnabled { row(tr("经期"), "drop", "") { CycleView() } }
-                    if dietEnabled { row(tr("饮食"), "fork.knife", "") { DietHomeView() } }
-                    if coachEnabled { row(tr("学员管理"), "person.crop.rectangle.stack", "") { CoachHomeView() } }
-                    gap
-                    row(tr("账号与备份"), "externaldrive", AccountConfig.isAvailable ? backup : "") { AccountHubView() }
-                    row(tr("设置"), "slider.horizontal.3", "") { SettingsView() }
+                    group {
+                        if AccountConfig.isAvailable {
+                            if let me = store.me?.person {
+                                NavigationLink(value: MomentRoute.person(me)) { label(tr("我发过的"), "square.stack", "") }.buttonStyle(.plain)
+                                Divider()
+                            }
+                            row(tr("朋友圈"), "camera.aperture", isAutoPosting ? tr("练完自动发到\(scope.title)") : tr("练完不自动发")) { MomentSettingsView() }
+                            Divider()
+                        }
+                        row(tr("杠铃和片"), "dumbbell", tr("杆 \(unit.number(BarWeight.current(for: .barbell, unit: unit))) \(unit.label)")) { GymEquipmentView() }
+                        Divider()
+                        row(tr("语音"), "mic", "") { VoiceSettingsView() }
+                    }
+                    group {
+                        row(tr("身体数据"), "figure.arms.open", weightKg.map { "\(unit.number($0)) \(unit.label)" } ?? "") { BodyDataView() }
+                        Divider()
+                        row(tr("月报与年报"), "doc.text", "") { ReportsView() }
+                        Divider()
+                        row(tr("Apple 健康"), "heart", "") { HealthSettingsView() }
+                        Divider()
+                        row(tr("间歇计时"), "timer", "") { IntervalTimerView() }
+                        Divider()
+                        row(tr("动作视频分析"), "video", to: .video)
+                        if cycleEnabled { Divider(); row(tr("经期"), "drop", "") { CycleView() } }
+                        if dietEnabled { Divider(); row(tr("饮食"), "fork.knife", to: .diet) }
+                        if coachEnabled { Divider(); row(tr("学员管理"), "person.crop.rectangle.stack", to: .coach) }
+                    }
+                    group {
+                        row(tr("账号与备份"), "externaldrive", AccountConfig.isAvailable ? backup : "") { AccountHubView() }
+                        Divider()
+                        row(tr("设置"), "slider.horizontal.3", "") { SettingsView() }
+                    }
                 }
+                .padding(.horizontal, 14)
                 .padding(.bottom, 16)
             }
             .pageBackground()
             .navigationTitle(tr("我的"))
             .toolbar(.hidden, for: .navigationBar)
             .momentDestinations { path.append($0) }
-            .navigationDestination(for: Page.self) { _ in DietHomeView() }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .history(let day): HistoryView(day: day).rebuildsAfterRestore()
+                case .workout(let id): HistoryWorkoutPage(id: id)
+                case .diet: DietHomeView()
+                case .coach: CoachHomeView()
+                case .video: LiftVideoHomeView()
+                }
+            }
         }
-        .onChange(of: session.opensDiet, initial: true) {
-            guard session.opensDiet else { return }
-            session.opensDiet = false
-            path = NavigationPath([Page.diet])
+        .onChange(of: session.profileRoute, initial: true) {
+            guard let route = session.profileRoute else { return }
+            session.profileRoute = nil
+            path = NavigationPath([route == .diet ? Page.diet : .history(nil)])
         }
         .task(id: version) { await load() }
         .onDataSaved { version += 1 }
@@ -65,17 +98,16 @@ struct ProfileView: View {
 
     private var identity: some View {
         NavigationLink { NameCardView() } label: {
-            HStack(spacing: 16) {
-                Avatar(person: store.me?.person ?? .init(id: "", name: nickname), size: 68)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(nickname.isEmpty ? tr("起个名字") : nickname).font(.title.bold()).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(encouragement).font(.subheadline).foregroundStyle(Color.ink2)
+            HStack(spacing: 12) {
+                Avatar(person: store.me?.person ?? .init(id: "", name: nickname), size: 48)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(nickname.isEmpty ? tr("起个名字") : nickname).font(.title2.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(encouragement).font(.footnote).foregroundStyle(Color.ink2)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 18)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 10)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -88,31 +120,56 @@ struct ProfileView: View {
         if totals.days == 0 { return tr("练完第一次，这里会显示累计数据") }
         return totals.streakWeeks > 1 ? tr("连续 \(totals.streakWeeks) 周坚持训练") : tr("练过 \(totals.sessions) 次")
     }
-    private var friends: String {
-        guard store.isSignedIn else { return tr("登录后加朋友") }
-        guard let me = store.me else { return "" }
-        return me.requests > 0 ? tr("\(me.requests) 个新请求") : tr("\(me.friends) 位")
+    private var calendar: some View {
+        let cal = Calendar.training, now = Date(), start = cal.monthStart(now)
+        let days = HistoryMath.byDay(month).mapValues { HistoryDay(sessions: $0) }
+        let count = days.keys.count { cal.isDate($0, equalTo: now, toGranularity: .month) }
+        return VStack(alignment: .leading, spacing: 0) {
+            NavigationLink(value: Page.history(nil)) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\(count)").font(.din(38, relativeTo: .largeTitle)).foregroundStyle(Color.ink)
+                    Text(tr("天，\(MonthText.short(cal.component(.month, from: now)))")).font(.footnote).foregroundStyle(Color.ink2)
+                    Spacer(minLength: 8)
+                    Text(tr("全部记录")).font(.subheadline.weight(.medium)).foregroundStyle(Color.link)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("allHistory")
+            HistoryCalendar(month: start, days: days, selected: nil) { day in
+                let sessions = days[cal.startOfDay(for: day)]?.sessions ?? []
+                path.append(sessions.count == 1 ? Page.workout(sessions[0].id) : .history(day))
+            }
+            .card(padding: 10)
+        }
+        .tray()
     }
     private var backup: String {
         if case .failed = account.phase { return tr("没有同步成功") }
         return account.profile == nil ? tr("未登录") : ""
     }
 
-    private var gap: some View { Color.clear.frame(height: 14) }
-
+    private func group(@ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(spacing: 0) { rows() }.padding(.vertical, -6).card(padding: 12).tray().padding(.top, 16)
+    }
     private func row(_ title: String, _ symbol: String, _ detail: String, @ViewBuilder destination: @escaping () -> some View) -> some View {
-        NavigationLink { destination() } label: {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).font(.system(size: 21)).foregroundStyle(Color.ink).frame(width: 28).accessibilityHidden(true)
-                Text(title).foregroundStyle(Color.ink)
-                Text(detail).font(.subheadline.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .frame(minHeight: 54)
-            .contentShape(.rect)
+        NavigationLink { destination() } label: { label(title, symbol, detail) }.buttonStyle(.plain)
+    }
+    private func row(_ title: String, _ symbol: String, to page: Page) -> some View {
+        NavigationLink(value: page) { label(title, symbol, "") }.buttonStyle(.plain)
+    }
+    private func label(_ title: String, _ symbol: String, _ detail: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(Color.ink2).frame(width: 26).accessibilityHidden(true)
+            Text(title).foregroundStyle(Color.ink)
+            Spacer(minLength: 8)
+            Text(detail).font(.subheadline.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.8)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Color.ink3).accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
+        .frame(minHeight: 48)
+        .contentShape(.rect)
     }
 
     private func load() async {
@@ -123,6 +180,12 @@ struct ProfileView: View {
         var latest = FetchDescriptor<BodyMetric>(predicate: #Predicate { $0.kindRaw == kind }, sortBy: [SortDescriptor(\.date, order: .reverse)])
         latest.fetchLimit = 1
         weightKg = try? context.fetch(latest).first?.value
+        if context.hasChanges { try? context.save() }
+        let cal = Calendar.training, now = Date(), monthStart = cal.monthStart(now), recentStart = now.addingTimeInterval(-30 * 86400)
+        let loaded = await HistoryLoader.sessions(context.container, in: DateInterval(start: min(cal.date(byAdding: .day, value: -7, to: monthStart) ?? monthStart, recentStart), end: cal.date(byAdding: .day, value: 1, to: now) ?? now))
+        guard !Task.isCancelled else { return }
+        month = loaded
+        muscles = PlanMath.muscleSets(loaded.filter { $0.start >= recentStart }.flatMap(\.lifts).compactMap { lift in lift.muscle.map { MuscleShare(muscle: $0, secondary: lift.secondary, sets: lift.workingSets.count) } })
         guard !Task.isCancelled, let data = await StatsData.load(context.container), !Task.isCancelled else { return }
         totals = ProfileTotals(data.workouts)
     }
@@ -149,7 +212,7 @@ private struct NameCardView: View {
                     }
                     .buttonStyle(.pill)
                 }
-                TextField(tr("昵称"), text: $name).font(.title3).submitLabel(.done).onSubmit(save).padding(.horizontal, 18).frame(minHeight: 56).background(Color.fill2, in: .capsule).padding(.top, 10).accessibilityIdentifier("nickname")
+                TextField(tr("昵称"), text: $name).font(.title3).submitLabel(.done).onSubmit(save).padding(.horizontal, 18).frame(minHeight: 56).background(Color.fill2, in: .rect(cornerRadius: 16)).padding(.top, 10).accessibilityIdentifier("nickname")
                 if store.isSignedIn { Text(tr("名字和头像会显示在朋友圈里。")).font(.footnote).foregroundStyle(Color.ink2) }
             }
             .padding(20)
@@ -190,7 +253,7 @@ private struct NameCardView: View {
 /// 「账号与备份」
 private struct AccountHubView: View {
     var body: some View {
-        List {
+        PageList {
             if AccountConfig.isAvailable { Section { NavigationLink { AccountView() } label: { AccountRow() } } }
             Section { NavigationLink { BackupView() } label: { Text(tr("数据备份")).frame(minHeight: 32) } } footer: { Text(tr("把全部记录存成一个文件，或从文件恢复。也可以导入和导出表格。")) }
         }
@@ -206,7 +269,7 @@ struct VoiceSettingsView: View {
     @AppStorage(Pref.voiceProvider) private var voiceProvider = VoiceProvider.onDevice
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 NavigationLink { VoiceProviderView() } label: { LabeledContent(tr("由谁听懂"), value: voiceProvider.title) }
                 Picker(tr("说话的语言"), selection: $voiceLanguage) { ForEach(SpeechLanguage.allCases) { Text($0.title).tag($0) } }

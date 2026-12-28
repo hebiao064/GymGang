@@ -232,6 +232,6 @@ struct CoachPoster: View {
         }
         .padding(20)
         .frame(width: 390)
-        .background(Color(.systemGroupedBackground))
+        .background(Color.page)
     }
 }

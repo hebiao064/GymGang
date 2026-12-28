@@ -26,7 +26,7 @@ struct CoachHomeView: View {
         let active = clients.filter { $0.isArchived == showsArchived }
         let low = active.filter { isLow($0) }
         let list = (onlyLow ? low : active).filter { CoachMath.matches(name: $0.name, phone: $0.phone, goal: $0.goal, query: search) }
-        List {
+        PageList {
             if !showsArchived, search.isEmpty, !active.isEmpty {
                 Section { overview(active) }
                 if !low.isEmpty { Section { lowNotice(low.count) } }
@@ -105,7 +105,7 @@ struct CoachHomeView: View {
             } description: {
                 Text(tr("添加学员后，可以登记购课、上课扣课，并查看上课统计"))
             } actions: {
-                Button(tr("添加学员")) { sheet = .add }.buttonStyle(.borderedProminent)
+                Button(tr("添加学员")) { sheet = .add }.buttonStyle(.key)
             }
         }
     }

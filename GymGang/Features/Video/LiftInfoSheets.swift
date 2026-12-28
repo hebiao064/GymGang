@@ -38,7 +38,7 @@ struct LiftNewVideoSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     Image(uiImage: draft.preview)
                         .resizable()
@@ -99,7 +99,7 @@ struct LiftEditInfoSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form { LiftInfoFields(name: $name, weightKg: $weightKg, date: $date) }
+            PageForm { LiftInfoFields(name: $name, weightKg: $weightKg, date: $date) }
                 .navigationTitle(tr("修改信息"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

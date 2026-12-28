@@ -4,7 +4,7 @@
 
 GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side for 8” and it logs 135 lb for 8 reps. If the weight and reps are already right on screen, just tap Done.
 
-![Today’s push workout, the third set of bench press, the public feed and a month of training](Design/Screenshots/screens-en.png)
+![Today’s push workout, the third set of bench press, the public feed and the training calendar in Profile](Design/Screenshots/screens-en.png)
 
 You can train offline without an account. The app is in English and Simplified Chinese. It’s **not on the App Store yet**. [Build it in Xcode](#build).
 
@@ -12,9 +12,11 @@ You can train offline without an account. The app is in English and Simplified C
 
 The second screen shows 165 lb. With a 45 lb bar, that’s a 45 and a 15 on each side. You can see what you lifted last time, change the weight or reps, then tap Done. The rest timer follows you to the Lock Screen.
 
+You don’t have to go in order. Today’s exercises sit in a row near the bottom. Tap one to switch, and unfinished sets wait for you. After a set each of bench and triceps, the rest screen offers to alternate them. Accept once and it switches back and forth for you.
+
 Start with a built-in plan or make one for the equipment you have. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
 
-You can also log sets from Siri, the Action button or Apple Watch. Tap a day in History to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
+You can also log sets from Siri, the Action button or Apple Watch. Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
 
 ## What leaves your phone
 

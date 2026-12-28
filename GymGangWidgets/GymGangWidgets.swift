@@ -90,7 +90,7 @@ struct WidgetHeader: View {
     var body: some View {
         Label(title, systemImage: symbol)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.brand)
+            .foregroundStyle(Color.link)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .widgetAccentable()

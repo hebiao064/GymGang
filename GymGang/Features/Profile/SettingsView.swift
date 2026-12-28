@@ -6,7 +6,7 @@ struct SettingsView: View {
     @State private var language = AppLanguage.current
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(Pref.gender) private var gender = Gender.male
-    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark
     @AppStorage(Pref.autoRest) private var autoRest = true
     @AppStorage(Pref.defaultRest) private var defaultRest = 0
     @AppStorage(Pref.restCountUp) private var restCountUp = false
@@ -17,7 +17,7 @@ struct SettingsView: View {
     @AppStorage(CoachPref.lowLessons) private var lowLessons = CoachPref.defaultLowLessons
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 // 两种语言的标题都写上，选错了也找得回来
                 Picker(AppLanguage.current == .zh ? "语言 Language" : "Language 语言", selection: $language) { ForEach(AppLanguage.allCases) { Text($0.title).tag($0) } }   // l10n: 两种语言并排

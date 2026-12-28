@@ -172,7 +172,7 @@ private struct VoiceButton: View {
     private var label: some View {
         Image(systemName: symbol)
             .font(.body.weight(.semibold))
-            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .foregroundStyle(prominent ? Color.onBrand : Color.primary)
             .frame(width: 44, height: 44)
             .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .circle)
     }
@@ -203,12 +203,12 @@ private struct UndoButton: View {
                 if let until, until > .now {
                     ProgressView(timerInterval: .now...until, countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
                         .progressViewStyle(.circular)
-                        .tint(.white)
+                        .tint(Color.onBrand)
                         .frame(width: 18, height: 18)
                 }
                 Text(tr("撤销")).font(.subheadline.weight(.semibold)).fixedSize()
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.onBrand)
             .padding(.horizontal, 12)
             .frame(height: 44)
             .background(Color.brand, in: .capsule)
@@ -242,7 +242,7 @@ struct RestStatusRow: View {
                     if let logged = context.state.voice {
                         Text(logged.exercise.flatMap { $0.isEmpty ? nil : $0 } ?? context.attributes.workoutName).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
                         HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.brand).accessibilityLabel(tr("完成"))
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.done).accessibilityLabel(tr("完成"))
                             Text(logged.text).lineLimit(2).minimumScaleFactor(0.6)
                         }
                         .font(.subheadline.weight(.semibold))

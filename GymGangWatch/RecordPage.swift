@@ -102,9 +102,9 @@ private struct SetPanel: View {
                 Button { training.complete() } label: {
                     Label(tr("完成"), systemImage: "checkmark")
                         .font(.headline)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.onDone)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.brand, in: .capsule)
+                        .background(Color.done, in: .capsule)
                 }
                 .disabled(!set.values.isFilled(mode))
                 .opacity(set.values.isFilled(mode) ? 1 : 0.4)
@@ -254,7 +254,7 @@ private struct RestPanel: View {
         Button(action: action) {
             Text(title)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .foregroundStyle(prominent ? Color.onBrand : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
         }
@@ -291,8 +291,8 @@ private struct TimingPanel: View {
                 }
                 .accessibilityLabel(tr("取消计时"))
                 Button { training.finishTiming() } label: {
-                    Text(tr("停止并完成")).font(.headline).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 44).background(Color.brand, in: .capsule)
+                    Text(tr("停止并完成")).font(.headline).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(Color.onDone)
+                        .frame(maxWidth: .infinity, minHeight: 44).background(Color.done, in: .capsule)
                 }
                 .layoutPriority(1)
             }

@@ -17,7 +17,7 @@ struct OneRepMaxView: View {
 
     var body: some View {
         let estimate = OneRepMaxEstimate(weightKg: weightKg, reps: reps, formula: formula)
-        Form {
+        PageForm {
             Section {
                 LabeledContent(tr("重量（\(unit.label)）")) { WeightField(kg: $weightKg).frame(width: 110) }
                 LabeledContent(tr("次数")) { RepsField(reps: $reps).frame(width: 110) }
@@ -123,7 +123,7 @@ struct PowerliftingView: View {
     private var isComplete: Bool { BigThree.allCases.allSatisfy { (lifts[$0] ?? 0) > 0 } }
 
     var body: some View {
-        Form {
+        PageForm {
             result
             Section {
                 ForEach(BigThree.allCases) { lift in

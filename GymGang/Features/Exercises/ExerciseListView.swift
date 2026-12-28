@@ -29,7 +29,7 @@ struct ExerciseListView: View {
     private let onPick: ((Exercise) -> Void)?
 
     init(onPick: ((Exercise) -> Void)? = nil) { self.onPick = onPick }
-    /// 从训练库进来：先看某个肌群，或者直接开始搜
+    /// 从动作库进来：先看某个肌群，或者直接开始搜
     init(muscle: Muscle?, searches: Bool = false) {
         onPick = nil
         if let muscle { _category = State(initialValue: .muscle(muscle, nil)) }
@@ -239,7 +239,7 @@ struct ExerciseListView: View {
             } description: {
                 Text(tr("换个关键词，或者把它加为自定义动作"))
             } actions: {
-                Button(tr("新建「\(search.trimmingCharacters(in: .whitespaces))」")) { creating = true }.buttonStyle(.borderedProminent)
+                Button(tr("新建「\(search.trimmingCharacters(in: .whitespaces))」")) { creating = true }.buttonStyle(.key)
             }
         } else {
             switch category {

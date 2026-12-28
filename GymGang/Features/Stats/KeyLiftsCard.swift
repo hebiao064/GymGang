@@ -142,7 +142,7 @@ private struct KeyLiftsEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            PageList {
                 Section {
                     ForEach(lifts) { Text($0.displayName) }
                         .onDelete { offsets in offsets.map { lifts[$0] }.forEach { KeyLifts.remove($0, in: context) } }

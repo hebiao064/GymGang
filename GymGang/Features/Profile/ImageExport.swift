@@ -68,7 +68,7 @@ struct ImageShareBar: View {
             Button { shared = image.map { SharedItem(value: $0) } } label: {
                 Label(tr("分享"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.key)
         }
         .controlSize(.regular)
         .lineLimit(1)

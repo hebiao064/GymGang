@@ -81,7 +81,7 @@ struct LiftAnalyzeView: View {
             } description: {
                 Text(tr("请检查设备剩余空间，然后再试一次。"))
             } actions: {
-                Button(tr("再保存一次")) { if let partial { finish(partial) } }.buttonStyle(.borderedProminent)
+                Button(tr("再保存一次")) { if let partial { finish(partial) } }.buttonStyle(.key)
             }
         }
     }
@@ -98,7 +98,7 @@ struct LiftAnalyzeView: View {
                     .multilineTextAlignment(.center)
                 VStack(spacing: 12) {
                     Button { resume(partial) } label: { Text(tr("从这一刻重新对准，继续追踪")).frame(maxWidth: .infinity, minHeight: 32) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.key)
                     Button { restart() } label: { Text(tr("从头重新标定")).frame(maxWidth: .infinity, minHeight: 32) }
                         .buttonStyle(.bordered)
                     Button { finish(partial) } label: { Text(tr("只保存已追踪的部分")).frame(maxWidth: .infinity, minHeight: 32) }

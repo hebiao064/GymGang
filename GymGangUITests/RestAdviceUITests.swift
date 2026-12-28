@@ -13,9 +13,9 @@ final class RestAdviceUITests: XCTestCase {
         let language: String, squat: String, raise: String, squatRest: String, raiseRest: String, mark: String, byExercise: String
         let title: String, discard: String, confirmDiscard: String, more: String, close: String, start: String, add: String, done: String, resting: String, adjust: String, settings: (String) -> String
         static let zh = Words(language: "zh", squat: "杠铃深蹲", raise: "哑铃侧平举", squatRest: "3 分钟（推荐）", raiseRest: "1:00（推荐）", mark: "（推荐）", byExercise: "按动作推荐",
-                              title: "推日，训练时长", discard: "放弃本次训练", confirmDiscard: "放弃训练", more: "换一个练", close: "好", start: "自由训练", add: "添加动作", done: "完成这一组", resting: "跳过休息", adjust: "动作设置", settings: { "\($0)设置" })
+                              title: "推日，训练时长", discard: "放弃本次训练", confirmDiscard: "放弃训练", more: "新建", close: "好", start: "自由训练", add: "添加动作", done: "完成这一组", resting: "跳过休息", adjust: "动作设置", settings: { "\($0)设置" })
         static let en = Words(language: "en", squat: "Barbell Squat", raise: "Dumbbell Lateral Raise", squatRest: "3 min (recommended)", raiseRest: "1:00 (recommended)", mark: "(recommended)", byExercise: "Recommended",
-                              title: "Push day, workout time", discard: "Discard workout", confirmDiscard: "Discard workout", more: "Train something else", close: "Done", start: "Free workout", add: "Add exercise", done: "Complete set", resting: "Skip rest", adjust: "Exercise settings", settings: { "\($0) settings" })
+                              title: "Push day, workout time", discard: "Discard workout", confirmDiscard: "Discard workout", more: "New", close: "Done", start: "Free workout", add: "Add exercise", done: "Complete set", resting: "Skip rest", adjust: "Exercise settings", settings: { "\($0) settings" })
     }
 
     @MainActor

@@ -28,7 +28,7 @@ private struct IntervalSetupView: View {
                 Button { interval.start(plan) } label: {
                     Label(tr("开始"), systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.onBrand)
                 .listRowBackground(RoundedRectangle(cornerRadius: 12).fill(Color.brand))
             } footer: {
                 Text(tr("共 \(clockText(TimeInterval(plan.phases.last?.end ?? 0)))"))
@@ -124,7 +124,7 @@ struct IntervalRunView: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.headline)
-                .foregroundStyle(prominent ? Color.white : Color.primary)
+                .foregroundStyle(prominent ? Color.onBrand : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
         }

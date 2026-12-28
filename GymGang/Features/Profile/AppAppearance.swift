@@ -27,7 +27,7 @@ extension View {
 }
 
 private struct AppearanceModifier: ViewModifier {
-    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {

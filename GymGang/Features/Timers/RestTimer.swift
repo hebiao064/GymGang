@@ -73,6 +73,13 @@ final class RestTimer {
         run(rest)
     }
 
+    /// 休息到一半换了接下来的动作
+    func retitle(_ title: String, next: String?) {
+        guard var rest = current, rest.title != title || rest.next != next else { return }
+        (rest.title, rest.next) = (title, next)
+        run(rest)
+    }
+
     /// 撤销时回到原来的休息；已经过了时间就不再继续
     func resume(_ rest: Rest?) {
         if let rest, Self.isAlive(rest, now: Date()) { run(rest) } else { stop() }

@@ -27,7 +27,7 @@ struct ClientEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField(tr("姓名"), text: $name).focused($isNameFocused)
                     TextField(tr("电话（选填）"), text: $phone).keyboardType(.phonePad)
@@ -96,7 +96,7 @@ struct PackageEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     DatePicker(tr("日期"), selection: $date, in: ...Date(), displayedComponents: .date)
                     CountField(title: tr("课时"), unit: tr("节", lessons == 1 ? "one" : "count"), value: $lessons)
@@ -161,7 +161,7 @@ struct LessonEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     DatePicker(tr("上课时间"), selection: $date, in: ...Date())
                     Stepper(value: $count, in: 0...20) { LabeledContent(tr("扣课时"), value: tr("\(count) 节")) }

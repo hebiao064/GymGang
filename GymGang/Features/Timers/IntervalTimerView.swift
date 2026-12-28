@@ -19,7 +19,7 @@ struct IntervalTimerView: View {
     }
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 ChipPicker(options: all.map { ($0.id, $0.displayName) }, selection: selection)
                     .listRowInsets(EdgeInsets())

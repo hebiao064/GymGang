@@ -4,7 +4,6 @@ import VisionKit
 
 /// 一个人的朋友圈，按日期排；也用来看自己的
 struct MomentPersonView: View {
-    @Environment(\.dismiss) private var dismiss
     let person: MomentPerson
     let open: (MomentRoute) -> Void
     @State private var page: AccountAPI.PersonPage?
@@ -12,7 +11,6 @@ struct MomentPersonView: View {
     @State private var next: Int?
     @State private var isLoading = false
     @State private var error: AccountError?
-    @State private var isPastCover = false
     @State private var isBusy = false
     @State private var reporting: MomentReport?
     @State private var isMuting = false
@@ -23,31 +21,20 @@ struct MomentPersonView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                MomentCover(person: shown)
-                buttons.padding(.horizontal, 20).padding(.top, 38).padding(.bottom, 10)
+                PersonCard(person: shown).padding(.horizontal, 14)
+                buttons.padding(.horizontal, 20).padding(.vertical, 8)
                 if let error, ids.isEmpty { Text(error.localizedDescription).foregroundStyle(Color.ink2).padding(20) }
                 let list = ids.compactMap { store.posts[$0] }
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, post in
                     row(post, isFirstOfDay: index == 0 || !Calendar.current.isDate(list[index - 1].date, inSameDayAs: post.date)).onAppear { if index == list.count - 1 { Task { await more() } } }
                 }
-                if isLoading { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 26) } else if page != nil, next == nil { Text(footer(isEmpty: list.isEmpty)).font(.subheadline).foregroundStyle(Color.ink2).padding(.leading, list.isEmpty ? 20 : 94).padding(.top, 26) }
+                if isLoading { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 26) } else if page != nil, next == nil { Text(footer(isEmpty: list.isEmpty)).font(.subheadline).foregroundStyle(Color.ink2).padding(.leading, list.isEmpty ? 20 : 82).padding(.top, 26) }
             }
             .padding(.bottom, 30)
         }
-        .ignoresSafeArea(edges: .top)
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 190 } action: { _, past in withAnimation(.easeOut(duration: 0.15)) { isPastCover = past } }
         .pageBackground()
-        .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .top) {
-            HStack(spacing: 0) {
-                Button { dismiss() } label: { Image(systemName: "chevron.left").font(.title3.weight(.semibold)).foregroundStyle(isPastCover ? Color.ink : .white).frame(width: 48, height: 48).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(tr("返回"))
-                Spacer()
-                if isPastCover { Text(shown.shownName).font(.headline).padding(.trailing, 48); Spacer() }
-            }
-            .padding(.leading, 6)
-            .frame(minHeight: 52)
-            .background { if isPastCover { Color.page.ignoresSafeArea(edges: .top) } }
-        }
+        .navigationTitle(isMe ? tr("我发过的") : tr("朋友圈"))
+        .navigationBarTitleDisplayMode(.inline)
         .momentReport($reporting)
         .confirmationDialog(tr("不看\(shown.shownName)的朋友圈？"), isPresented: $isMuting, titleVisibility: .visible) {
             Button(tr("不看 TA")) { update { $0.mutes = true } }
@@ -83,7 +70,7 @@ struct MomentPersonView: View {
 
     private func row(_ post: MomentPost, isFirstOfDay: Bool) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            day(post.date).opacity(isFirstOfDay ? 1 : 0).accessibilityHidden(!isFirstOfDay).frame(width: 74, alignment: .leading)
+            day(post.date).opacity(isFirstOfDay ? 1 : 0).accessibilityHidden(!isFirstOfDay).frame(width: 62, alignment: .leading)
             MomentContent(post: post, isCompact: true) { _ in open(.post(post.id)) }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 20)
@@ -102,7 +89,7 @@ struct MomentPersonView: View {
                 }
             }
         }
-        .font(.title2.bold())
+        .font(.headline)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
     }
@@ -173,21 +160,21 @@ struct MomentPermissionsView: View {
                     Avatar(person: person, size: 56)
                     Text(person.shownName).font(.title3.weight(.semibold))
                 }
-                .padding(.vertical, 14)
+                .padding(.horizontal, 8).padding(.bottom, 18)
                 if let settings {
-                    toggle(tr("不让 TA 看我的朋友圈"), settings.hidesMine) { $0.hidesMine = $1 }
-                    Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
-                    toggle(tr("不看 TA 的朋友圈"), settings.mutes) { $0.mutes = $1 }
+                    RowGroup {
+                        toggle(tr("不让 TA 看我的朋友圈"), settings.hidesMine) { $0.hidesMine = $1 }
+                        toggle(tr("不看 TA 的朋友圈"), settings.mutes) { $0.mutes = $1 }
+                    }
+                    Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.top, 10)
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Button(tr("加入黑名单")) { confirm = .block }.frame(minHeight: 58)
-                    Button(tr("删除朋友")) { confirm = .remove }.frame(minHeight: 58)
+                RowGroup {
+                    danger(tr("加入黑名单"), .block)
+                    danger(tr("删除朋友"), .remove)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.danger)
-                .padding(.top, 14)
+                .padding(.top, 20)
             }
-            .padding(.horizontal, 20)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .pageBackground()
@@ -210,99 +197,15 @@ struct MomentPermissionsView: View {
         })
         .tint(Color.brand)
         .frame(minHeight: 58)
+        .padding(.horizontal, 16)
+    }
+    private func danger(_ title: String, _ item: Confirm) -> some View {
+        Button { confirm = item } label: { Text(title).foregroundStyle(Color.danger).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).padding(.horizontal, 16).contentShape(.rect) }.buttonStyle(.plain)
     }
     private func run(_ item: Confirm) {
         Task {
             let done = item == .block ? await MomentStore.shared.setPerson(person.id, .init(blocked: true)) != nil : await MomentStore.shared.friend(person.id, .remove) != nil
             if done { dismiss() }
-        }
-    }
-}
-
-/// 「朋友」：我的二维码、扫一扫、新的朋友和全部朋友
-struct MomentFriendsView: View {
-    let open: (MomentRoute) -> Void
-    @State private var list: AccountAPI.FriendList?
-    @State private var saved = FriendsCache.saved
-    @State private var error: AccountError?
-    @State private var scanning = false
-    @State private var busy: String?
-    private var store: MomentStore { .shared }
-    private var link: URL? { store.me.flatMap { me in AccountConfig.server?.appending(path: "u/\(me.profile.code)") } }
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                VStack(spacing: 10) {
-                    Group {
-                        if let link, let code = QRCode.image(link.absoluteString) { Image(uiImage: code).interpolation(.none).resizable().accessibilityLabel(tr("我的二维码")) } else { Color.fill }
-                    }
-                    .frame(width: 150, height: 150)
-                    .padding(18)
-                    .background(.white, in: .rect(cornerRadius: 26))
-                    .overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.hairline, lineWidth: 1.5) }
-                    Text(tr("让朋友扫一扫")).font(.subheadline).foregroundStyle(Color.ink2)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 14)
-                HStack(spacing: 10) {
-                    Button(tr("扫一扫")) { scanning = true }
-                    if let link { ShareLink(item: link, message: Text(tr("加我为朋友，一起练。"))) { Text(tr("发邀请链接")) } } else { Button(tr("发邀请链接")) {}.disabled(true) }
-                }
-                .buttonStyle(MainButtonStyle(isQuiet: true, height: 48))
-                .padding(.top, 16)
-                if let error { Text(error.localizedDescription).font(.subheadline).foregroundStyle(Color.ink2).padding(.top, 16) }
-                if let requests = list?.requests, !requests.isEmpty {
-                    SmallHeader(tr("新的朋友"))
-                    ForEach(requests) { request in
-                        HStack(spacing: 8) {
-                            Button { open(.person(request.person)) } label: { PlainRow(title: request.person.shownName, detail: tr("请求加你为朋友"), height: 64) { Avatar(person: request.person) } }.buttonStyle(.plain)
-                            Button(tr("接受")) { accept(request.person) }.buttonStyle(MainButtonStyle(height: 44)).frame(width: 80).disabled(busy != nil)
-                        }
-                        .contextMenu { Button(tr("不接受"), systemImage: "xmark", role: .destructive) { Task { _ = await store.friend(request.id, .remove); await load() } } }
-                    }
-                }
-                let friends = list?.friends ?? saved
-                if !friends.isEmpty {
-                    SmallHeader(tr("全部朋友"))
-                    ForEach(friends) { friend in Button { open(.person(friend.person)) } label: { PlainRow(title: friend.person.shownName, height: 64) { Avatar(person: friend.person) } }.buttonStyle(.plain) }
-                }
-                if let blocked = list?.blocked, !blocked.isEmpty {
-                    SmallHeader(tr("黑名单"))
-                    ForEach(blocked) { person in Button { open(.person(person)) } label: { PlainRow(title: person.shownName, height: 64) { Avatar(person: person) } }.buttonStyle(.plain) }
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
-        }
-        .pageBackground()
-        .navigationTitle(tr("朋友"))
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await load() }
-        .task { await load() }
-        .fullScreenCover(isPresented: $scanning) {
-            FriendScanner { code in
-                scanning = false
-                open(.invite(code))
-            }
-        }
-    }
-
-    private func load() async {
-        guard let api = AccountStore.shared.signedIn else { return }
-        if store.me == nil { await store.loadMe() }
-        do {
-            let loaded = try await api.friends()
-            (list, error) = (loaded, nil)
-            FriendsCache.save(loaded.friends)
-        } catch { if !Task.isCancelled { self.error = error as? AccountError ?? .server } }
-    }
-    private func accept(_ person: MomentPerson) {
-        busy = person.id
-        Task {
-            _ = await store.friend(person.id, .accept)
-            await load()
-            busy = nil
         }
     }
 }
@@ -354,7 +257,7 @@ struct MomentInviteView: View {
 }
 
 /// 扫朋友的二维码
-private struct FriendScanner: View {
+struct FriendScanner: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     let onCode: (String) -> Void
@@ -476,11 +379,11 @@ struct MomentNoticesView: View {
     }
     @ViewBuilder private func thumb(_ post: MomentNotice.Post) -> some View {
         Group {
-            if let sha = post.thumb { MomentImageView(source: .photo(post: post.id, sha: sha)) } else if let card = post.card { GearView(load: card.load(.kg), height: 20).padding(6) } else { Text(post.text).font(.caption2).foregroundStyle(Color.ink2).lineLimit(3).padding(5) }
+            if let sha = post.thumb { MomentImageView(source: .photo(post: post.id, sha: sha)) } else if let card = post.card { ExerciseFigure(MotionSubject(key: card.liftKey), load: card.load(.kg), width: 56, height: 56) } else { Text(post.text).font(.caption2).foregroundStyle(Color.ink2).lineLimit(3).padding(5) }
         }
         .frame(width: 60, height: 60)
-        .background(Color.fill2)
-        .clipShape(.rect(cornerRadius: 10))
+        .background(Color.well)
+        .clipShape(.rect(cornerRadius: 12))
         .accessibilityHidden(true)
     }
 
@@ -507,27 +410,29 @@ struct MomentSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Toggle(isOn: $isAuto.animation()) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(tr("练完自动发")).fontWeight(.medium)
-                        Text(isAuto ? tr("不想发的那次，在总结里点「不发」") : tr("练完只保存，想发再发")).font(.footnote).foregroundStyle(Color.ink2)
+                RowGroup {
+                    Toggle(isOn: $isAuto.animation()) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("练完自动发")).fontWeight(.medium)
+                            Text(isAuto ? tr("不想发的那次，在总结里点「不发」") : tr("练完只保存，想发再发")).font(.footnote).foregroundStyle(Color.ink2)
+                        }
                     }
+                    .tint(Color.brand)
+                    .frame(minHeight: 66)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("autoPost")
                 }
-                .tint(Color.brand)
-                .frame(minHeight: 70)
-                .padding(.horizontal, 20)
-                .accessibilityIdentifier("autoPost")
                 if isAuto {
-                    SmallHeader(tr("自动发到")).padding(.horizontal, 20)
-                    ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } }
+                    SmallHeader(tr("自动发到"))
+                    RowGroup { ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } } }
                 }
                 if let me = store.me {
-                    SmallHeader(tr("允许看多久以前的")).padding(.horizontal, 20)
-                    ForEach(Self.ranges, id: \.0) { days, title in RadioRow(title: title, isOn: me.profile.lookBackDays == days) { Task { await store.setLookBack(days) } } }
-                    Text(tr("发到广场的不受影响。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 20).padding(.top, 8)
+                    SmallHeader(tr("允许看多久以前的"))
+                    RowGroup { ForEach(Self.ranges, id: \.0) { days, title in RadioRow(title: title, isOn: me.profile.lookBackDays == days) { Task { await store.setLookBack(days) } } } }
+                    Text(tr("发到广场的不受影响。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 16).padding(.top, 10)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(14)
         }
         .pageBackground()
         .navigationTitle(tr("朋友圈"))

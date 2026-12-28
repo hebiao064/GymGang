@@ -17,7 +17,7 @@ struct HistorySearchView: View {
 
     var body: some View {
         let months = months
-        List {
+        PageList {
             ForEach(months, id: \.month) { month, sessions in
                 Section(tr("\(HistoryText.month(month)) · \(sessions.count) 次")) {
                     ForEach(sessions) { session in

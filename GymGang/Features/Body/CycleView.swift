@@ -136,7 +136,7 @@ private struct CycleStatusCard: View {
             }
             .accessibilityElement(children: .combine)
             Button(action: recordToday) { Label(tr("记录今天"), systemImage: "drop.fill").frame(maxWidth: .infinity, minHeight: 28) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
         }
         .card()
     }
@@ -349,7 +349,7 @@ private struct CycleDaySheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section(tr("流量")) {
                     Picker(tr("流量"), selection: $flow) {
                         ForEach(0..<4) { Text(CycleStyle.flowTitles[$0]).tag($0) }
@@ -432,7 +432,7 @@ private struct CycleRangeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     DatePicker(tr("开始日期"), selection: $start, in: ...Date(), displayedComponents: .date)
                     Stepper(tr("持续 \(min(days, maxDays)) 天"), value: Binding { min(days, maxDays) } set: { days = $0 }, in: 1...maxDays)

@@ -37,7 +37,7 @@ struct ExerciseEditorView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     TextField(tr("动作名称"), text: $draft.name)
                 } footer: {
@@ -212,7 +212,7 @@ struct HiddenExercisesView: View {
     @Query(filter: #Predicate<Exercise> { $0.isArchived }, sort: \Exercise.name) private var archived: [Exercise]
 
     var body: some View {
-        List {
+        PageList {
             if !hidden.isEmpty {
                 Section(tr("隐藏的动作")) { ForEach(hidden) { exercise in row(exercise) { exercise.isHidden = false } } }
             }

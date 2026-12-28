@@ -53,7 +53,7 @@ struct RestoreView: View {
     }
 
     private var preview: some View {
-        Form {
+        PageForm {
             Section {
                 LabeledContent(tr("备份时间"), value: BackupText.time(file.createdAt))
                 if let span = file.workoutSpan { LabeledContent(tr("训练日期"), value: BackupText.span(span.first, span.last)) }

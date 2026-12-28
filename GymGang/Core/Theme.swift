@@ -1,64 +1,164 @@
 import SwiftUI
 
-// 全 App 共用的界面零件。配色见 Shared/Palette.swift。每页最多一个实心按钮，其他按钮用灰底。
+// 全 App 共用的界面零件。配色见 Shared/Palette.swift。每页最多一个彩色按钮，其他按钮用灰底。
 
 extension View {
-    /// 浅灰圆角卡片
-    func card(padding: CGFloat = 16) -> some View {
+    /// 浮起来的卡片，上沿有一线亮光
+    func card(padding: CGFloat = 16, radius: CGFloat = 18) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.fill2, in: .rect(cornerRadius: 18))
+            .surface(radius: radius)
     }
+    func surface(_ color: Color = .fill2, radius: CGFloat = 18) -> some View { background { Surface(color: color, radius: radius) } }
+    /// 装卡片的托盘。里面的卡片圆角比它小 6，正好套住
+    func tray(padding: CGFloat = 6) -> some View {
+        self.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.tray, in: .rect(cornerRadius: 24))
+            .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.hairline.opacity(0.6)) }
+    }
+    /// 往下凹的格子
+    func well(radius: CGFloat = 20) -> some View { background(Color.well.shadow(.inner(color: .black.opacity(0.28), radius: 3, y: 2)), in: .rect(cornerRadius: radius)) }
     /// 页面底色
     func pageBackground() -> some View { background(Color.page.ignoresSafeArea()) }
 }
 
-/// 一页里最重要的那个按钮
-struct MainButtonStyle: ButtonStyle {
-    /// 灰底：不是这一页的重点，例如「跳过休息」
-    var isQuiet = false
-    var height: CGFloat = 58
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(height > 50 ? .title3.weight(.semibold) : .body.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(isQuiet ? Color.ink : .white)
-            .background(isQuiet ? Color.fill : .brand, in: .capsule)
-            .opacity(isEnabled ? configuration.isPressed ? 0.75 : 1 : 0.4)
-            .contentShape(.capsule)
+struct Surface: View {
+    let color: Color, radius: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius).fill(color)
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .center)) }
+            .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
     }
 }
 
-/// 灰底小胶囊；选中时浅蓝
+/// 有厚度的按键：下面一道深色的边，按下去就贴住
+struct KeyCap: View {
+    var fill = Color.raised, edge = Color.lip
+    var radius: CGFloat = 16
+    var isPressed = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius).fill(edge).offset(y: isPressed ? 0 : 3)
+            .overlay {
+                RoundedRectangle(cornerRadius: radius).fill(fill)
+                    .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)], startPoint: .top, endPoint: .center)) }
+            }
+    }
+}
+
+extension Font {
+    /// 数字用的窄体，跟着系统字号变
+    static func din(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font { .custom("DINAlternate-Bold", size: size, relativeTo: style) }
+    static func din(fixed size: CGFloat) -> Font { .custom("DINAlternate-Bold", fixedSize: size) }
+}
+
+/// 一页里最重要的那个按钮
+struct MainButtonStyle: ButtonStyle {
+    enum Kind { case main, done, quiet }
+    var kind = Kind.main
+    var height: CGFloat = 52
+    @Environment(\.isEnabled) private var isEnabled
+
+    init(isQuiet: Bool = false, height: CGFloat = 52) { (kind, self.height) = (isQuiet ? .quiet : .main, height) }
+    init(_ kind: Kind, height: CGFloat = 52) { (self.kind, self.height) = (kind, height) }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed && isEnabled
+        configuration.label
+            .font(height > 46 ? .body.weight(.semibold) : .subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .foregroundStyle(kind == .main ? Color.onBrand : kind == .done ? .onDone : .ink)
+            .background {
+                KeyCap(fill: kind == .main ? .brand : kind == .done ? .done : .raised, edge: kind == .main ? .brandEdge : kind == .done ? .doneEdge : .lip, radius: height > 46 ? 16 : 12, isPressed: isPressed)
+            }
+            .offset(y: isPressed ? 3 : 0)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.rect(cornerRadius: 16))
+    }
+}
+
+/// 小按钮；选中时浅蓝
 struct PillButtonStyle: ButtonStyle {
     var isOn = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(isOn ? .callout.weight(.semibold) : .callout)
+            .font(isOn ? .subheadline.weight(.semibold) : .subheadline)
             .lineLimit(1)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 44)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
             .foregroundStyle(isOn ? Color.onPale : .ink)
-            .background(isOn ? Color.pale : .fill, in: .capsule)
-            .opacity(isEnabled ? configuration.isPressed ? 0.6 : 1 : 0.4)
-            .contentShape(.capsule)
+            .background { KeyCap(fill: isOn ? .pale : .raised, radius: 12, isPressed: configuration.isPressed) }
+            .offset(y: configuration.isPressed ? 3 : 0)
+            .padding(.vertical, 2)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.rect)
     }
 }
 
+/// 和主按钮一样有厚度，但只有文字那么宽。空页面和列表里用
+struct KeyButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = configuration.isPressed && isEnabled
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Color.onBrand)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 46)
+            .background { KeyCap(fill: .brand, edge: .brandEdge, radius: 14, isPressed: isPressed) }
+            .offset(y: isPressed ? 3 : 0)
+            .opacity(isEnabled ? 1 : 0.4)
+            .contentShape(.rect)
+    }
+}
+extension ButtonStyle where Self == KeyButtonStyle { static var key: KeyButtonStyle { KeyButtonStyle() } }
+
 extension ButtonStyle where Self == MainButtonStyle {
     static var main: MainButtonStyle { MainButtonStyle() }
-    static var quiet: MainButtonStyle { MainButtonStyle(isQuiet: true) }
+    static var quiet: MainButtonStyle { MainButtonStyle(.quiet) }
+    /// 绿色，只用来「完成」一组
+    static var go: MainButtonStyle { MainButtonStyle(.done) }
 }
 extension ButtonStyle where Self == PillButtonStyle {
     static var pill: PillButtonStyle { PillButtonStyle() }
     static func pill(on: Bool) -> PillButtonStyle { PillButtonStyle(isOn: on) }
+}
+
+/// 一行文字标签，选中的下面有一道蓝线
+struct TextTabs<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+    var font = Font.subheadline
+    @Namespace private var space
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 22) {
+                ForEach(options, id: \.value) { option in
+                    let on = option.value == selection
+                    Button { withAnimation(.snappy(duration: 0.2)) { selection = option.value } } label: {
+                        Text(option.title)
+                            .font(font.weight(on ? .semibold : .regular))
+                            .foregroundStyle(on ? Color.ink : .ink3)
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) { if on { Capsule().fill(Color.brand).frame(height: 2.5).padding(.bottom, 6).matchedGeometryEffect(id: "line", in: space) } }
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+    }
 }
 
 /// 分段选择：灰底，选中的一段浮起来
@@ -74,12 +174,12 @@ struct SegmentPicker<Value: Hashable>: View {
                 let on = option.value == selection
                 Button { withAnimation(.snappy(duration: 0.2)) { selection = option.value } } label: {
                     Text(option.title)
-                        .font(on ? .body.weight(.semibold) : .body)
+                        .font(on ? .subheadline.weight(.semibold) : .subheadline)
                         .foregroundStyle(on ? Color.ink : .ink2)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background { if on { Capsule().fill(Color.segment).shadow(color: .black.opacity(0.14), radius: 2, y: 1).matchedGeometryEffect(id: "on", in: space) } }
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background { if on { RoundedRectangle(cornerRadius: 11).fill(Color.segment).shadow(color: .black.opacity(0.2), radius: 3, y: 2).matchedGeometryEffect(id: "on", in: space) } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -87,7 +187,7 @@ struct SegmentPicker<Value: Hashable>: View {
             }
         }
         .padding(4)
-        .background(Color.fill, in: .capsule)
+        .well(radius: 15)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -105,7 +205,7 @@ struct PlainRow<Icon: View, Trailing: View>: View {
         HStack(spacing: 14) {
             icon
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.body.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
+                Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
                 if !detail.isEmpty { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(2).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 0)
@@ -132,7 +232,7 @@ struct PageTitle<Trailing: View>: View {
     }
     var body: some View {
         HStack(spacing: 0) {
-            Text(title).font(.title.bold()).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            Text(title).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             trailing
         }
@@ -153,12 +253,31 @@ struct IconButton: View {
     }
 }
 
-/// 灰色的小节标题
+/// 方形的小按钮，放在页面标题右边。菜单也用它当外观
+struct SquareKey: View {
+    let symbol: String
+    var body: some View {
+        Image(systemName: symbol).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 36, height: 36)
+            .background { KeyCap(radius: 12) }
+            .frame(width: 48, height: 48)
+            .contentShape(.rect)
+    }
+}
+
+/// 小节标题，右边可以放一句说明
 struct SmallHeader: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    var detail = ""
+    init(_ title: String, _ detail: String = "") { (self.title, self.detail) = (title, detail) }
     var body: some View {
-        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink2).padding(.top, 22).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Spacer(minLength: 8)
+            if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.ink3) }
+        }
+        .padding(.horizontal, 8).padding(.top, 20).padding(.bottom, 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -171,7 +290,7 @@ struct SectionTitle<Trailing: View>: View {
     }
     var body: some View {
         HStack {
-            Text(title).font(.title3.bold())
+            Text(title).font(.headline)
             Spacer()
             trailing
         }
@@ -194,8 +313,8 @@ struct ChipPicker<Value: Hashable>: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .foregroundStyle(on ? Color.onPale : .ink)
-                            .background(on ? Color.pale : .fill, in: .capsule)
-                            .frame(minHeight: 44)
+                            .background { KeyCap(fill: on ? .pale : .raised, radius: 12) }
+                            .frame(minHeight: 46)
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -212,7 +331,7 @@ struct StatTile: View {
     let label: String
     var body: some View {
         VStack(spacing: 4) {
-            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.din(22, relativeTo: .title3)).lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
@@ -262,4 +381,20 @@ struct DecimalField: View {
             .onChange(of: value) { if !focused { text = value == 0 ? "" : formatted } }
             .onChange(of: focused) { if !focused { text = value == 0 ? "" : formatted } }
     }
+}
+
+/// 几行叠成的一张卡片，行自己带左右边距
+struct RowGroup<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { VStack(alignment: .leading, spacing: 0) { content }.padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).surface() }
+}
+
+/// 设置和表单页：底色、行的颜色和别的页面一致
+struct PageForm<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { Form { Group { content }.listRowBackground(Color.fill2) }.scrollContentBackground(.hidden).pageBackground() }
+}
+struct PageList<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View { List { Group { content }.listRowBackground(Color.fill2) }.scrollContentBackground(.hidden).pageBackground() }
 }

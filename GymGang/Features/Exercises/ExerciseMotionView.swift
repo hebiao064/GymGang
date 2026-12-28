@@ -12,7 +12,7 @@ extension MotionResources {
 
 extension MotionColors {
     init(_ environment: EnvironmentValues) {
-        let c = Color.accentColor.resolve(in: environment)
+        let c = Color.brand.resolve(in: environment)
         self.init(accent: SIMD4(c.red, c.green, c.blue, 1), dark: environment.colorScheme == .dark)
     }
 }
@@ -25,6 +25,12 @@ struct MotionSubject: Hashable, Sendable {
     init?(_ exercise: Exercise) {
         guard !exercise.seedKey.isEmpty, MotionLibrary.hasMotion(exercise.seedKey) else { return nil }
         (key, muscle, focus, secondary) = (exercise.seedKey, exercise.muscle, exercise.subMuscle, exercise.secondary)
+    }
+
+    /// 朋友圈的卡片只带动作编号
+    init?(key: String) {
+        guard let item = PlanMath.catalog[key], MotionLibrary.hasMotion(key) else { return nil }
+        (self.key, muscle, focus, secondary) = (key, item.muscle, item.sub, item.secondary)
     }
 
     func renderer(still: Bool = false) -> MotionRenderer? {
@@ -93,6 +99,34 @@ struct ExerciseMotionView: View {
     }
 }
 
+/// 训练页背景里的示范：放三遍就停在封面姿势，不一直费电。换动作会重新放
+struct MotionLoop: View {
+    let subject: MotionSubject
+    @Environment(\.self) private var environment
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var renderer: MotionRenderer?
+    @State private var isPlaying = true
+
+    var body: some View {
+        ZStack {
+            if let renderer {
+                MotionCanvas(renderer: renderer, colors: MotionColors(environment), isPlaying: isPlaying && !reduceMotion && scenePhase == .active, turn: .init(), onDrag: { _ in }, onTap: {}, onDoubleTap: {}, loops: 3) { isPlaying = false }
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: renderer == nil)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: subject) {
+            let subject = subject
+            let loaded = await Task.detached(priority: .userInitiated) { subject.renderer() }.value
+            guard !Task.isCancelled else { return }
+            (renderer, isPlaying) = (loaded, true)
+        }
+    }
+}
+
 private struct EdgeFade: View {
     private let stops: [Gradient.Stop] = [.init(color: .clear, location: 0), .init(color: .black, location: 0.12), .init(color: .black, location: 0.88), .init(color: .clear, location: 1)]
     var body: some View {
@@ -107,6 +141,9 @@ private struct MotionCanvas: UIViewRepresentable {
     /// 传值而不是 Binding：暂停时要靠它变化来触发重画
     let turn: ExerciseMotionView.Turn
     let onDrag: (CGPoint) -> Void, onTap: () -> Void, onDoubleTap: () -> Void
+    /// 放几遍后停下；nil 一直放
+    var loops: Int?
+    var onEnd: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -122,6 +159,7 @@ private struct MotionCanvas: UIViewRepresentable {
         view.enableSetNeedsDisplay = true
         view.isPaused = true
         view.delegate = context.coordinator
+        if loops != nil { view.preferredFramesPerSecond = 30 }
         let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan))
         pan.delegate = context.coordinator
         let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap))
@@ -133,6 +171,7 @@ private struct MotionCanvas: UIViewRepresentable {
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
+        if context.coordinator.parent?.renderer !== renderer { context.coordinator.restart() }
         context.coordinator.parent = self
         // 播放时由屏幕刷新驱动，暂停时只在有变化时重画
         view.enableSetNeedsDisplay = !isPlaying
@@ -145,7 +184,10 @@ private struct MotionCanvas: UIViewRepresentable {
         private var elapsed: Double?
         private var lastFrame: CFTimeInterval?
 
+        private var played = 0.0
+
         func stop() { lastFrame = nil }
+        func restart() { (elapsed, lastFrame, played) = (nil, nil, 0) }
 
         func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
@@ -158,8 +200,14 @@ private struct MotionCanvas: UIViewRepresentable {
             if parent.isPlaying {
                 let now = CACurrentMediaTime()
                 // 切回前台等长时间没画时不跳帧
-                time += min(now - (lastFrame ?? now), 0.1)
+                let step = min(now - (lastFrame ?? now), 0.1)
+                time += step
+                played += step
                 lastFrame = now
+                if let loops = parent.loops, played >= Double(motion.duration) * Double(loops) {
+                    time = Double(motion.time(ofKey: motion.cover))
+                    DispatchQueue.main.async(execute: parent.onEnd)
+                }
             }
             time = motion.duration > 0 ? time.truncatingRemainder(dividingBy: Double(motion.duration)) : 0
             elapsed = time

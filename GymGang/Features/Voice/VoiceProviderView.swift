@@ -7,7 +7,7 @@ struct VoiceProviderView: View {
     @State private var asking: VoiceProvider?
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 ForEach(VoiceProvider.allCases) { option in
                     ChoiceRow(isChosen: provider == option) { choose(option) } label: {

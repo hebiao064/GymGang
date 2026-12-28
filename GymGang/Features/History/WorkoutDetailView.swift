@@ -25,7 +25,7 @@ struct WorkoutDetailView: View {
     var body: some View {
         // 删除后不能再读取训练对象
         if isRemoved || workout.isDeleted || workout.modelContext == nil {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            Color.page.ignoresSafeArea()
         } else {
             content
         }
@@ -82,7 +82,7 @@ struct WorkoutDetailView: View {
             Button(tr("取消"), role: .cancel) {}
             Button(tr("保存")) {
                 HistoryActions.saveRoutine(from: workout, name: routineName, in: context)
-                notice = tr("已存为模板，可以在「训练库」找到")
+                notice = tr("已存为模板，在「训练」里能找到")
             }
         } message: {
             Text(tr("保存动作、组数、次数和休息时间；重量在开始训练时沿用上次的。"))
@@ -166,7 +166,7 @@ struct WorkoutDetailView: View {
                 Text(title).font(.caption).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
             }
             .frame(maxWidth: .infinity, minHeight: 60)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 14))
+            .surface(radius: 14)
             .contentShape(.rect)
         }
         .buttonStyle(.borderless)

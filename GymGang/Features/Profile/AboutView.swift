@@ -5,11 +5,11 @@ struct AboutView: View {
     static var appName: String { info("CFBundleDisplayName") }
 
     var body: some View {
-        Form {
+        PageForm {
             Section {
                 VStack(spacing: 8) {
-                    Image(systemName: "dumbbell.fill").font(.system(size: 34)).foregroundStyle(.white)
-                        .frame(width: 76, height: 76).background(Color.accentColor.gradient, in: .rect(cornerRadius: 18))
+                    Image(systemName: "dumbbell.fill").font(.system(size: 34)).foregroundStyle(Color.onBrand)
+                        .frame(width: 76, height: 76).background { KeyCap(fill: .brand, edge: .brandEdge, radius: 20) }
                         .accessibilityHidden(true)
                     Text(Self.appName).font(.title2.bold())
                     Text(tr("版本 \(Self.info("CFBundleShortVersionString"))（\(Self.info("CFBundleVersion"))）")).font(.subheadline).foregroundStyle(.secondary)

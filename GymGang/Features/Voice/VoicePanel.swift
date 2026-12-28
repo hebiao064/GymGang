@@ -11,12 +11,11 @@ struct MicKey: View {
     var body: some View {
         Button { Task { try? await logger.record() } } label: {
             Image(systemName: isDenied ? "mic.slash.fill" : "mic.fill")
-                .font(.system(size: 23, weight: .medium))
-                .foregroundStyle(isDenied ? Color.ink2 : .onPale)
-                .frame(width: 56, height: 56)
-                .background(isDenied ? Color.fill : .pale, in: .circle)
-                .shadow(color: .black.opacity(0.16), radius: 6, y: 3)
-                .contentShape(.circle)
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(isDenied ? Color.ink3 : .link)
+                .frame(width: 52, height: 52)
+                .background { KeyCap(radius: 17).shadow(color: .black.opacity(0.22), radius: 8, y: 6) }
+                .contentShape(.rect(cornerRadius: 17))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(logger.isTraining ? tr("说一组") : tr("说话"))
@@ -108,8 +107,8 @@ struct VoicePanel: View {
                     .padding(.bottom, 14)
                     .frame(maxWidth: 520)
                     // 影子只给底板，不然里面的气泡和按钮也会各自投影，看着发灰
-                    .background { RoundedRectangle(cornerRadius: 34).fill(Color.page).shadow(color: .black.opacity(0.2), radius: 22, y: 12) }
-                    .overlay { RoundedRectangle(cornerRadius: 34).strokeBorder(Color.hairline) }
+                    .background { RoundedRectangle(cornerRadius: 28).fill(Color.tray).shadow(color: .black.opacity(0.2), radius: 22, y: 12) }
+                    .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Color.hairline) }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -232,7 +231,7 @@ struct VoicePanel: View {
     private func bubble(isMine: Bool, @ViewBuilder content: () -> some View) -> some View {
         content()
             .font(.body)
-            .foregroundStyle(isMine ? .white : Color.ink)
+            .foregroundStyle(isMine ? Color.onBrand : .ink)
             .padding(.horizontal, 15)
             .padding(.vertical, 10)
             .background(isMine ? Color.brand : .fill, in: .rect(cornerRadii: .init(topLeading: 20, bottomLeading: isMine ? 20 : 6, bottomTrailing: isMine ? 6 : 20, topTrailing: 20)))

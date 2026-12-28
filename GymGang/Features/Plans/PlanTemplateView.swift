@@ -97,9 +97,9 @@ struct PlanTemplateView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(template.level.title).font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4).background(.white.opacity(0.2), in: .capsule)
-                    Text(template.displayName).font(.title.bold())
-                    Text(trName(template.tagline)).font(.subheadline).opacity(0.85)
+                    Text(template.level.title).font(.footnote).foregroundStyle(Color.link)
+                    Text(template.displayName).font(.title2.weight(.semibold))
+                    Text(trName(template.tagline)).font(.subheadline).foregroundStyle(Color.ink2)
                 }
                 Spacer(minLength: 8)
                 MuscleMapView(intensity: PlanMath.intensity(template.weeklySets)).frame(width: 110, height: 120).accessibilityHidden(true)
@@ -110,11 +110,8 @@ struct PlanTemplateView: View {
                 heroTile(tr("\(averageMinutes) 分钟"), tr("单次约"))
             }
         }
-        .foregroundStyle(.white)
-        .padding(18)
-        .background(LinearGradient(colors: template.colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-        .environment(\.colorScheme, .dark)
-        .clipShape(.rect(cornerRadius: 22))
+        .foregroundStyle(Color.ink)
+        .card()
     }
 
     private var averageMinutes: Int {
@@ -123,8 +120,8 @@ struct PlanTemplateView: View {
     }
     private func heroTile(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).opacity(0.8)
+            Text(value).font(.din(20, relativeTo: .headline)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption).foregroundStyle(Color.ink2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -226,7 +223,7 @@ struct ActivatePlanView: View {
     var body: some View {
         let dates = PlanSchedule.dates(from: start, weekdays: weekdays, count: sessions * weeks)
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     DatePicker(tr("开始日期"), selection: $start, in: Calendar.training.startOfDay(for: Date())..., displayedComponents: .date)
                     if draft.isStrengthCycle {

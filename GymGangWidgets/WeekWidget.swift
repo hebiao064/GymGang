@@ -93,7 +93,7 @@ private struct WeekWidgetView: View {
         let isToday = calendar.isDate(slot.date, inSameDayAs: entry.date)
         return ZStack {
             if slot.day != nil {
-                Image(systemName: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(Color.brand).widgetAccentable()
+                Image(systemName: "checkmark.circle.fill").resizable().scaledToFit().foregroundStyle(Color.trained).widgetAccentable()
             } else {
                 Circle().strokeBorder(isToday ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), lineWidth: 1)
                 Text(slot.symbol).font(.system(size: size * 0.56)).foregroundStyle(isToday ? .primary : .secondary)
@@ -120,7 +120,7 @@ private struct WeekWidgetView: View {
                             y: .value(tr("数值"), byVolume ? entry.snapshot.volumeValue(slot.day?.volumeKg ?? 0) : Double(slot.day?.minutes ?? 0)),
                             width: .fixed(14))
                         .clipShape(.rect(topLeadingRadius: 4, topTrailingRadius: 4))
-                        .foregroundStyle(Color.brand)
+                        .foregroundStyle(Color.link)
                 }
                 .chartXScale(domain: slots.map { String($0.id) })
                 .chartXAxis { AxisMarks { mark in AxisValueLabel { if let i = mark.as(String.self).flatMap(Int.init), slots.indices.contains(i) { Text(slots[i].symbol).font(.caption2) } } } }

@@ -40,7 +40,7 @@ struct FastingView: View {
     private var history: [FastingSession] { sessions.filter { $0.endedAt != nil } }
 
     var body: some View {
-        List {
+        PageList {
             if let active { activeSection(active) } else { startSection }
             Section {
                 Label {
@@ -104,7 +104,7 @@ struct FastingView: View {
             .buttonStyle(.plain)
             .accessibilityHint(tr("点按修改开始时间或目标"))
             Button { confirmEnd = true } label: { Text(tr("结束断食")).font(.headline).frame(maxWidth: .infinity, minHeight: 36) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
                 .listRowSeparator(.hidden)
                 .confirmationDialog(tr("结束这次断食？"), isPresented: $confirmEnd, titleVisibility: .visible) {
                     Button(tr("结束并保存")) { DietService.endFast(session, in: context) }
@@ -148,7 +148,7 @@ struct FastingView: View {
                 if hours > 18 { Text(tr("时间较长，不建议经常做，也不适合新手。")).font(.caption).foregroundStyle(.orange) }
             }
             Button { DietService.startFast(hours: hours, in: context) } label: { Text(tr("开始断食")).font(.headline).frame(maxWidth: .infinity, minHeight: 36) }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.key)
         } header: {
             Text(tr("选择方案"))
         } footer: {
@@ -236,7 +236,7 @@ private struct FastingEditView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            PageForm {
                 Section {
                     DatePicker(tr("开始"), selection: $start, in: range)
                     if !isActive { DatePicker(tr("结束"), selection: $end, in: range) }

@@ -80,9 +80,8 @@ private struct TrainingView: View {
             header
             GeometryReader { geo in
                 ScrollView {
-                    content(page, isShort: geo.size.height < 560)
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 12)
+                    content(page, isShort: geo.size.height < 500, width: geo.size.width)
+                        .padding(.horizontal, isSetPage(page) ? 0 : 20)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -92,6 +91,7 @@ private struct TrainingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(page) }
         .overlay(alignment: .bottom) { VoicePanel() }
         .pageBackground()
+        .background { AlwaysDark().frame(width: 0, height: 0) }
         .onAppear { VoiceLogger.shared.openWorkout = workout }
         .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
         .onChange(of: VoiceLogger.shared.logCount) { fixing = nil }
@@ -121,8 +121,7 @@ private struct TrainingView: View {
                 WorkoutEntriesView(workout: workout) { action in
                     switch action {
                     case .choose(let entry):
-                        fixing = nil
-                        VoiceLogger.shared.choose(entry)
+                        go(to: entry)
                         self.sheet = nil
                     case .settings(let entry): closeSheet { self.sheet = .settings(entry) }
                     case .add: closeSheet { self.sheet = .pick }
@@ -151,18 +150,18 @@ private struct TrainingView: View {
             IconButton(tr("最小化"), "chevron.down") { session.presented = nil }.frame(width: 64)
             Button { sheet = .more } label: {
                 HStack(spacing: 10) {
-                    Text(workout.displayName).fontWeight(.semibold).lineLimit(1)
+                    Text(workout.displayName).foregroundStyle(Color.ink2).lineLimit(1)
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(durationText(workout.duration)).monospacedDigit().foregroundStyle(Color.ink2).fixedSize()
+                        Text(durationText(workout.duration)).font(.din(17)).fixedSize()
                     }
                 }
-                .font(.callout)
+                .font(.subheadline)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(.rect)
             }
             .accessibilityLabel(tr("\(workout.displayName)，训练时长 \(durationText(workout.duration))"))
             .accessibilityHint(tr("更多"))
-            Button(action: end) { Text(tr("结束")).font(.body).frame(width: 64, height: 48).contentShape(.rect) }
+            Button(action: end) { Text(tr("结束")).font(.subheadline).frame(width: 64, height: 48).contentShape(.rect) }
                 .accessibilityLabel(tr("完成训练"))
         }
         .buttonStyle(.plain)
@@ -173,16 +172,16 @@ private struct TrainingView: View {
 
     // MARK: - 中间
 
-    @ViewBuilder private func content(_ page: Page, isShort: Bool) -> some View {
+    @ViewBuilder private func content(_ page: Page, isShort: Bool, width: CGFloat) -> some View {
         switch page {
         case .empty:
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("先选一个动作")).font(.largeTitle.bold())
-                Text(tr("从训练库里挑，或者按话筒说「加深蹲，4 组 8 个」。")).font(.subheadline).foregroundStyle(Color.ink2)
+                Text(tr("先选一个动作")).font(.title.weight(.semibold))
+                Text(tr("从动作库里挑，或者按话筒说「加深蹲，4 组 8 个」。")).font(.subheadline).foregroundStyle(Color.ink2)
             }
             .padding(.top, 32)
         case .set(let set, let entry):
-            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, previous: previous(for: set, in: entry), superset: superset(entry)) { pick in
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry)) { pick in
                 select(pick, in: entry)
             } onSettings: {
                 sheet = .settings(entry)
@@ -195,17 +194,19 @@ private struct TrainingView: View {
                 WorkoutService.setCompleted(set, false, timer: timer)
             } onUnit: { switchUnit() }
         case .rest(let step):
-            RestPage(step: step, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false)
+            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title) { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
         case .entryDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
-                Text(entry.title).font(.title3.weight(.semibold)).padding(.top, 10)
-                Text(tr("做完了")).font(.system(size: 46, weight: .bold))
+                Text(entry.title).font(.body).foregroundStyle(Color.ink2).padding(.top, 10)
+                Text(tr("做完了")).font(.largeTitle.weight(.semibold))
+                ExerciseFigure(entry.exercise, width: 220, height: isShort ? 130 : 190).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, 16)
                 SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 12)
             }
         case .allDone:
             VStack(alignment: .leading, spacing: 4) {
-                Text(tr("都做完了")).font(.system(size: 46, weight: .bold))
+                Text(tr("都做完了")).font(.largeTitle.weight(.semibold))
                 Text(tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组")).foregroundStyle(Color.ink2)
+                SetDots(groups: SetDots.groups(workout), size: 12, spacing: 5).padding(.top, 14)
             }
             .padding(.top, 38)
         }
@@ -214,54 +215,78 @@ private struct TrainingView: View {
     // MARK: - 底部
 
     private func bottomBar(_ page: Page) -> some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             if editing {
                 HStack {
                     Spacer()
                     Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") { TrainingKeyboard.hide() }.buttonStyle(.pill)
                 }
+                .padding(.horizontal, 14)
                 .padding(.bottom, 8)
             } else {
                 if let logged, fixing == nil {
                     Button { withAnimation { (fixing, self.logged) = (logged.set, nil) } } label: {
                         Text("\(logged.text)   \(Text(tr("改")).fontWeight(.semibold))")
                             .font(.subheadline.monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 18)
+                            .foregroundStyle(Color.doneInk)
+                            .padding(.horizontal, 16)
                             .frame(minHeight: 44)
-                            .background(Color(hex: 0x3B3B3B), in: .capsule)
+                            .background(Color.donePale, in: .rect(cornerRadius: 14))
                     }
                     .buttonStyle(.plain)
                     .transition(.opacity)
                 }
-                HStack(spacing: 12) {
-                    Button { sheet = .all } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(tr("下一个动作")).font(.footnote).foregroundStyle(Color.ink2)
-                            Text(nextTitle).font(.body).foregroundStyle(Color.ink).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(tr("全部动作"))
-                    .accessibilityIdentifier("allEntries")
+                if !(workout.entries ?? []).isEmpty {
+                    ExerciseStrip(workout: workout, current: fixing?.entry ?? VoiceLogger.shared.current(in: workout)) { go(to: $0) } onPair: { entry in
+                        if let now = VoiceLogger.shared.current(in: workout) { pair(now, entry, next: now) }
+                    } onSettings: { sheet = .settings($0) } onAll: { sheet = .all }
+                }
+                HStack(spacing: 10) {
+                    mainButton(page)
                     MicKey()
                 }
-                mainButton(page)
+                .padding(.horizontal, 14)
             }
         }
-        .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .background(Color.page)
+        .background(isSetPage(page) ? Color.tray : .page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(.snappy, value: logged)
     }
 
-    private var nextTitle: String {
-        guard let current = fixing?.entry ?? TrainingFlow.next(in: workout)?.entry else { return tr("没有了") }
-        return TrainingFlow.following(current, in: workout)?.title ?? tr("没有了")
+    private func isSetPage(_ page: Page) -> Bool { if case .set = page { true } else { false } }
+
+    // MARK: - 换动作
+
+    /// 直接做这个动作，不管排在第几。在休息的话继续休息，只换接下来做什么
+    private func go(to entry: WorkoutEntry) {
+        TrainingKeyboard.hide()
+        (fixing, logged) = (nil, nil)
+        withAnimation(.snappy) { VoiceLogger.shared.choose(entry) }
+        retitleRest()
+    }
+    /// 锁屏和通知上写的「接下来」也跟着换
+    private func retitleRest() {
+        guard let step = TrainingFlow.next(in: workout) else { return }
+        timer.retitle(step.entry.title, next: TrainingFlow.position(step))
+    }
+
+    /// 刚从一个没做完的动作换过来做了一组，多半是想两个轮着做
+    private var partner: WorkoutEntry? {
+        let recent = workout.completedSets.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }.prefix(2).compactMap(\.entry)
+        guard recent.count == 2, recent[0] !== recent[1], recent.allSatisfy({ $0.supersetID.isEmpty && TrainingFlow.pending($0) != nil }) else { return nil }
+        return recent[1]
+    }
+    /// 两个动作轮着做：一个一组，练完一轮再休息。已经在轮的再加进来一个
+    private func pair(_ a: WorkoutEntry, _ b: WorkoutEntry, next: WorkoutEntry) {
+        let members = workout.sortedEntries.filter { $0 === a || $0 === b || !a.supersetID.isEmpty && $0.supersetID == a.supersetID }
+        withAnimation(.snappy) {
+            WorkoutService.group(members, in: workout)
+            VoiceLogger.shared.choose(next)
+        }
+        try? context.save()
+        retitleRest()
     }
 
     @ViewBuilder private func mainButton(_ page: Page) -> some View {
@@ -280,8 +305,8 @@ private struct TrainingView: View {
             let running = SetStopwatch.shared.set === set
             Button(running ? tr("停") : tr("开始计时")) { toggleStopwatch(set) }.buttonStyle(.main)
         case .set(let set, let entry):
-            Button(tr("完成")) { complete(set, entry) }
-                .buttonStyle(.main)
+            Button { complete(set, entry) } label: { Label(tr("完成"), systemImage: "checkmark") }
+                .buttonStyle(.go)
                 .disabled(!set.values.isFilled(entry.mode))
                 .accessibilityLabel(tr("完成这一组"))
         }

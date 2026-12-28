@@ -216,7 +216,7 @@ private struct StatsToolLinks: View {
                 Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
             }
             .frame(maxWidth: .infinity, minHeight: 72)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 18))
+            .surface(radius: 18)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
