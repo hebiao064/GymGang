@@ -142,6 +142,7 @@ final class MomentDetailUITests: XCTestCase {
             for _ in 0..<12 where !(words.exists && words.frame.minY < screen * 0.32) { app.swipeUp(velocity: 260) }
             XCTAssertTrue(words.exists, "\(n) 个动作")
             if !isLarge, card.exists { XCTAssertLessThan(card.frame.height, screen * 0.52, "\(n) 个动作的卡片太高") }
+            if card.exists { XCTAssertLessThanOrEqual(card.frame.maxX, app.windows.firstMatch.frame.width, "\(n) 个动作的点按范围超出了屏幕") }
             sleep(1)
             snap("cards-\(n)")
         }
@@ -152,8 +153,12 @@ final class MomentDetailUITests: XCTestCase {
         app.navigationBars["详情"].buttons.firstMatch.tap()
         // 个人页窄一些
         XCTAssertTrue(app.navigationBars["详情"].waitForNonExistence(timeout: wait))
-        let author = try XCTUnwrap(app.descendants(matching: .any).matching(NSPredicate(format: "label == '看阿哲的朋友圈'")).allElementsBoundByIndex.first { $0.isHittable })
-        tap(author, until: app.staticTexts["13 个动作 \(id)"])
+        // 滑到标题栏后面的头像也算点得到，点下去却没反应，先往回滑到露出来
+        let authors = app.descendants(matching: .any).matching(NSPredicate(format: "label == '看阿哲的朋友圈'"))
+        func author() -> XCUIElement? { authors.allElementsBoundByIndex.first { (130..<(screen - 150)).contains($0.frame.minY) } }
+        for _ in 0..<4 where author() == nil { app.swipeDown(velocity: .slow) }
+        try XCTUnwrap(author()).tap()
+        XCTAssertTrue(app.staticTexts["13 个动作 \(id)"].waitForExistence(timeout: wait))
         snap("cards-person")
         app.swipeUp()
         snap("cards-person-2")

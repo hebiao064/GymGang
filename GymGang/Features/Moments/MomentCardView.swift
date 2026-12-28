@@ -63,6 +63,8 @@ struct MomentLiftCard: View {
             }
             .frame(maxWidth: isCompact ? 150 : 200, alignment: .leading)
         }
+        // 伸到外面的人偶和杠铃片不算
+        .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(only.map { card.spoken([$0], count: 1) } ?? tr("\(trName(card.name))，\(card.line(unit))"))
     }
