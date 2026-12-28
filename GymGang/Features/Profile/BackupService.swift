@@ -70,18 +70,15 @@ enum BackupService {
         try restoreRoutines(file, exercises: exercises, tally: &tally, in: context)
         try restorePrograms(file, tally: &tally, in: context)
         try restoreWorkouts(file, exercises: exercises, tally: &tally, in: context)
-        try restoreDiet(file, mode: mode, tally: &tally, in: context)
+        try restoreDiet(file, mode: mode, in: context)
         try restoreBody(file, tally: &tally, in: context)
-        try restoreClients(file, tally: &tally, in: context)
+        try restoreClients(file, in: context)
         try restoreVideos(file, tally: &tally, in: context)
         try context.save()
-        return tally.result(order: file.summary.map(\.title) + [Tally.lessons, Tally.packages])
+        return tally.result(order: file.summary.map(\.title))
     }
 
     private struct Tally {
-        /// 只在给已有学员补记录时出现
-        static var lessons: String { tr("上课记录") }
-        static var packages: String { tr("购课记录") }
         var added: [String: Int] = [:]
         var skipped = 0
         mutating func add(_ title: String) { added[title, default: 0] += 1 }
@@ -153,7 +150,7 @@ enum BackupService {
                 guard let exercise = i.exercise.flatMap({ exercises[$0] }) else { continue }
                 let item = RoutineItem(order: i.order, exercise: exercise, sets: i.sets, reps: i.reps, restSeconds: i.restSeconds)
                 (item.warmupSets, item.weightKg, item.durationSeconds, item.distanceMeters) = (i.warmupSets, i.weightKg, i.durationSeconds, i.distanceMeters)
-                (item.note, item.supersetID) = (i.note, i.supersetID)
+                (item.note, item.supersetID, item.each) = (i.note, i.supersetID, i.each)
                 context.insert(item)
                 item.routine = routine
             }
@@ -213,7 +210,8 @@ enum BackupService {
         }
     }
 
-    private static func restoreDiet(_ file: BackupFile, mode: Mode, tally: inout Tally, in context: ModelContext) throws {
+    /// 去掉的饮食功能留下的记录，照样恢复，不出现在结果里
+    private static func restoreDiet(_ file: BackupFile, mode: Mode, in context: ModelContext) throws {
         let foods = try context.fetch(FetchDescriptor<FoodItem>()).filter { !$0.isDeleted }
         var bySeed = Dictionary(foods.filter { !$0.seedKey.isEmpty }.map { ($0.seedKey, $0) }, uniquingKeysWith: { a, _ in a })
         var byID = Dictionary(foods.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -230,37 +228,32 @@ enum BackupService {
             row.apply(to: food, keepsImage: false)
             context.insert(food)
             byID[row.id] = food
-            if row.seedKey.isEmpty { if !row.isArchived { tally.add(tr("自定义食物")) } } else { bySeed[row.seedKey] = food }
+            if !row.seedKey.isEmpty { bySeed[row.seedKey] = food }
         }
 
         var logs = try IDSet(context, FoodLog.self, \.id, \.healthKitID)
-        for row in file.foodLogs {
-            guard logs.insert(row.id, row.healthKitID) else { tally.skipped += 1; continue }
+        for row in file.foodLogs where logs.insert(row.id, row.healthKitID) {
             let log = FoodLog(date: row.date, meal: row.meal, name: row.name)
             (log.id, log.foodID, log.grams, log.healthKitID) = (row.id, row.foodID.map { localID[$0] ?? $0 }, row.grams, row.healthKitID)
             (log.kcal, log.protein, log.carbs, log.fat) = (row.kcal, row.protein, row.carbs, row.fat)
             context.insert(log)
-            tally.add(tr("饮食记录"))
         }
         var waters = try IDSet(context, WaterLog.self, \.id, \.healthKitID)
-        for row in file.waterLogs {
-            guard waters.insert(row.id, row.healthKitID) else { tally.skipped += 1; continue }
+        for row in file.waterLogs where waters.insert(row.id, row.healthKitID) {
             let log = WaterLog(date: row.date, ml: row.ml)
             (log.id, log.healthKitID) = (row.id, row.healthKitID)
             context.insert(log)
-            tally.add(tr("饮水记录"))
         }
         let fastings = try context.fetch(FetchDescriptor<FastingSession>()).filter { !$0.isDeleted }
         var fastingIDs = Set(fastings.map(\.id))
         var isFasting = fastings.contains { $0.endedAt == nil }
         for row in file.fastings {
             // 正在进行的断食只能有一个
-            guard !(isFasting && row.endedAt == nil), fastingIDs.insert(row.id).inserted else { tally.skipped += 1; continue }
+            guard !(isFasting && row.endedAt == nil), fastingIDs.insert(row.id).inserted else { continue }
             isFasting = isFasting || row.endedAt == nil
             let session = FastingSession(startedAt: row.startedAt, targetHours: row.targetHours)
             (session.id, session.endedAt) = (row.id, row.endedAt)
             context.insert(session)
-            tally.add(tr("断食记录"))
         }
     }
 
@@ -281,34 +274,25 @@ enum BackupService {
             context.insert(photo)
             tally.add(tr("进度照片"))
         }
-        // 经期一天只能有一条，已有记录的日子以本机为准
+        // 去掉的经期功能留下的记录，照样恢复，不出现在结果里。一天只能有一条，已有记录的日子以本机为准
         let calendar = Calendar.training
         var days = Set(try context.fetch(FetchDescriptor<CycleDay>()).filter { !$0.isDeleted }.map { calendar.startOfDay(for: $0.date) })
-        for row in file.cycleDays {
-            guard days.insert(calendar.startOfDay(for: row.date)).inserted else { tally.skipped += 1; continue }
+        for row in file.cycleDays where days.insert(calendar.startOfDay(for: row.date)).inserted {
             let day = CycleDay(date: row.date, flow: row.flow)
             (day.id, day.symptoms, day.note) = (row.id, row.symptoms, row.note)
             context.insert(day)
-            tally.add(tr("经期记录"))
         }
     }
 
-    /// 已有的学员会补上缺少的购课和上课记录
-    private static func restoreClients(_ file: BackupFile, tally: inout Tally, in context: ModelContext) throws {
+    /// 去掉的功能留下的记录，不出现在结果里。已有的补上缺少的
+    private static func restoreClients(_ file: BackupFile, in context: ModelContext) throws {
         var clients = Dictionary(try context.fetch(FetchDescriptor<Client>()).filter { !$0.isDeleted }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for row in file.clients {
-            let client: Client
-            let old = clients[row.id]
-            if let old {
-                client = old
-                tally.skipped += 1
-            } else {
-                client = Client(name: row.name)
+            let client = clients[row.id] ?? Client(name: row.name)
+            if clients.updateValue(client, forKey: row.id) == nil {
                 (client.id, client.phone, client.goal, client.note) = (row.id, row.phone, row.goal, row.note)
                 (client.createdAt, client.isArchived) = (row.createdAt, row.isArchived)
                 context.insert(client)
-                clients[row.id] = client
-                tally.add(tr("学员", "count"))
             }
             var packages = Set((client.packages ?? []).map(\.id)), lessons = Set((client.lessons ?? []).map(\.id))
             for p in row.packages where packages.insert(p.id).inserted {
@@ -316,14 +300,12 @@ enum BackupService {
                 (package.id, package.note) = (p.id, p.note)
                 context.insert(package)
                 package.client = client
-                if old != nil { tally.add(Tally.packages) }
             }
             for l in row.lessons where lessons.insert(l.id).inserted {
                 let lesson = ClientLesson(date: l.date, count: l.count, content: l.content)
                 (lesson.id, lesson.volumeKg, lesson.setCount) = (l.id, l.volumeKg, l.setCount)
                 context.insert(lesson)
                 lesson.client = client
-                if old != nil { tally.add(Tally.lessons) }
             }
         }
     }
@@ -398,7 +380,7 @@ extension BackupFile.RoutineRow {
     init(_ r: Routine) {
         self.init(id: r.id, name: r.name, folder: r.folder, note: r.note, order: r.order, createdAt: r.createdAt, items: r.sortedItems.map {
             .init(order: $0.order, sets: $0.sets, warmupSets: $0.warmupSets, reps: $0.reps, weightKg: $0.weightKg, durationSeconds: $0.durationSeconds,
-                  distanceMeters: $0.distanceMeters, restSeconds: $0.restSeconds, note: $0.note, supersetID: $0.supersetID, exercise: $0.exercise?.refKey)
+                  distanceMeters: $0.distanceMeters, restSeconds: $0.restSeconds, note: $0.note, supersetID: $0.supersetID, exercise: $0.exercise?.refKey, each: $0.each)
         })
     }
 }

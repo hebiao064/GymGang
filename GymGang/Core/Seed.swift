@@ -19,7 +19,6 @@ enum Seed {
             if e.mode != item.mode { e.mode = item.mode }
             if e.secondary != item.secondary { e.secondary = item.secondary }
         }
-        try FoodCatalog.seed(context)
         try context.save()
     }
 }

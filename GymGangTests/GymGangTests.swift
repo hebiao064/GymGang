@@ -2,6 +2,11 @@ import SwiftData
 import XCTest
 @testable import GymGang
 
+extension Calendar {
+    /// 前后第 n 天的零点
+    func day(_ date: Date, offset: Int) -> Date { startOfDay(for: self.date(byAdding: .day, value: offset, to: date)!) }
+}
+
 @MainActor
 final class GymGangTests: XCTestCase {
     private var container: ModelContainer!

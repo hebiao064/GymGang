@@ -3,20 +3,30 @@ import Speech
 import SwiftData
 import SwiftUI
 
+/// 浮在底部的方形键：右下角的话筒，训练页左下角的加号，一样大、一样高
+struct FloatingKey: View {
+    let symbol: String
+    var color = Color.link
+    /// 离屏幕边和标签栏多远；页面底部要让出多高，内容才不会停在键下面
+    static let margin: CGFloat = 16, room: CGFloat = 76
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 21, weight: .medium))
+            .foregroundStyle(color)
+            .frame(width: 52, height: 52)
+            .background { KeyCap(radius: 17).shadow(color: .black.opacity(0.22), radius: 8, y: 6) }
+            .contentShape(.rect(cornerRadius: 17))
+    }
+}
+
 /// 话筒：每一页都在右下角同一个位置
 struct MicKey: View {
     private var logger: VoiceLogger { .shared }
     @State private var isDenied = false
 
     var body: some View {
-        Button { Task { try? await logger.record() } } label: {
-            Image(systemName: isDenied ? "mic.slash.fill" : "mic.fill")
-                .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(isDenied ? Color.ink3 : .link)
-                .frame(width: 52, height: 52)
-                .background { KeyCap(radius: 17).shadow(color: .black.opacity(0.22), radius: 8, y: 6) }
-                .contentShape(.rect(cornerRadius: 17))
-        }
+        Button { Task { try? await logger.record() } } label: { FloatingKey(symbol: isDenied ? "mic.slash.fill" : "mic.fill", color: isDenied ? .ink3 : .link) }
         .buttonStyle(.plain)
         .accessibilityLabel(logger.isTraining ? tr("说一组") : tr("说话"))
         .accessibilityIdentifier("mic")
@@ -38,11 +48,34 @@ private final class MicSpot {
     static let shared = MicSpot()
     var bars: [UUID: CGFloat] = [:]
     var lift: CGFloat { bars.values.max() ?? 0 }
+    /// 话筒从屏幕的哪个高度往上排
+    var floor: CGFloat?
 }
 
 extension View {
     /// 固定在底部的主要按钮
     func bottomBar(@ViewBuilder _ content: () -> some View) -> some View { modifier(BottomBar(bar: content())) }
+    /// 浮在左下角，和话筒对称的键
+    func besideMic(@ViewBuilder _ key: () -> some View) -> some View { modifier(BesideMic(key: key())) }
+}
+
+/// 左下角的键和右下角的话筒同一条底线。话筒让出来的空间不一定传得进导航栈，所以照话筒的实际位置放，
+/// 也让列表底部真的空出这一段，最后一行不会停在两个键下面
+private struct BesideMic<Key: View>: ViewModifier {
+    let key: Key
+    @State private var bottom: CGFloat?
+    /// 话筒的底线比这一页的底边低多少
+    private var drop: CGFloat { if let floor = MicSpot.shared.floor, let bottom { floor - bottom } else { 0 } }
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.bottom, min(FloatingKey.room, max(0, FloatingKey.room - drop)), for: .scrollContent)
+            .overlay(alignment: .bottomLeading) { key.padding(FloatingKey.margin).offset(y: drop) }
+            .overlay(alignment: .bottom) {
+                Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
+            }
+    }
 }
 
 private struct BottomBar<Bar: View>: ViewModifier {
@@ -73,12 +106,14 @@ private struct TalkingPage: ViewModifier {
     let isOn: Bool
 
     func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, isOn ? 76 : 0).overlay(alignment: .bottomTrailing) {
+        content.safeAreaPadding(.bottom, isOn ? FloatingKey.room : 0).overlay(alignment: .bottomTrailing) {
             // 训练页盖在上面时用它自己的话筒
             if isOn, session.presented == nil {
                 ZStack(alignment: .bottomTrailing) {
-                    if VoiceLogger.shared.isQuiet { MicKey().padding(16).padding(.bottom, MicSpot.shared.lift).transition(.opacity) }
+                    if VoiceLogger.shared.isQuiet { MicKey().padding(FloatingKey.margin).padding(.bottom, MicSpot.shared.lift).transition(.opacity) }
                     VoicePanel()
+                    Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { MicSpot.shared.floor = $0 }
                 }
                 .ignoresSafeArea(.keyboard)
                 .animation(.snappy, value: VoiceLogger.shared.isQuiet)

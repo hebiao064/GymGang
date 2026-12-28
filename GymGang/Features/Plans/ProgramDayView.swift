@@ -16,6 +16,9 @@ struct ProgramDayView: View {
     @State private var changingDate = false
     @State private var confirmApply = false
     @State private var request: StartRequest?
+    @State private var replacing: PlannedExercise?
+    @FocusState private var cell: SetCell?
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
 
     init(day: ProgramDay) {
         self.day = day
@@ -48,8 +51,11 @@ struct ProgramDayView: View {
             Section {
                 if isEditable {
                     ForEach(items) { item in
-                        EditablePlanRow(item: binding(item), exercise: byKey[item.exerciseKey], isExpanded: expanded == item.id, canLink: item.id != items.last?.id) {
+                        EditablePlanRow(id: item.id, item: binding(item), exercise: byKey[item.exerciseKey], isExpanded: expanded == item.id, canLink: item.id != items.last?.id, focus: $cell) {
                             withAnimation { expanded = expanded == item.id ? nil : item.id }
+                        } replace: {
+                            cell = nil
+                            replacing = item
                         } link: {
                             relink { Supersets.linked($0, at: $1) } at: { item.id }
                         } unlink: {
@@ -73,7 +79,7 @@ struct ProgramDayView: View {
             } header: {
                 Text(tr("\(items.count) 个动作 · \(items.reduce(0) { $0 + $1.workSets }) 组 · 约 \(PlanMath.minutes(items)) 分钟"))
             } footer: {
-                if isEditable { Text(tr("点动作展开设置，按住拖动可以排序。重量填 0 时沿用上次训练的重量。")) }
+                if isEditable { Text(tr("点动作展开每一组，按住拖动可以排序。重量空着，就用上次练同一组的重量。")) }
             }
             if !items.isEmpty {
                 Section(tr("涉及肌群")) { MuscleSetsView(sets: PlanMath.muscleSets(items.shares(byKey))).padding(.vertical, 8) }
@@ -83,7 +89,19 @@ struct ProgramDayView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(day.displayTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { KeyboardDismissToolbar() }
+        .toolbar { SetKeyboard(focus: $cell, editing: cell.flatMap { cell in items.first { AnyHashable($0.id) == cell.item } }.map { (binding($0), byKey[$0.exerciseKey]) }, unit: unit) }
+        .selectsNumbers()
+        .sheet(item: $replacing) { item in
+            if let old = byKey[item.exerciseKey] {
+                NavigationStack {
+                    ReplaceExerciseView(exercise: old, used: items.compactMap { byKey[$0.exerciseKey] }) { new in
+                        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = items[i].replacing(old, with: new) }
+                        replacing = nil
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("取消")) { replacing = nil } } }
+                }
+            }
+        }
         .bottomBar { if isEditable { Button(tr("开始训练")) { request = .day(day) }.disabled(items.isEmpty) } }
         .startsTraining($request)
         .onChange(of: items) {

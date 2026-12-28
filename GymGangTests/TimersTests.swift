@@ -200,20 +200,17 @@ final class TimersTests: XCTestCase {
         let s = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(old.utf8))
         XCTAssertEqual(s.days.count, 1)
         XCTAssertEqual(s.todayPlan, "拉日")
-        XCTAssertEqual(s.dietDate, s.updatedAt)
         XCTAssertEqual(s.plans, [])
         XCTAssertEqual(s.unit, "kg")
-        let odd = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(#"{"days":"?","kcalEaten":5}"#.utf8))
+        let odd = try JSONDecoder().decode(WidgetSnapshot.self, from: Data(#"{"days":"?","unit":"lb","kcalEaten":5,"fastingStart":0}"#.utf8))
         XCTAssertEqual(odd.days, [])
-        XCTAssertEqual(odd.kcalEaten, 5)
+        XCTAssertEqual(odd.unit, "lb", "去掉的饮食数据不影响别的")
     }
 
     func testSnapshotRoundTrip() throws {
         var s = WidgetSnapshot()
         s.days = [.init(date: Date(), volumeKg: 1234.56, title: "腿日", minutes: 61)]
         s.plans = [.init(date: Date(), title: "推日", items: [.init(name: "卧推", sets: 4)], isDone: true)]
-        s.fastingStart = Date()
-        s.fastingTargetHours = 16
         XCTAssertEqual(try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(s)), s)
     }
 
@@ -231,7 +228,7 @@ final class TimersTests: XCTestCase {
         XCTAssertEqual(WeekdayText.letters(firstWeekday: 7).joined(), "六日一二三四五")
     }
 
-    func testSnapshotSummaryAndDayRollover() {
+    func testSnapshotSummary() {
         let c = Calendar.training, now = date(2026, 12, 25)
         var s = WidgetSnapshot()
         s.days = [
@@ -241,12 +238,6 @@ final class TimersTests: XCTestCase {
         ]
         XCTAssertEqual(s.summary(.month, containing: now, calendar: c), .init(count: 2, volumeKg: 300, minutes: 90))
         XCTAssertEqual(s.summary(.weekOfYear, containing: now, calendar: c), .init(count: 1, volumeKg: 200, minutes: 50))
-        s.dietDate = date(2026, 12, 24, 0)
-        s.kcalEaten = 1800
-        s.kcalGoal = 2000
-        XCTAssertEqual(s.diet(on: date(2026, 12, 24), calendar: c).kcalEaten, 1800)
-        XCTAssertEqual(s.diet(on: now, calendar: c).kcalEaten, 0)
-        XCTAssertEqual(s.diet(on: now, calendar: c).kcalGoal, 2000)
     }
 
     func testCompactNumbers() {
@@ -278,15 +269,7 @@ final class TimersTests: XCTestCase {
             context.insert(day)
             day.program = program
         }
-        let food = FoodLog(date: now, meal: "lunch", name: "米饭")
-        (food.kcal, food.protein) = (300, 6)
-        context.insert(food)
-        let yesterday = FoodLog(date: now.addingTimeInterval(-86400), meal: "lunch", name: "米饭")
-        yesterday.kcal = 999
-        context.insert(yesterday)
-        context.insert(FastingSession(startedAt: now.addingTimeInterval(-3600), targetHours: 16))
         try context.save()
-        defaults.set(2200.0, forKey: Pref.kcalGoal)
 
         let s = WidgetBridge.makeSnapshot(in: context, now: now, defaults: defaults)
         XCTAssertEqual(s.days.count, 1, "同一天两次合并，太早和未结束的不算")
@@ -295,10 +278,6 @@ final class TimersTests: XCTestCase {
         XCTAssertEqual(s.plans.map(\.title), ["拉日", "腿日"])
         XCTAssertEqual(s.plans.first?.items, [.init(name: "杠铃卧推", sets: 4)])
         XCTAssertEqual(s.todayPlan, "拉日")
-        XCTAssertEqual(s.kcalEaten, 300)
-        XCTAssertEqual(s.kcalGoal, 2200)
-        XCTAssertEqual(s.waterGoalMl, 2000)
-        XCTAssertEqual(s.fastingEnd, now.addingTimeInterval(15 * 3600))
     }
 
     func testRecordIntervalAsWorkout() throws {

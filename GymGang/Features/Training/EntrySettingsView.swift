@@ -210,7 +210,7 @@ private struct SupersetPicker: View {
     }
 }
 
-private struct ReplaceExerciseView: View {
+struct ReplaceExerciseView: View {
     @Query(filter: #Predicate<Exercise> { !$0.isArchived && !$0.isHidden }) private var exercises: [Exercise]
     let exercise: Exercise
     let used: [Exercise]

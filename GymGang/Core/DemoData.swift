@@ -42,8 +42,6 @@ enum DemoData {
             WorkoutService.finish(workout, in: context, at: start.addingTimeInterval(3600 + Double(n % 5) * 240))
         }
         try fillPlans(context)
-        try fillDiet(context)
-        try fillCoach(context)
         // `-free YES`：正在自由训练，还没有动作
         if UserDefaults.standard.bool(forKey: "free") { return _ = WorkoutService.start(routine: nil, in: context) }
         let current = WorkoutService.start(name: "推日", planned: keys[0].1, in: context)

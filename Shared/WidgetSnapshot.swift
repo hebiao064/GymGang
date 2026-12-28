@@ -20,20 +20,6 @@ struct WidgetSnapshot: Codable, Equatable {
     /// 今天起两周内的计划，按日期排序
     var plans: [Plan] = []
     var unit = "kg"
-    // 以下饮食数据只属于 dietDate 当天，跨天后按 0 显示（见 diet(on:)）
-    var dietDate = Date.distantPast
-    var kcalEaten: Double = 0
-    var kcalGoal: Double = 0
-    var protein: Double = 0
-    var proteinGoal: Double = 0
-    var carbs: Double = 0
-    var carbsGoal: Double = 0
-    var fat: Double = 0
-    var fatGoal: Double = 0
-    var waterMl: Double = 0
-    var waterGoalMl: Double = 0
-    var fastingStart: Date?
-    var fastingTargetHours: Double = 0
     var updatedAt = Date()
 
     #if LOCAL_BUILD
@@ -64,19 +50,6 @@ extension WidgetSnapshot {
         plans = read(.plans, plans)
         unit = read(.unit, unit)
         updatedAt = read(.updatedAt, updatedAt)
-        dietDate = read(.dietDate, updatedAt)
-        kcalEaten = read(.kcalEaten, 0)
-        kcalGoal = read(.kcalGoal, 0)
-        protein = read(.protein, 0)
-        proteinGoal = read(.proteinGoal, 0)
-        carbs = read(.carbs, 0)
-        carbsGoal = read(.carbsGoal, 0)
-        fat = read(.fat, 0)
-        fatGoal = read(.fatGoal, 0)
-        waterMl = read(.waterMl, 0)
-        waterGoalMl = read(.waterGoalMl, 0)
-        fastingStart = (try? c.decodeIfPresent(Date.self, forKey: .fastingStart)) ?? nil
-        fastingTargetHours = read(.fastingTargetHours, 0)
     }
 
     struct Summary: Equatable { var count = 0; var volumeKg: Double = 0; var minutes = 0 }
@@ -97,17 +70,6 @@ extension WidgetSnapshot {
     func nextPlan(after date: Date, calendar: Calendar) -> Plan? {
         plans.first { !$0.isDone && $0.date > date && !calendar.isDate($0.date, inSameDayAs: date) }
     }
-
-    /// 跨天后还没打开过 App 时，昨天的摄入不能算到今天
-    func diet(on date: Date, calendar: Calendar) -> WidgetSnapshot {
-        if calendar.isDate(dietDate, inSameDayAs: date) { return self }
-        var s = self
-        (s.kcalEaten, s.protein, s.carbs, s.fat, s.waterMl) = (0, 0, 0, 0, 0)
-        return s
-    }
-
-    /// 断食达标时刻；没在断食则为 nil
-    var fastingEnd: Date? { fastingStart.map { $0.addingTimeInterval(max(0, fastingTargetHours) * 3600) } }
 
     /// 一个月的日历格子：按每周首日补齐前后空格，长度是 7 的倍数（4–6 行）
     static func monthCells(containing date: Date, calendar: Calendar) -> [Date?] {

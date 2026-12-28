@@ -64,7 +64,7 @@ enum HistoryActions {
         }
     }
 
-    /// 存为个人模板。重量留 0，开始时会自动沿用上次每一组的重量。
+    /// 存为个人模板，每组的次数照练的存。重量留 0，开始时会自动沿用上次每一组的重量。
     @discardableResult
     static func saveRoutine(from workout: Workout, name: String, in context: ModelContext) -> Routine {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,24 +75,15 @@ enum HistoryActions {
         for (entry, rest) in zip(workout.sortedEntries, workout.restsForReuse) {
             guard let exercise = entry.exercise else { continue }
             let done = entry.sortedSets.filter(\.isCompleted)
-            let working = done.filter { $0.kind != .warmup }
-            guard let last = working.last ?? done.last else { continue }
-            let item = RoutineItem(order: order, exercise: exercise, sets: max(1, working.count), reps: commonReps(working.map(\.reps)) ?? last.reps, restSeconds: rest)
-            item.warmupSets = done.count - working.count
-            item.durationSeconds = last.durationSeconds
-            item.distanceMeters = last.distanceMeters
-            item.supersetID = entry.supersetID
+            guard !done.isEmpty else { continue }
+            let item = RoutineItem(order: order, exercise: exercise)
+            item.take(PlannedExercise(exercise.refKey, sets: done.map(PlannedSet.init(repeating:)), rest: rest, supersetID: entry.supersetID))
             context.insert(item)
             item.routine = routine
             order += 1
         }
         try? context.save()
         return routine
-    }
-
-    /// 出现最多的次数；并列时取较大的
-    nonisolated static func commonReps(_ reps: [Int]) -> Int? {
-        Dictionary(grouping: reps, by: { $0 }).max { ($0.value.count, $0.key) < ($1.value.count, $1.key) }?.key
     }
 
     // MARK: 补录

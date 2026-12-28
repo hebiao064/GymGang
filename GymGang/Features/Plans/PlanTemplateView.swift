@@ -62,7 +62,7 @@ struct PlanTemplateView: View {
                         Menu(tr("\(day.displayTitle)选项"), systemImage: "ellipsis.circle") {
                             Button(tr("只练这一天"), systemImage: "play") { request = .planned(day.title, day.items) }
                             Button(tr("存为个人模板"), systemImage: "square.stack.3d.up") {
-                                RoutineService.create(name: day.title, folder: template.name, items: day.items, in: context)
+                                RoutineService.create(name: day.title, items: day.items, in: context)
                                 savedTitle = day.displayTitle
                             }
                         }
@@ -92,7 +92,7 @@ struct PlanTemplateView: View {
         .startsTraining($request)
         .alert(tr("已存为模板"), isPresented: Binding(get: { savedTitle != nil }, set: { if !$0 { savedTitle = nil } }), presenting: savedTitle) { _ in
             Button(tr("好")) {}
-        } message: { Text(tr("「\($0)」放在个人模板的「\(template.displayName)」文件夹里。")) }
+        } message: { Text(tr("「\($0)」放在「训练 → 我的」里，可以随便改。")) }
         .onAppear(perform: prefillMaxes)
     }
 

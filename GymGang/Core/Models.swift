@@ -80,6 +80,7 @@ final class Exercise {
 final class Routine {
     var id: UUID = UUID()
     var name: String = ""
+    /// 0.9.0 以前的模板文件夹，界面上不再用；留着旧数据，备份和同步照样带上
     var folder: String = ""
     var note: String = ""
     var order: Int = 0
@@ -95,6 +96,7 @@ final class Routine {
 @Model
 final class RoutineItem {
     var order: Int = 0
+    /// 正式组和热身组各几组，以及第一个正式组的数。每组各自的数在 setsData 里，这几个照样写：0.9.0 以前的 App 只认它们
     var sets: Int = 3
     var warmupSets: Int = 0
     var reps: Int = 10
@@ -105,6 +107,8 @@ final class RoutineItem {
     var note: String = ""
     /// 相同且非空的动作组成超级组
     var supersetID: String = ""
+    /// 每一组的次数、重量、时长和距离，见 each。空的是旧模板：每组都一样
+    var setsData: Data = Data()
     var exercise: Exercise?
     var routine: Routine?
 
@@ -322,7 +326,7 @@ final class SetEntry {
     var record: SetRecord { SetRecord(weightKg: loadKg, reps: reps, isWarmup: kind == .warmup) }
 }
 
-// MARK: - 饮食
+// MARK: - 饮食（0.9.0 去掉了这个功能，表留着，旧数据不删）
 
 @Model
 final class FoodItem {
@@ -441,7 +445,7 @@ final class ProgressPhoto {
     }
 }
 
-/// 经期记录，一天一条
+/// 经期记录，一天一条。0.9.0 去掉了这个功能，表留着，旧数据不删
 @Model
 final class CycleDay {
     var id: UUID = UUID()
@@ -458,7 +462,7 @@ final class CycleDay {
     }
 }
 
-// MARK: - 教练
+// MARK: - 学员（0.9.0 去掉的功能，表和字段留着，旧数据不删）
 
 @Model
 final class Client {

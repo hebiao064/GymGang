@@ -41,13 +41,48 @@ enum SpokenSetParser {
 
     static func hasNumber(_ text: String) -> Bool { tokens(written(text, .weightReps)).contains { if case .number = $0 { true } else { false } } }
 
-    /// 说到的数，不算几组和星期几
-    static func numbers(_ text: String) -> [Double] {
-        let tokens = tokens(written(text.replacingOccurrences(of: #"(周|星期|礼拜)\s*[\d一二三四五六]"#, with: " ", options: .regularExpression), .weightReps))
-        return tokens.indices.compactMap { i in
-            guard case .number(let n) = tokens[i], !(tokens.indices.contains(i + 1) && tokens[i + 1] == .word(.sets)) else { return nil }
-            return n
+    enum Unit { case weight, reps, time, distance }
+    /// 说到的一个数。没说单位的，说的是什么都有可能
+    struct Number: Equatable { var value: Double, unit: Unit? }
+    /// 改计划的一段话里说到的数，不算几组和星期几
+    struct SaidNumbers: Equatable {
+        /// 「加一组」前面的，说的是整个动作；没说加组时都在这里
+        var all: [Number] = []
+        /// 「加一组」后面的，说的是新加的组
+        var added: [Number] = []
+        /// 「加两组」里的 2。「做到 5 组」「5 组」是总数，不算
+        var extraSets: Int?
+    }
+
+    static func saidNumbers(_ text: String) -> SaidNumbers {
+        // l10n: 要听懂的说法。「多做两组」和「加两组」一个意思
+        let text = text.replacingOccurrences(of: #"(周|星期|礼拜)\s*[\d一二三四五六]"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"多(做|来|练|加)?(?=\s*[\d一两二三四五六七八九十]+\s*组)"#, with: "加", options: .regularExpression)
+        let tokens = tokens(written(text, .weightReps))
+        func isNumber(_ i: Int) -> Bool { tokens.indices.contains(i) ? { if case .number = tokens[i] { true } else { false } }() : false }
+        var result = SaidNumbers()
+        var split: Int?
+        for i in tokens.indices where tokens[i] == .word(.sets) && split == nil {
+            let count: Double = if i > 0, case .number(let n) = tokens[i - 1] { n } else { 1 }
+            let before = isNumber(i - 1) ? i - 2 : i - 1
+            if tokens.indices.contains(before), [.word(.plus), .word(.same)].contains(tokens[before]), (1...20).contains(count) { (result.extraSets, split) = (Int(count), i) }
         }
+        for i in tokens.indices {
+            guard case .number(let value) = tokens[i] else { continue }
+            var unit: Unit?
+            if tokens.indices.contains(i + 1), case .word(let word) = tokens[i + 1] {
+                switch word {
+                case .sets: continue
+                case .kg, .jin, .lb: unit = .weight
+                case .reps: unit = .reps
+                case .seconds, .minutes: unit = .time
+                case .km, .meters, .miles: unit = .distance
+                default: break
+                }
+            }
+            if let split, i > split { result.added.append(.init(value: value, unit: unit)) } else { result.all.append(.init(value: value, unit: unit)) }
+        }
+        return result
     }
 
     /// 有没有说成绩：重量、次数、几组，或者至少两个数

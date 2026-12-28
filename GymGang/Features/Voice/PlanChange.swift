@@ -10,6 +10,8 @@ struct PlanChange {
         /// 新加的没有改前，删掉的没有改后
         var before: String?
         var after: String?
+        /// 同一处改动，后面几周的安排不一样，另写一行
+        var isLaterWeek = false
     }
     fileprivate struct Edit { let day: ProgramDay, oldItems: [PlannedExercise], newItems: [PlannedExercise], oldDate: Date, newDate: Date }
 
@@ -23,7 +25,7 @@ struct PlanChange {
 
     /// 锁屏和 Siri 上只说一句
     var summary: String {
-        rows.map { row in
+        rows.filter { !$0.isLaterWeek }.map { row in
             switch (row.before, row.after) {
             case let (before?, after?): "\(row.day)\(tr("：", "separator"))\(before) → \(after)"
             case let (nil, after?): "\(row.day)\(tr("：", "separator"))\(tr("加上 \(after)"))"
@@ -52,14 +54,15 @@ struct PlanChange {
 @MainActor
 struct PlanEditor {
     private let program: Program, resolver: CloudResolver, today: Date
-    /// 原话，用来分清哪些数是用户说的
-    private let said: String
+    /// 原话，按说到的动作分段，用来分清哪些数是用户说的
+    private let segments: [(exercise: Exercise?, text: String)]
     private let days: [ProgramDay], byKey: [String: Exercise]
     private var items: [UUID: [PlannedExercise]], dates: [UUID: Date]
     private var rows: [PlanChange.Row] = [], warnings: [String] = []
 
     init(_ program: Program, resolver: CloudResolver, said: String = "", today: Date = Date()) {
-        (self.program, self.resolver, self.said, self.today) = (program, resolver, said, Calendar.training.startOfDay(for: today))
+        (self.program, self.resolver, self.today) = (program, resolver, Calendar.training.startOfDay(for: today))
+        segments = Self.segments(said, resolver.interpreter)
         let running = resolver.interpreter.workout?.programDayID
         days = program.sortedDays.filter { $0.status == .pending && $0.id != running }.sorted { ($0.date, $0.order) < ($1.date, $1.order) }
         items = Dictionary(uniqueKeysWithValues: days.map { ($0.id, $0.items) })
@@ -105,31 +108,27 @@ struct PlanEditor {
             let new = try resolver.exercise(command.to)
             guard new !== exercise else { throw VoiceQuestion(text: tr("换成哪个动作？")) }
             guard !with.contains(where: { has($0, new) }) else { throw VoiceError.message(tr("那天已经有\(new.displayName)了")) }
-            edit(with, exercise) { old in
-                var item = old.replaced(by: PlannedExercise(default: new), from: exercise.mode, to: new.mode)
-                // 沿用了原动作的休息时，和训练中换动作一样处理
-                if item.restSeconds == old.restSeconds { item.restSeconds = new.rest(replacing: exercise, old.restSeconds, inSuperset: !old.supersetID.isEmpty) }
-                return item
-            }
+            edit(with, exercise) { $0.replacing(exercise, with: new) }
             let item = items[first.id]!.first { $0.exerciseKey == new.refKey }
             // 休息也变了就写出来，让用户确认时看得到
             let showsRest = item?.restSeconds != old.restSeconds
             rows.append(.init(day: title(with), before: text(old, rest: showsRest), after: item.map { text($0, rest: showsRest) }))
-        case .planAdd where command.number > 0:
-            // 已经有这个动作，「加一组」是在原来的组数上加
-            let all = with.map { items[$0.id]!.first { $0.exerciseKey == exercise.refKey }! }, new = try adding(to: all, exercise, command, shown: shown(with, exercise))
-            if Set(all.map(\.sets)).count > 1 { warnings.append(tr("这个动作每周的安排不一样，每次都在原来的组数上加。")) }
-            for (day, item) in zip(with, new) { items[day.id]![items[day.id]!.firstIndex { $0.exerciseKey == exercise.refKey }!] = item }
-            rows.append(.init(day: title(with), before: text(old), after: text(new[0])))
         default:
             guard command.number > 0 || command.sets.first.map({ $0 != .init() }) == true else { throw VoiceQuestion(text: tr("要改成多少组、多少次？")) }
-            // 有的周可能已经是这样，拿第一个真的会变的来说
-            let all = with.flatMap { items[$0.id]!.filter { $0.exerciseKey == exercise.refKey } }
-            guard let old = try all.first(where: { try updated($0, exercise, command) != $0 }) else { return }
-            let new = try updated(old, exercise, command)
-            if Set(all.map(\.sets)).count > 1 { warnings.append(tr("这个动作每周的安排原来不一样，说到的部分会改成一样。")) }
-            for day in with { for i in items[day.id]!.indices where items[day.id]![i].exerciseKey == exercise.refKey { items[day.id]![i] = try updated(items[day.id]![i], exercise, command) } }
-            rows.append(.init(day: title(with), before: text(old), after: text(new)))
+            let numbers = numbers(about: exercise), all = with.map { day in items[day.id]!.first { $0.exerciseKey == exercise.refKey }! }
+            // 已经有这个动作，「加一组」是在原来的组数上加。模型常把它写成改后一共几组，以原话为准
+            let shown = shown(with, exercise), count = try resolver.count(command.number, 1...20), said = numbers.mine.extraSets
+            let isTotal = said.map { said in shown.contains { $0.workSets + said == count } } == true
+            let extra = isTotal || count == nil || count == said ? said : command.kind == .planAdd ? count : nil
+            let change = try changing(shown, exercise, command, numbers, extra: extra), new = all.map(change)
+            guard all.allSatisfy({ extra == nil || $0.workSets + extra! <= 20 }) else { throw VoiceQuestion(text: tr("数字好像不对，再说一次？")) }
+            if Set(all.map(\.sets)).count > 1 {
+                if extra != nil { warnings.append(tr("这个动作每周的安排不一样，每次都在原来的组数上加。")) }
+                else if Set(new.map(\.sets)).count < Set(all.map(\.sets)).count { warnings.append(tr("这个动作每周的安排原来不一样，说到的部分会改成一样。")) }
+            }
+            // 同一天排了两次的，改数值两处都改，加组只加在第一处
+            if extra == nil { edit(with, exercise, change) } else { for (day, item) in zip(with, new) { items[day.id]![items[day.id]!.firstIndex { $0.exerciseKey == exercise.refKey }!] = item } }
+            report(with, all, new)
         }
     }
 
@@ -157,7 +156,25 @@ struct PlanEditor {
         for (i, group) in Supersets.normalized(items[id]!.map(\.supersetID)).enumerated() where items[id]![i].supersetID != group { items[id]![i].supersetID = group }
     }
 
-    /// 只改说到的，热身组不动
+    /// 改前改后。有的周已经是这样就不写；各周不一样时分开写，看得出每周会变成什么样
+    private mutating func report(_ days: [ProgramDay], _ old: [PlannedExercise], _ new: [PlannedExercise]) {
+        var groups: [(before: String, after: String, days: [ProgramDay])] = []
+        for (day, (old, new)) in zip(days, zip(old, new)) where old != new {
+            let (before, after) = (text(old), text(new))
+            if let i = groups.firstIndex(where: { $0.before == before && $0.after == after }) { groups[i].days.append(day) } else { groups.append((before, after, [day])) }
+        }
+        for (i, group) in groups.enumerated() {
+            rows.append(.init(day: title(days) + (groups.count > 1 ? " · " + weeks(group.days.map(\.week)) : ""), before: group.before, after: group.after, isLaterWeek: i > 0))
+        }
+    }
+    /// 「第 1–3、5 周」
+    private func weeks(_ weeks: [Int]) -> String {
+        var ranges: [ClosedRange<Int>] = []
+        for week in Set(weeks).sorted() { if let last = ranges.last, last.upperBound + 1 == week { ranges[ranges.count - 1] = last.lowerBound...week } else { ranges.append(week...week) } }
+        return tr("第 \(ranges.map { $0.count > 1 ? "\($0.lowerBound)–\($0.upperBound)" : "\($0.lowerBound)" }.joined(separator: tr("、"))) 周")
+    }
+
+    /// 新加进计划的动作：说到的照说的，热身组不动
     private func updated(_ item: PlannedExercise, _ exercise: Exercise, _ command: CloudCommand) throws -> PlannedExercise {
         var item = item
         if let sets = try resolver.count(command.number, 1...20) { item.workSets = sets }
@@ -170,29 +187,80 @@ struct PlanEditor {
         return item
     }
 
-    /// 多做几组，原来的组和其他设置不变
-    private func adding(to all: [PlannedExercise], _ exercise: Exercise, _ command: CloudCommand, shown: [PlannedExercise]) throws -> [PlannedExercise] {
-        guard let count = try resolver.count(command.number, 1...20), all.allSatisfy({ $0.workSets + count <= 20 }) else { throw VoiceQuestion(text: tr("数字好像不对，再说一次？")) }
-        let row = command.sets.first ?? .init(), numbers = SpokenSetParser.numbers(said)
+    /// 怎么改计划里已有的动作。每周、每组不一样的地方，没说到的都留着。
+    /// extra：在原来的基础上加几组；没有就按模型给的总组数
+    private func changing(_ shown: [PlannedExercise], _ exercise: Exercise, _ command: CloudCommand, _ numbers: (mine: SpokenSetParser.SaidNumbers, others: [SpokenSetParser.Number], isSame: Bool), extra: Int?) throws -> (PlannedExercise) -> PlannedExercise {
+        let row = command.sets.first ?? .init(), total = extra == nil ? try resolver.count(command.number, 1...20) : nil
         let values = try resolver.values(row, base: .init(), mode: exercise.mode, context: VoiceInterpreter.context(for: exercise))
-        // 模型常把它看到的数值也填上。和那些不同，或者原话里有这个数，才是用户说的。说到的只用在新加的组上。
-        func isSaid(_ value: Double, _ spoken: Double..., now: (PlannedExercise) -> Double) -> Bool {
-            value > 0 && (!shown.contains { abs(now($0) - value) < 0.1 } || numbers.contains { n in spoken.contains { abs($0 - n) < 0.01 } })
+        enum Scope { case all, added, no }
+        // 模型常把它看到的数值也填上。原话里有这个数，或者和看到的不同，才是用户说的。
+        // 单位要对得上：12 个只能是次数。别的动作的数不算，除非说了「也一样」
+        func scope(_ value: Double, _ spoken: [Double], _ unit: SpokenSetParser.Unit, now: (PlannedSet) -> Double) -> Scope {
+            func has(_ list: [SpokenSetParser.Number]) -> Bool { list.contains { n in (n.unit ?? unit) == unit && spoken.contains { abs($0 - n.value) < 0.01 } } }
+            guard value > 0 else { return .no }
+            // 只说了加几组，整句没有别的数：模型填的是从别处抄来的，照原来的最后一组加
+            if extra != nil, !segments.isEmpty, numbers.mine.all.isEmpty, numbers.mine.added.isEmpty, numbers.others.isEmpty { return .no }
+            if has(numbers.mine.added) { return .added }
+            if has(numbers.mine.all) { return .all }
+            if shown.contains(where: { $0.sets.contains { $0.kind != .warmup && abs(now($0) - value) < 0.1 } }) || has(numbers.others) && !numbers.isSame { return .no }
+            return extra == nil ? .all : .added
         }
-        let weight = isSaid(values.weightKg, row.weight) { $0.weightKg }, reps = isSaid(Double(values.reps), row.reps) { Double($0.reps) }
-        let time = isSaid(Double(values.durationSeconds), row.seconds, row.seconds / 60) { Double($0.durationSeconds) }, distance = isSaid(values.distanceMeters, row.meters, row.meters / 1000) { $0.distanceMeters }
-        return all.map { item in
+        let weight: Scope = row.weight == 0 ? .all : scope(values.weightKg, [row.weight], .weight) { $0.weightKg }
+        let reps = scope(Double(values.reps), [row.reps], .reps) { Double($0.reps) }
+        let time = scope(Double(values.durationSeconds), [row.seconds, row.seconds / 60], .time) { Double($0.durationSeconds) }
+        let distance = scope(values.distanceMeters, [row.meters, row.meters / 1000], .distance) { $0.distanceMeters }
+        return { item in
             var item = item
-            item.workSets += count
-            for i in item.sets.indices.suffix(count) {
-                if weight { item.sets[i].weightKg = values.weightKg }
-                if reps { item.sets[i].reps = values.reps }
-                if time { item.sets[i].durationSeconds = values.durationSeconds }
-                if distance { item.sets[i].distanceMeters = values.distanceMeters }
+            if let total { item.workSets = total }
+            if let extra { item.workSets += extra }
+            for i in item.sets.indices where item.sets[i].kind != .warmup {
+                let isNew = i >= item.sets.count - (extra ?? 0)
+                func applies(_ scope: Scope) -> Bool { scope == .all || scope == .added && isNew }
+                if applies(weight) { item.sets[i].weightKg = values.weightKg }
+                if applies(reps) { item.sets[i].reps = values.reps }
+                if applies(time) { item.sets[i].durationSeconds = values.durationSeconds }
+                if applies(distance) { item.sets[i].distanceMeters = values.distanceMeters }
             }
             return item
         }
     }
+
+    /// 说到这个动作的那几段里的数，和说别的动作的数。没提到它的名字时看整句
+    private func numbers(about exercise: Exercise) -> (mine: SpokenSetParser.SaidNumbers, others: [SpokenSetParser.Number], isSame: Bool) {
+        var mine = segments.filter { $0.exercise === exercise }
+        // 只说了「夹胸」，模型认成了绳索夹胸
+        if mine.isEmpty { mine = segments.filter { segment in segment.exercise.map { e in exercise.spokenNames.contains { name in e.spokenNames.contains { ExerciseNames.extra(name, in: $0) != nil || ExerciseNames.extra($0, in: name) != nil } } } ?? false } }
+        let isNamed = !mine.isEmpty
+        if !isNamed { mine = segments }
+        let others = isNamed ? segments.filter { segment in !mine.contains { $0.text == segment.text } }.flatMap { let said = SpokenSetParser.saidNumbers($0.text); return said.all + said.added } : []
+        let text = mine.map(\.text).joined(separator: ", ")
+        return (SpokenSetParser.saidNumbers(text), others, text.range(of: #"也|一样|相同|\bsame\b|\btoo\b|\bas well\b"#, options: [.regularExpression, .caseInsensitive]) != nil)   // l10n: 要听懂的说法
+    }
+
+    /// 把一句话按说到的动作分段：「卧推改成 30 公斤 12 个，绳索夹胸加一组」分成两段。没提到动作的半句跟着前面那个
+    private static func segments(_ said: String, _ interpreter: VoiceInterpreter) -> [(exercise: Exercise?, text: String)] {
+        var result: [(exercise: Exercise?, text: String)] = []
+        func add(_ exercise: Exercise?, _ text: String) {
+            if let last = result.last, exercise == nil || last.exercise == nil || last.exercise === exercise { result[result.count - 1] = (exercise ?? last.exercise, last.text + ", " + text) } else { result.append((exercise, text)) }
+        }
+        for clause in said.split(whereSeparator: { "，。；、,;/\n".contains($0) }).map(String.init) {   // l10n: 断句用的标点
+            var masked = clause, found: [(at: Int, exercise: Exercise)] = []
+            for _ in 0..<6 {
+                guard let mention = interpreter.mention(in: masked), let exercise = mention.exercise ?? mention.entry?.exercise, let range = masked.range(of: mention.said) else { break }
+                found.append((masked.distance(from: masked.startIndex, to: range.lowerBound), exercise))
+                masked.replaceSubrange(range, with: String(repeating: " ", count: mention.said.count))
+            }
+            found.sort { $0.at < $1.at }
+            // 名字前面的话归第一个动作：「加一组卧推」
+            if found.isEmpty { add(nil, clause) }
+            for (i, one) in found.enumerated() {
+                let start = i == 0 ? 0 : one.at, end = i + 1 < found.count ? found[i + 1].at : clause.count
+                add(one.exercise, String(clause.dropFirst(start).prefix(end - start)))
+            }
+        }
+        return result
+    }
+
     /// 模型看到的安排：每个训练日只给它看第一次。这句话前面刚改过的也算。
     private func shown(_ days: [ProgramDay], _ exercise: Exercise) -> [PlannedExercise] {
         var seen: Set<String> = []
@@ -229,6 +297,9 @@ struct PlanEditor {
     }
     private func text(_ item: PlannedExercise, rest: Bool = false) -> String {
         let exercise = byKey[item.exerciseKey]
-        return "\(exercise?.displayName ?? "") \(item.summary(mode: exercise?.mode ?? .weightReps, unit: resolver.unit, rest: rest))"
+        let mode = exercise?.mode ?? .weightReps, name = exercise?.displayName ?? ""
+        // 各组不一样时一组一组写
+        guard let sets = item.setsText(mode: mode, unit: resolver.unit) else { return "\(name) \(item.summary(mode: mode, unit: resolver.unit, rest: rest))" }
+        return "\(name) \(item.countText(rest: rest)) · \(sets)"
     }
 }

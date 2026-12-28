@@ -103,8 +103,8 @@ final class SharedRoutineTests: XCTestCase {
     private func makeRoutine(_ name: String = "我的推日") -> Routine {
         var row = PlannedExercise("bench_press", 4, 8, rest: 180, note: "右肩有伤")
         (row.weightKg, row.warmupSets, row.supersetID) = (102.5, 2, "内部编号")
-        let routine = RoutineService.create(name: name, folder: "减脂期", items: [row, PlannedExercise("plank", sets: [PlannedSet(reps: 0, durationSeconds: 45)], supersetID: "内部编号")], in: context)
-        routine.note = "私人说明"
+        let routine = RoutineService.create(name: name, items: [row, PlannedExercise("plank", sets: [PlannedSet(reps: 0, durationSeconds: 45)], supersetID: "内部编号")], in: context)
+        (routine.note, routine.folder) = ("私人说明", "减脂期")
         return routine
     }
     private func all<T: PersistentModel>(_ type: T.Type) throws -> [T] { try context.fetch(FetchDescriptor<T>()) }

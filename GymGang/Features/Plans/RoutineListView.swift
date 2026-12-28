@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 个人模板列表，按文件夹分组
+/// 个人模板列表
 struct RoutineListView: View {
     @Environment(\.modelContext) private var context
     let routines: [Routine]
@@ -12,18 +12,6 @@ struct RoutineListView: View {
 
     @State private var request: StartRequest?
     @State private var deleting: Routine?
-    @State private var collapsed: Set<String> = []
-    @State private var movingToNewFolder: Routine?
-    @State private var renamingFolder: String?
-    @State private var folderName = ""
-
-    /// 没分组的在最前，文件夹按其中第一个模板的顺序排
-    private var groups: [(folder: String, items: [Routine])] {
-        var folders: [String] = []
-        for r in routines where !folders.contains(r.folder) { folders.append(r.folder) }
-        return (folders.filter(\.isEmpty) + folders.filter { !$0.isEmpty }).map { f in (f, routines.filter { $0.folder == f }) }
-    }
-    private var folders: [String] { groups.map(\.folder).filter { !$0.isEmpty } }
 
     var body: some View {
         PageList {
@@ -40,16 +28,7 @@ struct RoutineListView: View {
                     .padding(.vertical, 20)
                 }
             }
-            ForEach(groups, id: \.folder) { group in
-                Section {
-                    if !collapsed.contains(group.folder) {
-                        ForEach(group.items) { routine in
-                            row(routine)
-                        }
-                        .onMove { move(group.items, $0, $1) }
-                    }
-                } header: { header(group.folder, count: group.items.count) }
-            }
+            if !routines.isEmpty { Section { ForEach(routines) { row($0) }.onMove(perform: move) } }
         }
         .listSectionSpacing(12)
         .contentMargins(.top, 12, for: .scrollContent)
@@ -60,20 +39,7 @@ struct RoutineListView: View {
             Button(tr("取消"), role: .cancel) {}
             Button(tr("删除"), role: .destructive) { RoutineService.delete(routine, in: context) }
         } message: { _ in Text(tr("训练历史不受影响，模板删除后无法恢复。")) }
-        .alert(tr("新建文件夹"), isPresented: Binding(get: { movingToNewFolder != nil }, set: { if !$0 { movingToNewFolder = nil } }), presenting: movingToNewFolder) { routine in
-            TextField(tr("文件夹名称"), text: $folderName)
-            Button(tr("取消"), role: .cancel) {}
-            // 没填名字就不动，不能当成移出文件夹
-            Button(tr("移入")) { if !trimmedFolder.isEmpty { setFolder(trimmedFolder, for: [routine]) } }
-        }
-        .alert(tr("重命名文件夹"), isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } }), presenting: renamingFolder) { folder in
-            TextField(tr("文件夹名称"), text: $folderName)
-            Button(tr("取消"), role: .cancel) {}
-            Button(tr("保存")) { if !trimmedFolder.isEmpty { setFolder(trimmedFolder, for: routines.filter { $0.folder == folder }) } }
-        }
     }
-
-    private var trimmedFolder: String { storedName(String(folderName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(30)), original: renamingFolder ?? "") }
 
     // MARK: 行
 
@@ -119,16 +85,6 @@ struct RoutineListView: View {
     private func actions(_ routine: Routine) -> some View {
         Button(tr("编辑"), systemImage: "pencil") { editing = routine }
         Button(tr("复制", "duplicate"), systemImage: "plus.square.on.square") { RoutineService.duplicate(routine, in: context) }
-        Menu(tr("移到文件夹"), systemImage: "folder") {
-            if !routine.folder.isEmpty { Button(tr("移出文件夹")) { setFolder("", for: [routine]) } }
-            ForEach(folders.filter { $0 != routine.folder }, id: \.self) { folder in
-                Button(trName(folder)) { setFolder(folder, for: [routine]) }
-            }
-            Button(tr("新建文件夹…"), systemImage: "folder.badge.plus") {
-                folderName = ""
-                movingToNewFolder = routine
-            }
-        }
         if !routine.sortedItems.isEmpty {
             RoutineTextLink(routine: routine)
             RoutineExportLink(title: tr("导出文件"), routines: [routine])
@@ -137,62 +93,12 @@ struct RoutineListView: View {
         Button(tr("删除"), systemImage: "trash", role: .destructive) { deleting = routine }
     }
 
-    @ViewBuilder
-    private func header(_ folder: String, count: Int) -> some View {
-        if folder.isEmpty {
-            Text(tr("我的模板", "list")).font(.headline).foregroundStyle(.primary).textCase(nil)
-        } else {
-            HStack {
-                Button {
-                    withAnimation { if collapsed.remove(folder) == nil { collapsed.insert(folder) } }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "folder.fill").foregroundStyle(Color.accentColor).accessibilityHidden(true)
-                        Text(trName(folder)).font(.headline).foregroundStyle(.primary)
-                        Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(collapsed.contains(folder) ? -90 : 0)).accessibilityHidden(true)
-                    }
-                    .frame(minHeight: 44)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tr("文件夹\(trName(folder))，\(count) 个模板"))
-                .accessibilityHint(collapsed.contains(folder) ? tr("展开") : tr("收起"))
-                Spacer()
-                Menu(tr("文件夹选项"), systemImage: "ellipsis") {
-                    Button(tr("重命名"), systemImage: "pencil") {
-                        folderName = trName(folder)
-                        renamingFolder = folder
-                    }
-                    Button(tr("取消分组"), systemImage: "folder.badge.minus") { setFolder("", for: routines.filter { $0.folder == folder }) }
-                }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 44, minHeight: 44)
-            }
-            .textCase(nil)
-        }
-    }
-
     // MARK: 操作
 
-    private func setFolder(_ folder: String, for items: [Routine]) {
-        for r in items { r.folder = folder }
-        try? context.save()
-    }
-
-    /// 只在同一文件夹内移动，再给全部模板重新编号
-    private func move(_ items: [Routine], _ from: IndexSet, _ to: Int) {
-        var items = items
+    private func move(_ from: IndexSet, _ to: Int) {
+        var items = routines
         items.move(fromOffsets: from, toOffset: to)
-        let folder = items.first?.folder
-        var order = 0
-        for group in groups {
-            for r in group.folder == folder ? items : group.items {
-                r.order = order
-                order += 1
-            }
-        }
+        for (i, routine) in items.enumerated() where routine.order != i { routine.order = i }
         ProgramService.commit(context)
     }
 }

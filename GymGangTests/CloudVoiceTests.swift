@@ -515,9 +515,9 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(changed[1][0].sets, Array(repeating: push[1].items[0].sets[0], count: 5))
         XCTAssertEqual(changed.map { $0[1] }, others, "别的动作不变")
         XCTAssertEqual(one.count, 3)
-        XCTAssertEqual(one.rows.count, 1)
-        XCTAssertEqual(one.rows[0].before, "杠铃卧推 热身 1 组 + 2 组 · 6–8 次 · 80–85 kg")
-        XCTAssertEqual(one.rows[0].after, "杠铃卧推 热身 1 组 + 3 组 · 6–8 次 · 80–85 kg")
+        XCTAssertEqual(one.rows.map(\.day).map { $0.components(separatedBy: " · ").last }, ["第 1 周", "第 2–3 周"], "每周安排不一样，分开写清楚")
+        XCTAssertEqual(one.rows.map(\.before), ["杠铃卧推 热身 1 组 + 2 组 · 80×8 · 85×6 kg", "杠铃卧推 4 组 × 8 次"])
+        XCTAssertEqual(one.rows.map(\.after), ["杠铃卧推 热身 1 组 + 3 组 · 80×8 · 85×6 · 85×6 kg", "杠铃卧推 5 组 × 8 次"])
         XCTAssertEqual(one.warnings.count, 1, "每周组数不同要说明")
         // 模型常把计划里现在的重量和次数也填上，那不算要改
         XCTAssertEqual(try after(add(1, [.init(weight: 80, unit: "kg", reps: 8)])), changed)
@@ -555,6 +555,67 @@ final class CloudVoiceTests: XCTestCase {
             let got = try await added(said, row)
             XCTAssertEqual(got, expected, "\(said) \(row)")
         }
+    }
+
+    /// 模型把「加一组」写成改后的总数、把看到的第一周的数也填上时，不能把别的周、别的组抹平（issue #11）
+    func testPlanSetNeverFlattens() async throws {
+        _ = try workout("bench_press")
+        let program = try program(), push = program.sortedDays.filter { $0.title == "推日" }
+        for (day, (weight, reps)) in zip(push, [(70.0, 6), (72.5, 5), (75.0, 4)]) {
+            day.items[0].sets = [PlannedSet(reps: 5, weightKg: 40, kind: .warmup), PlannedSet(reps: reps + 2, weightKg: weight - 10)] + Array(repeating: PlannedSet(reps: reps, weightKg: weight), count: 3)
+        }
+        try context.save()
+        func result(_ said: String, _ actions: String...) async throws -> (bench: [String], fly: [String], rows: Int) {
+            cloud.replies = [.success("[\(actions.joined(separator: ","))]")]
+            _ = await failure { _ = try await logger.handle(said) }
+            guard case .confirm(let change) = logger.phase else { XCTFail("\(said) \(logger.phase)"); return ([], [], 0) }
+            logger.confirm()
+            func text(_ i: Int) -> [String] { push.map { $0.items[i].sets.map { "\(SetValues.number($0.weightKg))×\($0.reps)" }.joined(separator: " ") } }
+            let result = (text(0), text(1), change.rows.count)
+            logger.undo()
+            return result
+        }
+        func set(_ exercise: String, _ number: Int, _ row: String = "") -> String { #"{"do":"plan.set","day":"\#(weekday(1))","exercise":"\#(exercise)","number":\#(number),"sets":[\#(row)]}"# }
+        let weeks = ["40×5 60×8 70×6 70×6 70×6", "40×5 62.5×7 72.5×5 72.5×5 72.5×5", "40×5 65×6 75×4 75×4 75×4"], seen = #"{"weight":70,"unit":"kg","reps":6}"#
+        let oneMore = ["\(weeks[0]) 70×6", "\(weeks[1]) 72.5×5", "\(weeks[2]) 75×4"]
+
+        var got = try await result("以后推日卧推加一组", set("杠铃卧推", 5, seen))
+        XCTAssertEqual(got.bench, oneMore)
+        XCTAssertEqual(got.rows, 3, "每周各写一行")
+        got = try await result("以后推日卧推多做两组", set("杠铃卧推", 6, seen))
+        XCTAssertEqual(got.bench[2], "\(weeks[2]) 75×4 75×4")
+        got = try await result("以后推日卧推加一组60公斤12个", set("杠铃卧推", 5, #"{"weight":60,"unit":"kg","reps":12}"#))
+        XCTAssertEqual(got.bench, weeks.map { "\($0) 60×12" }, "说了的数只用在新加的组上")
+        got = try await result("以后推日卧推改成5组", set("杠铃卧推", 5, seen))
+        XCTAssertEqual(got.bench, oneMore, "只说了几组，重量和次数不动")
+        got = try await result("以后推日卧推都做10个", set("杠铃卧推", 4, #"{"weight":70,"unit":"kg","reps":10}"#))
+        XCTAssertEqual(got.bench, ["40×5 60×10 70×10 70×10 70×10", "40×5 62.5×10 72.5×10 72.5×10 72.5×10", "40×5 65×10 75×10 75×10 75×10"], "只改次数，每组的重量留着")
+        got = try await result("以后推日卧推改成70公斤", set("杠铃卧推", -1, seen))
+        XCTAssertEqual(got.bench, ["40×5 70×8 70×6 70×6 70×6", "40×5 70×7 70×5 70×5 70×5", "40×5 70×6 70×4 70×4 70×4"])
+
+        // 说给卧推的数，不能用到飞鸟上；模型常把两边写成一样
+        let both = #"{"weight":30,"unit":"kg","reps":12}"#, fly = Array(repeating: "0×12 0×12 0×12 0×12", count: 3)
+        for said in ["以后推日卧推改成30公斤10个，哑铃飞鸟加一组", "以后推日哑铃飞鸟加一组，卧推改成30公斤10个"] {
+            let row = both.replacingOccurrences(of: "12", with: "10")
+            got = try await result(said, set("杠铃卧推", -1, row), set("哑铃飞鸟", 4, row))
+            XCTAssertEqual(got.bench, Array(repeating: "40×5 30×10 30×10 30×10 30×10", count: 3), said)
+            XCTAssertEqual(got.fly, fly, said)
+        }
+        got = try await result("以后推日卧推加一组，飞鸟也加一组", set("杠铃卧推", 5, seen), set("哑铃飞鸟", 4, seen))
+        XCTAssertEqual(got.bench, oneMore)
+        XCTAssertEqual(got.fly, fly)
+    }
+
+    /// 一句话里说到的数：是哪种单位，在「加几组」前面还是后面
+    func testNumbersInAPlanSentence() {
+        func said(_ text: String) -> SpokenSetParser.SaidNumbers { SpokenSetParser.saidNumbers(text) }
+        XCTAssertEqual(said("以后周三卧推加一组"), .init(extraSets: 1))
+        XCTAssertEqual(said("卧推再加两组10个的"), .init(added: [.init(value: 10, unit: .reps)], extraSets: 2))
+        XCTAssertEqual(said("卧推70公斤8个，加一组"), .init(all: [.init(value: 70, unit: .weight), .init(value: 8, unit: .reps)], extraSets: 1))
+        XCTAssertNil(said("卧推改成5组").extraSets)
+        XCTAssertNil(said("卧推加到5组").extraSets)
+        XCTAssertNil(said("卧推加5公斤").extraSets)
+        XCTAssertEqual(said("add two sets of bench at 60 kg").extraSets, 2)
     }
 
     /// 先挪走再改：说的还是原来那一天的训练

@@ -230,9 +230,9 @@ struct SyncEngine: Sendable {
 
     /// 和上次同步时相比变了的：改过或新增的带 record，删掉的 record 为空
     private func changes(_ local: SyncSnapshot, _ state: SyncState) -> [(key: SyncKey, record: SyncRecord?)] {
-        var list: [(SyncKey, SyncRecord?)] = local.records.values.filter { record in state.marks[record.key.text].map { $0.hash != record.hash || $0.isStale } ?? true }.map { ($0.key, $0) }
+        var list: [(SyncKey, SyncRecord?)] = local.records.values.filter { record in !SyncKind.retired.contains(record.key.kind) && state.marks[record.key.text].map { $0.hash != record.hash || $0.isStale } ?? true }.map { ($0.key, $0) }
         for (text, mark) in state.marks where !mark.hash.isEmpty {
-            guard let key = SyncKey(text), key.kind != .prefs, local.records[key] == nil, !local.unfinished.contains(key) else { continue }
+            guard let key = SyncKey(text), key.kind != .prefs, !SyncKind.retired.contains(key.kind), local.records[key] == nil, !local.unfinished.contains(key) else { continue }
             list.append((key, nil))
         }
         let order = Dictionary(uniqueKeysWithValues: SyncKind.allCases.enumerated().map { ($1, $0) })

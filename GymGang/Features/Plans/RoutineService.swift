@@ -11,9 +11,8 @@ enum RoutineService {
     }
 
     @discardableResult
-    static func create(name: String, folder: String = "", items: [PlannedExercise] = [], in context: ModelContext) -> Routine {
+    static func create(name: String, items: [PlannedExercise] = [], in context: ModelContext) -> Routine {
         let routine = Routine(name: name)
-        routine.folder = folder
         routine.order = nextOrder(in: context)
         context.insert(routine)
         let byKey = items.isEmpty ? [:] : context.exercisesByKey()
@@ -25,13 +24,8 @@ enum RoutineService {
 
     @discardableResult
     static func add(_ exercise: Exercise, _ plan: PlannedExercise, to routine: Routine, in context: ModelContext) -> RoutineItem {
-        let item = RoutineItem(order: (routine.sortedItems.last?.order ?? -1) + 1, exercise: exercise, sets: plan.workSets, reps: plan.reps, restSeconds: plan.restSeconds)
-        item.warmupSets = plan.warmupSets
-        item.weightKg = plan.weightKg
-        item.durationSeconds = plan.durationSeconds
-        item.distanceMeters = plan.distanceMeters
-        item.note = plan.note
-        item.supersetID = plan.supersetID
+        let item = RoutineItem(order: (routine.sortedItems.last?.order ?? -1) + 1, exercise: exercise)
+        item.take(plan)
         context.insert(item)
         item.routine = routine
         return item
@@ -39,7 +33,6 @@ enum RoutineService {
 
     static func duplicate(_ routine: Routine, in context: ModelContext) {
         let copy = Routine(name: routine.name + trKey(" 副本"))
-        copy.folder = routine.folder
         copy.note = routine.note
         context.insert(copy)
         for item in routine.sortedItems { if let exercise = item.exercise { add(exercise, item.planned, to: copy, in: context) } }
@@ -64,6 +57,12 @@ enum RoutineService {
         AppEvents.refresh(in: context)
     }
 
+    /// 换成别的动作，组数和次数留着，重量清空
+    static func replace(_ item: RoutineItem, with new: Exercise) {
+        if let old = item.exercise { item.take(item.planned.replacing(old, with: new)) }
+        item.exercise = new
+    }
+
     /// 删除动作后整理超级组
     static func remove(_ item: RoutineItem, from routine: Routine, in context: ModelContext) {
         routine.items?.removeAll { $0 === item }
@@ -86,12 +85,43 @@ enum RoutineService {
 }
 
 extension RoutineItem {
+    /// 每一组各自的数，热身组在前。空的是旧模板，或者旧版 App 改过：每组都按 reps、weightKg 这几个数
+    var each: [PlannedSet]? {
+        get {
+            guard !setsData.isEmpty, let list = try? JSONDecoder().decode([PlannedSet].self, from: setsData) else { return nil }
+            let work = list.filter { $0.kind != .warmup }
+            guard let first = work.first, work.count == sets, list.count - work.count == warmupSets else { return nil }
+            return (first.reps, first.weightKg, first.durationSeconds, first.distanceMeters) == (reps, weightKg, durationSeconds, distanceMeters) ? list : nil
+        }
+        set { setsData = newValue.flatMap { try? JSONEncoder().encode($0) } ?? Data() }
+    }
+
+    /// 按计划里的写法改，动作不变。模板里只分热身组和正式组
+    func take(_ plan: PlannedExercise) {
+        var work = plan.sets.filter { $0.kind != .warmup }
+        if work.isEmpty { work = [plan.sets.last ?? PlannedSet()] }
+        for i in work.indices { work[i].kind = .normal }
+        let warmups = plan.sets.filter { $0.kind == .warmup }
+        (sets, warmupSets) = (work.count, warmups.count)
+        (reps, weightKg, durationSeconds, distanceMeters) = (work[0].reps, work[0].weightKg, work[0].durationSeconds, work[0].distanceMeters)
+        (restSeconds, note, supersetID) = (plan.restSeconds, plan.note, plan.supersetID)
+        each = warmups + work
+    }
+
     /// 转成计划里的写法，和计划共用文字、时长和肌群计算
     var planned: PlannedExercise {
+        if let each { return PlannedExercise(exercise?.refKey ?? "", sets: each, rest: restSeconds, note: note, supersetID: supersetID) }
         let set = PlannedSet(reps: reps, weightKg: weightKg, durationSeconds: durationSeconds, distanceMeters: distanceMeters)
         var plan = PlannedExercise(exercise?.refKey ?? "", sets: Array(repeating: set, count: max(1, sets)), rest: restSeconds, note: note, supersetID: supersetID)
         plan.warmupSets = warmupSets
         return plan
+    }
+}
+
+extension PlannedSet {
+    /// 照着练过的一组再练：重量留 0，开始时沿用上次同一组的
+    init(repeating set: SetEntry) {
+        self.init(reps: set.reps, kind: set.kind, durationSeconds: set.durationSeconds, distanceMeters: set.distanceMeters)
     }
 }
 

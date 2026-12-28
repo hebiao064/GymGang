@@ -8,9 +8,6 @@ struct ProfileView: View {
     @Environment(Session.self) private var session
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(Pref.nickname) private var nickname = ""
-    @AppStorage(Pref.cycleEnabled) private var cycleEnabled = false
-    @AppStorage(Pref.coachEnabled) private var coachEnabled = false
-    @AppStorage(Pref.dietEnabled) private var dietEnabled = false
     @AppStorage(MomentPref.defaultScope) private var scope = MomentScope.everyone
     @State private var totals: ProfileTotals?
     @State private var weightKg: Double?
@@ -22,7 +19,7 @@ struct ProfileView: View {
     /// 最近 30 天每个肌群练了几组
     @State private var muscles: [Muscle: Double] = [:]
     /// 这几页自己还会再往下开，要用值跳转，否则会不停重画
-    private enum Page: Hashable { case history(Date?), workout(UUID), diet, coach, video }
+    private enum Page: Hashable { case history(Date?), workout(UUID), video }
     private var store: MomentStore { .shared }
     private var account: AccountStore { .shared }
 
@@ -59,9 +56,6 @@ struct ProfileView: View {
                         row(tr("间歇计时"), "timer", "") { IntervalTimerView() }
                         Divider()
                         row(tr("动作视频分析"), "video", to: .video)
-                        if cycleEnabled { Divider(); row(tr("经期"), "drop", "") { CycleView() } }
-                        if dietEnabled { Divider(); row(tr("饮食"), "fork.knife", to: .diet) }
-                        if coachEnabled { Divider(); row(tr("学员管理"), "person.crop.rectangle.stack", to: .coach) }
                     }
                     group {
                         row(tr("账号与备份"), "externaldrive", AccountConfig.isAvailable ? backup : "") { AccountHubView() }
@@ -80,16 +74,14 @@ struct ProfileView: View {
                 switch page {
                 case .history(let day): HistoryView(day: day).rebuildsAfterRestore()
                 case .workout(let id): HistoryWorkoutPage(id: id)
-                case .diet: DietHomeView()
-                case .coach: CoachHomeView()
                 case .video: LiftVideoHomeView()
                 }
             }
         }
         .onChange(of: session.profileRoute, initial: true) {
-            guard let route = session.profileRoute else { return }
+            guard session.profileRoute != nil else { return }
             session.profileRoute = nil
-            path = NavigationPath([route == .diet ? Page.diet : .history(nil)])
+            path = NavigationPath([Page.history(nil)])
         }
         .task(id: version) { await load() }
         .onDataSaved { version += 1 }
@@ -174,7 +166,6 @@ struct ProfileView: View {
     private func load() async {
         // 连续保存时只算最后一次
         if totals != nil { try? await Task.sleep(for: .milliseconds(300)) }
-        DietService.showIfUsed(in: context)
         let kind = BodyMetricKind.weight.rawValue
         var latest = FetchDescriptor<BodyMetric>(predicate: #Predicate { $0.kindRaw == kind }, sortBy: [SortDescriptor(\.date, order: .reverse)])
         latest.fetchLimit = 1

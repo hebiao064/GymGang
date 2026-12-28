@@ -71,7 +71,10 @@ final class BackupTests: XCTestCase {
             entry.workout = w
         }
 
-        let food = try XCTUnwrap(context.fetch(FetchDescriptor<FoodItem>()).first { !$0.isCustom })
+        // 去掉的饮食、经期和教练功能留下的记录也要能备份和恢复
+        let food = FoodItem(name: "米饭")
+        food.seedKey = "rice"
+        context.insert(food)
         food.isFavorite = true
         food.useCount = 5
         let log = FoodLog(date: Date(), meal: "lunch", name: food.name)
@@ -182,7 +185,7 @@ final class BackupTests: XCTestCase {
 
         let result = try BackupService.restore(roundTrip(file), mode: .merge, in: ModelContext(c))
         XCTAssertEqual(result.added, [.init(title: "训练", count: 1)])
-        XCTAssertGreaterThan(result.skipped, 8)
+        XCTAssertEqual(result.skipped, 8, "去掉的功能照样恢复，但不算进条数")
         let check = ModelContext(c)
         XCTAssertEqual(try check.fetchCount(FetchDescriptor<Workout>()), 5)
         XCTAssertEqual(try exercise("bench_press", in: check).note, "新备注")
@@ -193,7 +196,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(again.added, [])
     }
 
-    /// 学员本机已有时只补缺的记录，结果里也要写明补了什么
+    /// 去掉的功能留下的学员记录照样恢复，本机已有时只补缺的
     func testMergeAddsMissingLessonsToExistingClient() throws {
         let c = try makeContainer()
         try fill(c.mainContext, workouts: 0)
@@ -205,7 +208,7 @@ final class BackupTests: XCTestCase {
         try c.mainContext.save()
 
         let result = try BackupService.restore(roundTrip(file), mode: .merge, in: ModelContext(c))
-        XCTAssertEqual(result.added, [.init(title: "上课记录", count: 1)])
+        XCTAssertEqual(result.added, [], "这个功能去掉了，结果里不提")
         let restored = try XCTUnwrap(ModelContext(c).fetch(FetchDescriptor<Client>()).first)
         XCTAssertEqual(restored.usedLessons, 1)
         XCTAssertEqual(restored.remainingLessons, 9)
@@ -217,16 +220,20 @@ final class BackupTests: XCTestCase {
         let local = Program(name: "本机计划", startDate: Date(), weeks: 2)
         target.mainContext.insert(local)
         target.mainContext.insert(FastingSession(startedAt: Date(), targetHours: 14))
+        let rice = FoodItem(name: "米饭")
+        rice.seedKey = "rice"
+        target.mainContext.insert(rice)
         try target.mainContext.save()
         let result = try BackupService.restore(roundTrip(BackupService.makeFile(from: ModelContext(source), includesImages: true)), mode: .merge, in: ModelContext(target))
-        XCTAssertEqual(result.skipped, 1)
+        XCTAssertEqual(result.skipped, 0, "去掉的功能不出现在结果里")
         let check = ModelContext(target)
         XCTAssertEqual(try check.fetch(FetchDescriptor<Program>()).filter(\.isActive).map(\.name), ["本机计划"])
         XCTAssertEqual(try check.fetchCount(FetchDescriptor<FastingSession>()), 1)
         // 内置食物的引用换成本机的
         let log = try XCTUnwrap(check.fetch(FetchDescriptor<FoodLog>()).first)
-        let id = try XCTUnwrap(log.foodID)
-        XCTAssertEqual(try check.fetch(FetchDescriptor<FoodItem>(predicate: #Predicate { $0.id == id })).first?.name, log.name)
+        XCTAssertEqual(log.foodID, rice.id)
+        XCTAssertEqual(try check.fetchCount(FetchDescriptor<CycleDay>()), 1)
+        XCTAssertEqual(try check.fetchCount(FetchDescriptor<WaterLog>()), 1)
     }
 
     func testBackupWithoutImagesKeepsLocalPhotos() throws {

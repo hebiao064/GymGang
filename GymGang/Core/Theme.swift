@@ -145,6 +145,7 @@ struct TextTabs<Value: Hashable>: View {
                         Text(option.title)
                             .font(font.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? Color.ink : .ink3)
+                            .padding(.vertical, 8)
                             .frame(minHeight: 44)
                             .overlay(alignment: .bottom) { if on { Capsule().fill(Color.brand).frame(height: 2.5).padding(.bottom, 6).matchedGeometryEffect(id: "line", in: space) } }
                             .contentShape(.rect)
@@ -353,7 +354,7 @@ struct ChartTip: View {
     }
 }
 
-/// 通用小数输入框（饮食、围度等）。重量请用 WeightField，它会换算单位。
+/// 通用小数输入框（杠重、围度等）。重量请用 WeightField，它会换算单位。
 struct DecimalField: View {
     let title: String
     @Binding var value: Double

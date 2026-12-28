@@ -7,6 +7,8 @@ enum SyncKind: String, CaseIterable, Codable, Sendable {
 
     /// 敏感内容，用户明确打开才上传
     static let optional: [SyncKind] = [.photo, .cycle, .client]
+    /// 去掉的功能留下的旧数据。云端有的照样收下来，本机的不上传也不通知删除，云端的一直保留
+    static let retired: Set<SyncKind> = [.food, .foodLog, .water, .fasting, .cycle, .client]
 }
 
 struct SyncKey: Hashable, Sendable {
@@ -147,13 +149,13 @@ enum SyncPreferences {
             defaults.set(value, forKey: key)
         }
     }
-    /// 算饮食目标时用的体重可能来自「健康」，不上传
-    private static func isIncluded(_ key: String) -> Bool { BackupPreferences.isIncluded(key) && key != DietPref.goalWeight }
-    /// 没同意上传经期、学员时，连「是否开启」也不上传
+    /// 以前算饮食目标时用的体重可能来自「健康」，不上传
+    private static func isIncluded(_ key: String) -> Bool { BackupPreferences.isIncluded(key) && key != "dietGoalWeightKg" }
+    /// 有没有开过经期不再上传；没同意上传学员时，连「是否开启」也不上传
     private static func isAllowed(_ key: String, _ optional: Set<SyncKind>) -> Bool {
         switch key {
-        case Pref.cycleEnabled: optional.contains(.cycle)
-        case Pref.coachEnabled, CoachPref.lowLessons: optional.contains(.client)
+        case "cycleEnabled": false
+        case "coachEnabled", "coachLowLessons": optional.contains(.client)
         default: true
         }
     }

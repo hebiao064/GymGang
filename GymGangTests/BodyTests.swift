@@ -69,99 +69,6 @@ final class BodyTests: XCTestCase {
         XCTAssertEqual(BodyDate.friendly(day(-100), now: day(10)), "2025/11/21")
     }
 
-    // MARK: 经期
-
-    private func bleeding(_ starts: [Int], length: Int = 5) -> [Date] {
-        starts.flatMap { s in (0..<length).map { day(s + $0) } }
-    }
-
-    func testPeriodsMergeGapsAndIgnoreSpotting() {
-        // 第 3 天漏记仍是同一次；第 13 天的点滴出血不算新经期
-        let periods = CycleMath.periods([day(0), day(1), day(2), day(4), day(13), day(28), day(29)])
-        XCTAssertEqual(periods.map(\.start), [day(0), day(28)])
-        XCTAssertEqual(periods.map(\.days), [5, 2])
-        // 点滴出血紧接着真正的经期
-        XCTAssertEqual(CycleMath.periods([day(0), day(13), day(14), day(16), day(17)]).map(\.start), [day(0), day(16)])
-        // 重复日期只算一天
-        XCTAssertEqual(CycleMath.periods([day(0), day(0, hour: 9)]).map(\.days), [1])
-        XCTAssertTrue(CycleMath.periods([]).isEmpty)
-    }
-
-    func testPredictionNeedsTwoCycles() {
-        XCTAssertEqual(CycleMath.summary(bleeding: [], today: day(0)).prediction, .insufficient(have: 0))
-        let one = CycleMath.summary(bleeding: bleeding([0, 28]), today: day(35))
-        XCTAssertEqual(one.prediction, .insufficient(have: 1))
-        XCTAssertNil(one.averageCycle)
-        XCTAssertNil(CycleMath.phase(one, today: day(35)))
-    }
-
-    func testForecast() throws {
-        let s = CycleMath.summary(bleeding: bleeding([0, 28, 58]), today: day(70))
-        XCTAssertEqual(s.cycles.map(\.length), [28, 30])
-        XCTAssertEqual(s.averageCycle, 29)
-        XCTAssertEqual(s.averagePeriod, 5)
-        let f = try XCTUnwrap(s.forecast)
-        XCTAssertEqual(f.next, day(87))
-        XCTAssertEqual(f.nextEnd, day(91))
-        XCTAssertEqual(f.margin, 1)
-        XCTAssertEqual(f.ovulation, day(71)...day(75))
-        XCTAssertEqual(CycleMath.dayOfCycle(s, today: day(70)), 13)
-    }
-
-    func testPhases() {
-        let data = bleeding([0, 28, 56])
-        func phase(_ n: Int) -> CycleMath.Phase? {
-            let s = CycleMath.summary(bleeding: data, today: day(n))
-            return CycleMath.phase(s, today: day(n, hour: 13))
-        }
-        XCTAssertEqual(phase(57), .period)
-        XCTAssertEqual(phase(63), .follicular)
-        XCTAssertEqual(phase(70), .ovulation)
-        XCTAssertEqual(phase(76), .luteal)
-        XCTAssertEqual(phase(85), .late)
-        // 晚了一个多月就不再预测
-        XCTAssertNil(phase(120))
-        XCTAssertEqual(CycleMath.summary(bleeding: data, today: day(120)).prediction, .stale)
-    }
-
-    func testOngoingPeriodDoesNotLowerAverage() {
-        let s = CycleMath.summary(bleeding: bleeding([0, 28]) + [day(56)], today: day(56))
-        XCTAssertEqual(s.averagePeriod, 5)
-    }
-
-    func testMissedRecordsAreNotAveraged() {
-        // 第二段间隔 84 天，多半漏记了两次
-        let s = CycleMath.summary(bleeding: bleeding([0, 28, 112, 140]), today: day(145))
-        XCTAssertEqual(s.cycles.map(\.isCounted), [true, false, true])
-        XCTAssertEqual(s.averageCycle, 28)
-    }
-
-    /// 在上海存的记录，换到更西的时区仍是同一天
-    func testStampSurvivesTimeZoneChange() throws {
-        func calendar(_ zone: String) throws -> Calendar {
-            var c = Calendar.training
-            c.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
-            return c
-        }
-        let shanghai = try calendar("Asia/Shanghai")
-        let midnight = try XCTUnwrap(shanghai.date(from: DateComponents(year: 2026, month: 3, day: 10)))
-        let stamp = CycleMath.stamp(midnight, calendar: shanghai)
-        for zone in ["Asia/Shanghai", "Asia/Bangkok", "Europe/London", "Asia/Tokyo"] {
-            XCTAssertEqual(try calendar(zone).component(.day, from: stamp), 10, zone)
-        }
-        // 零点本身在曼谷就成了 3/9，这正是要避免的
-        XCTAssertEqual(try calendar("Asia/Bangkok").component(.day, from: midnight), 9)
-        XCTAssertEqual(CycleMath.periods([stamp, midnight], calendar: shanghai).map(\.days), [1])
-    }
-
-    func testMonthGrid() {
-        // 2026/3/1 是周日，周一开头时前面空 6 格
-        let grid = CycleMath.monthGrid(day(10))
-        XCTAssertEqual(grid.prefix(6).compactMap { $0 }.count, 0)
-        XCTAssertEqual(grid[6], day(0))
-        XCTAssertEqual(grid.count, 37)
-    }
-
     // MARK: 健康
 
     func testHealthConversion() throws {
@@ -175,14 +82,6 @@ final class BodyTests: XCTestCase {
         XCTAssertEqual(sample.quantity.doubleValue(for: .percent()), 0.18, accuracy: 0.0001)
         XCTAssertEqual(sample.metadata?[HKMetadataKeyExternalUUID] as? String, metric.healthKey)
         XCTAssertTrue(BodyMetric(date: day(0), kind: .neck, value: 38).healthSamples().isEmpty)
-    }
-
-    func testFoodSamplesSkipZeroAndShareKey() {
-        let log = FoodLog(date: day(0), meal: "lunch", name: "鸡胸肉")
-        (log.kcal, log.protein, log.fat) = (165, 31, 3.6)
-        let samples = log.healthSamples()
-        XCTAssertEqual(samples.count, 3)
-        XCTAssertEqual(Set(samples.compactMap { $0.metadata?[HKMetadataKeyExternalUUID] as? String }), [log.healthKey])
     }
 
     func testWritableDate() {
@@ -269,7 +168,5 @@ final class BodyTests: XCTestCase {
         let weights = try container.mainContext.fetch(FetchDescriptor<BodyMetric>.recent(.weight, limit: 200))
         XCTAssertGreaterThan(weights.count, 90)
         XCTAssertTrue(weights.allSatisfy { $0.date <= Date() })
-        let bleeding = try container.mainContext.fetch(FetchDescriptor<CycleDay>()).map(\.date)
-        XCTAssertNotNil(CycleMath.summary(bleeding: bleeding).averageCycle)
     }
 }

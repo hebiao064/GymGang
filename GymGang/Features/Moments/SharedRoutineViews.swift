@@ -237,7 +237,7 @@ struct ShareRoutineSection: View {
 
     var body: some View {
         if let on = store.isShared(routine) {
-            Section {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(tr("给朋友看"), isOn: Binding { pending ?? on } set: { new in
                     pending = new
                     Task {
@@ -247,11 +247,14 @@ struct ShareRoutineSection: View {
                 })
                 .tint(Color.brand)
                 .disabled(pending != nil)
-                .frame(minHeight: 44)
+                .fontWeight(.medium)
+                .frame(minHeight: 48)
                 .accessibilityIdentifier("shareRoutine")
-            } footer: {
-                if let refused = store.problem(routine) { Text(tr("朋友还看不到现在的样子：\(refused.localizedDescription)")) } else { Text(on ? tr("只有朋友能看，看得到动作、组数、次数、重量和休息，看不到备注。") : tr("朋友看不到这个模板。")) }
+                .padding(.horizontal, 16).padding(.vertical, 2).surface().tray()
+                Text(store.problem(routine).map { tr("朋友还看不到现在的样子：\($0.localizedDescription)") } ?? (on ? tr("只有朋友能看，看得到动作和每组的次数、重量，看不到备注。") : tr("朋友看不到这个模板。")))
+                    .font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 8).padding(.top, 10)
             }
+            .padding(.top, 20)
             .problemAlert($problem)
         }
     }

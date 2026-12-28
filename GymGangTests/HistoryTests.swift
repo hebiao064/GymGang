@@ -367,7 +367,8 @@ final class HistoryTests: XCTestCase {
         XCTAssertEqual(item.sets, 3)
         XCTAssertEqual(item.warmupSets, 1)
         XCTAssertEqual(item.reps, 8)
-        XCTAssertNil(HistoryActions.commonReps([]))
+        XCTAssertEqual(item.each?.map(\.kind), [.warmup, .normal, .normal, .normal])
+        XCTAssertEqual(item.each?.map(\.weightKg), [0, 0, 0, 0], "重量留空，开始时沿用上次同一组的")
     }
 
     func testBackfill() throws {

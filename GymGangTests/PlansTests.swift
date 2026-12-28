@@ -351,7 +351,7 @@ final class PlansTests: XCTestCase {
         row.supersetID = "s"
         row.weightKg = 60
         row.warmupSets = 1
-        return RoutineService.create(name: "拉日", folder: "常练", items: [row, PlannedExercise("face_pull", sets: [PlannedSet(reps: 15)], supersetID: "s"), PlannedExercise("plank", sets: [PlannedSet(reps: 0, durationSeconds: 45)])], in: context)
+        return RoutineService.create(name: "拉日", items: [row, PlannedExercise("face_pull", sets: [PlannedSet(reps: 15)], supersetID: "s"), PlannedExercise("plank", sets: [PlannedSet(reps: 0, durationSeconds: 45)])], in: context)
     }
 
     func testRoutineExportImportRoundTrip() throws {
@@ -401,7 +401,6 @@ final class PlansTests: XCTestCase {
         RoutineService.duplicate(routine, in: context)
         let all = try context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)]))
         XCTAssertEqual(all.map(\.name), ["拉日", "拉日 副本", "腿日"])
-        XCTAssertEqual(all[1].folder, "常练")
         XCTAssertEqual(all[1].sortedItems.count, 3)
         // 去掉超级组中的一个，另一个不再是超级组
         RoutineService.remove(routine.sortedItems[0], from: routine, in: context)

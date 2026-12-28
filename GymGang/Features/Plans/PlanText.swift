@@ -23,10 +23,12 @@ extension PlannedExercise {
             let (lo, hi) = (work.map(\.reps).min() ?? 0, work.map(\.reps).max() ?? 0)
             head += lo == hi ? tr("\(work.count) 组 × \(lo) 次") : tr("\(work.count) 组 · \(lo)–\(hi) 次")
         } else {
-            head += work.count == 1 ? PlanText.seconds(durationSeconds) : tr("\(work.count) 组 × \(PlanText.seconds(durationSeconds))")
+            let (lo, hi) = (work.map(\.durationSeconds).min() ?? 0, work.map(\.durationSeconds).max() ?? 0)
+            let time = lo == hi ? PlanText.seconds(lo) : "\(PlanText.seconds(lo))–\(PlanText.seconds(hi))"
+            head += work.count == 1 ? time : tr("\(work.count) 组 × \(time)")
         }
         parts.append(head)
-        if distanceMeters > 0 { parts.append(PlanText.distance(distanceMeters)) }
+        if let hi = work.map(\.distanceMeters).max(), hi > 0, let lo = work.map(\.distanceMeters).min() { parts.append(lo == hi ? PlanText.distance(hi) : "\(PlanText.distance(lo))–\(PlanText.distance(hi))") }
         // 没写重量的组沿用上次，不是 0 公斤
         let weights = work.map(\.weightKg).filter { $0 > 0 }
         if let hi = weights.max(), let lo = weights.min() {
@@ -36,6 +38,32 @@ extension PlannedExercise {
         }
         if rest, restSeconds > 0 { parts.append(tr("休息 \(PlanText.seconds(restSeconds))")) }
         return parts.joined(separator: " · ")
+    }
+
+    /// 只说几组：热身 2 组 + 3 组 · 休息 2 分钟
+    func countText(rest: Bool = false) -> String {
+        let head = (warmupSets > 0 ? tr("热身 \(warmupSets) 组 + ") : "") + tr("\(workSets) 组")
+        return rest && restSeconds > 0 ? head + " · " + tr("休息 \(PlanText.seconds(restSeconds))") : head
+    }
+
+    /// 一组一组写出来：60×10 · 70×8 · 80×5 kg。每组都一样时返回 nil，一句 summary 就说清了
+    func setsText(mode: TrackingMode, unit: WeightUnit) -> String? {
+        let warmups = sets.filter { $0.kind == .warmup }, work = sets.filter { $0.kind != .warmup }, warmupWeights = warmups.contains { $0.weightKg > 0 }
+        guard !isUniform || warmupWeights else { return nil }
+        let hasWeight = sets.contains { $0.weightKg > 0 }
+        func one(_ set: PlannedSet) -> String {
+            let weight = set.weightKg > 0 ? unit.number(set.weightKg) : ""
+            switch mode {
+            // 没写重量的那组沿用上次
+            case .weightReps, .assisted: return !hasWeight ? "\(set.reps)" : "\(weight.isEmpty ? tr("上次", "weight") : weight)×\(set.reps)"
+            case .bodyweight: return weight.isEmpty ? "\(set.reps)" : "+\(weight)×\(set.reps)"
+            case .duration: return (weight.isEmpty ? "" : "+\(weight) \(unit.label) ") + PlanText.seconds(set.durationSeconds)
+            case .cardio: return [set.durationSeconds > 0 ? PlanText.seconds(set.durationSeconds) : "", set.distanceMeters > 0 ? PlanText.distance(set.distanceMeters) : ""].filter { !$0.isEmpty }.joined(separator: " ")
+            }
+        }
+        let list = (warmupWeights ? tr("热身 \(warmups.map(one).joined(separator: " · "))") + tr("，") : "") + work.map(one).joined(separator: " · ")
+        guard mode.usesReps else { return list }
+        return hasWeight ? "\(list) \(unit.label)" : tr("\(list) 次", "reps")
     }
 }
 

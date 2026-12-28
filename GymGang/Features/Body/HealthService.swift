@@ -21,21 +21,17 @@ final class HealthService {
     // MARK: 授权
 
     enum Area: CaseIterable, Identifiable {
-        case workout, diet, water, body
+        case workout, body
         var id: Self { self }
         var title: String {
             switch self {
             case .workout: tr("训练（时间、热量）")
-            case .diet: tr("饮食（热量、蛋白质、碳水、脂肪）")
-            case .water: tr("饮水")
             case .body: tr("体重、体脂率、腰围")
             }
         }
         var types: [HKSampleType] {
             switch self {
             case .workout: [HKObjectType.workoutType(), HealthMapping.energy]
-            case .diet: HealthMapping.diet
-            case .water: [HealthMapping.water]
             case .body: HealthMapping.bodyTypes
             }
         }
@@ -68,8 +64,6 @@ final class HealthService {
             _ = await self.fillHeartRates(days: 7, in: context)
         }
     }
-    func save(_ log: FoodLog) { saveRecord(log) }
-    func save(_ log: WaterLog) { saveRecord(log) }
     func save(_ metric: BodyMetric) { saveRecord(metric) }
 
     /// 删除之前写入健康的对应样本
@@ -292,12 +286,11 @@ final class HealthService {
 
     struct BackfillResult { var written = 0, skipped = 0, failed = 0 }
     enum Backfill: CaseIterable, Identifiable {
-        case workout, diet, body
+        case workout, body
         var id: Self { self }
         var title: String {
             switch self {
             case .workout: tr("历史训练")
-            case .diet: tr("历史饮食和饮水")
             case .body: tr("历史体重、体脂率、腰围")
             }
         }
@@ -321,16 +314,6 @@ final class HealthService {
                 }
                 progress(i + 1, list.count)
             }
-            return result
-        case .diet:
-            let food = try context.fetch(FetchDescriptor<FoodLog>(predicate: #Predicate { $0.healthKitID == "" }))
-            let water = try context.fetch(FetchDescriptor<WaterLog>(predicate: #Predicate { $0.healthKitID == "" }))
-            let total = food.count + water.count
-            var result = await backfill(food) { progress($0, total) }
-            let second = await backfill(water) { progress(food.count + $0, total) }
-            result.written += second.written
-            result.skipped += second.skipped
-            result.failed += second.failed
             return result
         case .body:
             let kinds = HealthMapping.bodyKinds.map(\.rawValue)
