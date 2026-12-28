@@ -87,7 +87,7 @@ final class MomentDetailUITests: XCTestCase {
         tap(card, until: bench)
         XCTAssertTrue(page.exists)
         for text in ["20 kg × 12", "60 kg × 10", "70 kg × 8", "80 kg × 5", "热身 2 组 + 3 组"] { XCTAssertTrue(bench.label.contains(text), "\(text)：\(bench.label)") }
-        XCTAssertTrue(exercise(app, "上斜哑铃卧推").label.contains("26 kg × 10, 3 组"), exercise(app, "上斜哑铃卧推").label)
+        XCTAssertTrue(exercise(app, "上斜哑铃卧推").label.contains("26 kg × 10、3 组"), exercise(app, "上斜哑铃卧推").label)
         snap("top")
         let own = exercise(app, "阿哲自己编的绳索夹胸")
         for _ in 0..<4 where !own.isHittable { app.swipeUp(velocity: .slow) }

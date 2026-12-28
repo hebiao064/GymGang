@@ -141,7 +141,7 @@ struct MomentDetail: View {
 
 /// 发动态的地方说明会带上什么
 struct MomentDetailNote: View {
-    var body: some View { Text(tr("点开能看到每个动作、每组的重量和次数。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true) }
+    var body: some View { Text(tr("点开能看到每个动作、每组的重量和次数。")) }
 }
 
 /// 从明细点进来的动作

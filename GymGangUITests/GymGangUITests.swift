@@ -933,6 +933,7 @@ final class GymGangUITests: XCTestCase {
         tap(app.buttons["完成训练"], until: finish)
         XCTAssertEqual(finish.label, "结束并分享")
         XCTAssertTrue(app.buttons["广场"].isSelected, "默认发到广场")
+        XCTAssertTrue(app.staticTexts["点开能看到每个动作、每组的重量和次数。"].isHittable, "不用滚动就看得到会带上什么")
         let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
         caption.tap()
         caption.typeText(words)

@@ -56,7 +56,7 @@ struct MomentComposeView: View {
                             }
                         }
                         .padding(.top, 14)
-                        if card.hasDetail { MomentDetailNote().padding(.top, 10) }
+                        if card.hasDetail { MomentDetailNote().font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.top, 10) }
                     }
                 }
                 .padding(.horizontal, 20)

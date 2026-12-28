@@ -96,7 +96,7 @@ struct WorkoutSummaryView: View {
 
     private func canShare(_ draft: FinishFlow.Draft) -> Bool { AccountConfig.isAvailable && !draft.isSettled }
 
-    /// 会发给谁，一直停在「结束并分享」上面
+    /// 会发给谁、点开能看到什么，一直停在「结束并分享」上面
     @ViewBuilder private func target(_ draft: FinishFlow.Draft) -> some View {
         if MomentStore.shared.isSignedIn {
             let scope = draft.scope ?? MomentPref.scope
@@ -105,7 +105,14 @@ struct WorkoutSummaryView: View {
                     Text(tr("分享到")).font(.subheadline).foregroundStyle(Color.ink2).accessibilityHidden(true)
                     TextTabs(title: tr("分享到哪里"), options: [(MomentScope.everyone, tr("广场")), (.friends, tr("朋友"))], selection: Binding(get: { scope }, set: { flow.draft?.scope = $0 }))
                 }
-                Text(scope.explanation).font(.caption).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.7)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(scope.explanation)
+                    if draft.card?.hasDetail == true { MomentDetailNote() }
+                }
+                .font(.caption)
+                .foregroundStyle(Color.ink2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             }
             .padding(.leading, 6)
         } else {
@@ -197,10 +204,9 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    /// 别人能看到什么、用什么名字发、没点按钮就离开会怎样
+    /// 用什么名字发、没点按钮就离开会怎样
     @ViewBuilder private func sharingNotes(_ draft: FinishFlow.Draft) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if canShare(draft), draft.card?.hasDetail == true { MomentDetailNote() }
             if draft.isSettled {
                 Text(tr("这条已经在朋友圈里改过，这里不会再动它。"))
             } else if MomentStore.shared.isSignedIn {
