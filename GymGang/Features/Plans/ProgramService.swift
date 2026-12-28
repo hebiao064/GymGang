@@ -11,7 +11,8 @@ enum ProgramService {
     /// 把计划落到日期上并启用；之前启用的计划会停用但保留
     @discardableResult
     static func activate(_ draft: PlanDraft, start: Date, weekdays: Set<Int>, autoPostpone: Bool, cycle: Int = 1, in context: ModelContext) -> Program {
-        let days = (1...max(1, draft.weeks)).flatMap { week in draft.days(week: week).map { (week: week, title: $0.title, items: $0.items) } }
+        let byKey = context.exercisesByKey()
+        let days = (1...max(1, draft.weeks)).flatMap { week in draft.days(week: week).map { (week: week, title: $0.title, items: $0.items.map { $0.resolvingRest(byKey) }) } }
         return insert(name: draft.name, summary: draft.summary, sourceKey: draft.sourceKey, weeks: draft.weeks, cycle: cycle,
                       days: days, start: start, weekdays: weekdays, autoPostpone: autoPostpone, in: context)
     }

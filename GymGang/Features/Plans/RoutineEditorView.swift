@@ -202,7 +202,7 @@ struct EditablePlanRow: View {
             }
             if isExpanded {
                 Divider()
-                PlanItemFields(mode: exercise?.mode ?? .weightReps, item: $item)
+                PlanItemFields(exercise: exercise, item: $item)
             }
         }
         // 超级组左侧的竖条

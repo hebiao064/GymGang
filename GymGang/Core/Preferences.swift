@@ -4,7 +4,7 @@ import Foundation
 enum Pref {
     static let unit = "unit"                       // WeightUnit
     static let autoRest = "autoRest"               // Bool，默认 true
-    static let defaultRest = "defaultRest"         // Int 秒，默认 90
+    static let defaultRest = "defaultRest"         // Int 秒，所有动作统一用；没设过或 0 表示按动作推荐，见 RestAdvice
     static let gender = "gender"                   // Gender
     static let heightCm = "heightCm"               // Double，默认 0（未填）
     static let birthYear = "birthYear"             // Int，默认 0

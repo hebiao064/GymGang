@@ -100,6 +100,7 @@
 "%@（%@ 个动作）" = "%@ (%@ {2|exercise|exercises})";
 "%@（%@ 组）" = "%@ (%@ {2|set|sets})";
 "%@（%@）" = "%@ (%@)";
+"%@（推荐）" = "%@ (recommended)";
 "%@（每周 10–20 组）。参考区间因人而异，新手和减脂期可以更少。" = "%@ (10–20 sets per week). The right amount varies by person. Beginners and anyone losing fat can do less.";
 "%@，%@" = "%@, %@";
 "%@，%@ 组" = "%@, %@ {2|set|sets}";
@@ -991,6 +992,7 @@
 "按 %@ 结束" = "End at %@";
 "按 Epley 公式由每组重量和次数推算，次数越多误差越大，仅供参考。%@" = "Estimated from each set’s weight and reps using the Epley formula. Less accurate at higher reps. %@";
 "按公式算出 %@ 千卡，低于建议下限，已调整为 %@ 千卡。" = "The formula gives %@ kcal, which is below the recommended minimum, so it was adjusted to %@ kcal.";
+"按动作推荐" = "Recommended";
 "按最后一组的时间 %@ 结束" = "End at last set (%@)";
 "按最近体重计算" = "Based on latest weight";
 "按次数" = "By reps";
@@ -1043,6 +1045,7 @@
 "收起键盘" = "Hide keyboard";
 "改为 %@ 千卡" = "Change to %@ kcal";
 "改为新建动作" = "Create new exercise instead";
+"改休息时长前的备份-%@.json" = "Before-rest-reset-%@.json";
 "改名或删除餐次不会影响已有记录，有记录的日子仍会显示。" = "Renaming or deleting a meal doesn’t affect existing entries. The meal still shows on days that have entries.";
 "改回未完成并修改" = "Mark as not done and edit";
 "改日期" = "Change date";

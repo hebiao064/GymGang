@@ -300,7 +300,7 @@ extension ProgramLibrary {
             key: "focus_arms", name: "手臂专攻", glyph: "臂", tagline: "4 练 · 二头三头超级组",
             categories: [.focus], level: .intermediate, weeks: 6,
             days: parse("""
-            手臂 · 重量: close_grip_bench 4x6/150, barbell_curl 4x8/120, skull_crusher 3x10*A, preacher_curl 3x10*A, reverse_curl 3x12/60
+            手臂 · 重量: close_grip_bench 4x6/150, barbell_curl 4x8/120, skull_crusher 3x10/90*A, preacher_curl 3x10/90*A, reverse_curl 3x12/60
             下肢: squat 4x6/180, romanian_deadlift 3x8/120, leg_extension 2x15/60, leg_curl 2x12/60, calf_raise 3x15/60
             手臂 · 容量: overhead_cable_extension 4x12/60*A, incline_db_curl 4x12/60*A, triceps_pushdown 3x15/45*B, cable_curl 3x15/45*B, hammer_curl 3x12/60
             胸背肩: bench_press 4x8/120, barbell_row 4x8/120, lat_pulldown 3x10, lateral_raise 4x15/60

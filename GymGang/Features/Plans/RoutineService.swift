@@ -99,9 +99,9 @@ extension PlannedExercise {
     /// 新加动作时的默认安排
     @MainActor
     init(default exercise: Exercise) {
-        let rest = exercise.defaultRest > 0 ? exercise.defaultRest : UserDefaults.standard.object(forKey: Pref.defaultRest) as? Int ?? 90
+        let rest = exercise.effectiveRest()
         switch exercise.mode {
-        case .cardio: self.init(exercise.refKey, sets: [PlannedSet(reps: 0, durationSeconds: 20 * 60)], rest: 0)
+        case .cardio: self.init(exercise.refKey, sets: [PlannedSet(reps: 0, durationSeconds: 20 * 60)], rest: exercise.recommendedRest == nil ? 0 : rest)
         case .duration: self.init(exercise.refKey, sets: Array(repeating: PlannedSet(reps: 0, durationSeconds: 45), count: 3), rest: rest)
         default: self.init(exercise.refKey, 3, 10, rest: rest)
         }

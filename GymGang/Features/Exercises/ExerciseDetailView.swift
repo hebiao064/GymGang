@@ -233,10 +233,18 @@ private struct ExerciseGuideSection: View {
                     .card()
             }
 
-            HStack {
-                Text(tr("组间休息"))
-                Spacer()
-                RestPicker(seconds: $exercise.defaultRest).labelsHidden().pickerStyle(.menu)
+            let rest = RestPicker(seconds: $exercise.defaultRest, advice: exercise.restAdvice).labelsHidden().pickerStyle(.menu).fixedSize()
+            // 英文带「（推荐）」时一行可能放不下，就换到下一行
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(tr("组间休息"))
+                    Spacer()
+                    rest
+                }
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(tr("组间休息")).frame(maxWidth: .infinity, alignment: .leading)
+                    rest
+                }
             }
             .card(padding: 12)
         }

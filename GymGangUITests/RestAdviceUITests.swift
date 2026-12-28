@@ -1,0 +1,105 @@
+import XCTest
+
+/// 组间休息的「（推荐）」标注，以及训练时的倒计时用的就是推荐值
+final class RestAdviceUITests: XCTestCase {
+    private let wait: TimeInterval = 40
+
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor func testChinese() { run(.zh) }
+    @MainActor func testEnglishDark() { run(.en, "-appearance", "dark") }
+
+    private struct Words {
+        let language: String, squat: String, raise: String, squatRest: String, raiseRest: String, mark: String, byExercise: String
+        let discard: String, confirmDiscard: String, start: String, add: String, done: String, skip: String, settings: (String) -> String
+        static let zh = Words(language: "zh", squat: "杠铃深蹲", raise: "哑铃侧平举", squatRest: "3 分钟（推荐）", raiseRest: "1:00（推荐）", mark: "（推荐）", byExercise: "按动作推荐",
+                              discard: "放弃本次训练", confirmDiscard: "放弃训练", start: "开始自由训练", add: "添加动作", done: "完成这一组", skip: "跳过", settings: { "\($0)设置" })
+        static let en = Words(language: "en", squat: "Barbell Squat", raise: "Dumbbell Lateral Raise", squatRest: "3 min (recommended)", raiseRest: "1:00 (recommended)", mark: "(recommended)", byExercise: "Recommended",
+                              discard: "Discard workout", confirmDiscard: "Discard workout", start: "Start free workout", add: "Add exercise", done: "Complete set", skip: "Skip", settings: { "\($0) settings" })
+    }
+
+    @MainActor
+    private func run(_ w: Words, _ extra: String...) {
+        let app = XCUIApplication()
+        func launch(_ args: String...) {
+            app.launchArguments = ["-demo", "YES", "-appLanguage", w.language] + extra + args
+            app.launch()
+        }
+        func snap(_ name: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "rest-\(name)-\(w.language)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        func reach(_ element: XCUIElement) {
+            _ = element.waitForExistence(timeout: 10)
+            for _ in 0..<12 where !(element.exists && element.isHittable) { app.swipeUp() }
+            XCTAssertTrue(element.isHittable)
+        }
+        let marked = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", w.mark))
+
+        // 动作详情：没设过时就停在推荐那一档；改成别的以后，菜单里仍标着推荐
+        launch("-screen", "exercise", "-key", "squat")
+        let detail = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", w.squatRest, w.squatRest)).firstMatch
+        reach(detail)
+        snap("detail")
+        detail.tap()
+        XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: wait))
+        snap("menu")
+        // 文字最长的一档
+        launch("-screen", "exercise", "-key", "front_squat")
+        reach(marked.firstMatch)
+        snap("detail-long")
+
+        // 设置：默认按动作推荐
+        launch("-screen", "settings")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", w.byExercise, w.byExercise)).firstMatch.waitForExistence(timeout: wait))
+        snap("settings")
+
+        // 模板编辑：展开一个动作
+        launch("-screen", "routine")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", w.language == "zh" ? "上斜哑铃卧推" : "Incline Dumbbell")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: wait))
+        row.tap()
+        // 等展开动画停下，不然会点到旧位置
+        usleep(1_500_000)
+        let rest = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", w.language == "zh" ? "休息" : "Rest")).firstMatch
+        reach(rest)
+        rest.tap()
+        XCTAssertTrue(marked.firstMatch.waitForExistence(timeout: wait))
+        snap("routine")
+
+        // 训练：深蹲倒数 3 分钟，侧平举 1 分钟
+        launch("-openWorkout", "YES")
+        reach(app.buttons[w.discard])
+        app.buttons[w.discard].tap()
+        // 英文里两个按钮同名，弹出来的那个排在后面
+        usleep(1_000_000)
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", w.confirmDiscard))
+        confirm.element(boundBy: confirm.count - 1).tap()
+        reach(app.buttons[w.start])
+        app.buttons[w.start].tap()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
+        for (name, prefix) in [(w.squat, "2:5"), (w.raise, "0:5")] {
+            app.buttons[w.add].firstMatch.tap()
+            let search = app.searchFields.firstMatch
+            // 电脑很忙时第一下可能没点上
+            if !search.waitForExistence(timeout: 8) { app.buttons[w.add].firstMatch.tap() }
+            XCTAssertTrue(search.waitForExistence(timeout: wait))
+            search.tap()
+            search.typeText(name)
+            app.staticTexts[name].firstMatch.tap()
+            let settings = app.buttons[w.settings(name)]
+            XCTAssertTrue(settings.waitForExistence(timeout: wait))
+            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", w.done))
+            buttons.element(boundBy: name == w.squat ? 0 : buttons.count - 1).tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", prefix, name)).firstMatch.waitForExistence(timeout: 20), name)
+            snap(name == w.squat ? "countdown-squat" : "countdown-raise")
+            app.buttons[w.skip].tap()
+        }
+        app.buttons[w.settings(w.raise)].tap()
+        XCTAssertTrue(app.buttons[w.raiseRest].waitForExistence(timeout: wait))
+        snap("training-chips")
+    }
+}

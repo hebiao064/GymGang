@@ -127,7 +127,7 @@ struct WorkoutDraft: Equatable {
             if let source = draft.source {
                 entry = source
             } else if let exercise = draft.exercise {
-                entry = WorkoutEntry(order: i, exercise: exercise)
+                entry = WorkoutEntry(order: i, exercise: exercise, restSeconds: exercise.effectiveRest())
                 context.insert(entry)
                 entry.workout = workout
             } else { continue }

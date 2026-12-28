@@ -103,6 +103,9 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(VoiceProvider.current, .onDevice)
         XCTAssertNil(CloudAPI.current())
         XCTAssertEqual(VoiceProvider.claude.model?.id, "claude-sonnet-5-6")
+        XCTAssertEqual(VoiceProvider.gpt.model?.id, "gpt-6.1-terra")
+        // 自己选过的照旧
+        VoiceProvider.gpt.model = VoiceProvider.gpt.models.first { $0.id == "gpt-6.2-sol" }
         XCTAssertEqual(VoiceProvider.gpt.model?.id, "gpt-6.2-sol")
         VoiceProvider.claude.model = VoiceProvider.claude.models.last
         XCTAssertEqual(VoiceProvider.claude.model, VoiceProvider.claude.models.last)
@@ -148,7 +151,10 @@ final class CloudVoiceTests: XCTestCase {
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any], provider.title)
             XCTAssertEqual(json["model"] as? String, provider.model?.id)
             XCTAssertFalse(body.contains("sk-secret"), "key 只放在请求头里")
-            if provider == .gpt { XCTAssertEqual(json["store"] as? Bool, false) }
+            if provider == .gpt {
+                XCTAssertEqual(json["store"] as? Bool, false)
+                XCTAssertEqual((json["reasoning"] as? [String: Any])?["effort"] as? String, "low", "思考强度")
+            }
             for hidden in ["71.3", "左肩"] { XCTAssertFalse(body.contains(hidden), "不该发送：\(hidden)") }
         }
         XCTAssertTrue(prompt.user.contains("1. 杠铃卧推：3 组，计划 60×10"), prompt.user)

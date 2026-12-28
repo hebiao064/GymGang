@@ -80,7 +80,12 @@ enum StrengthCycle {
         }
         let easy = [4, 8].contains(week)
         let (h, l) = (heavy(week: week), light(week: week))
-        func extra(_ key: String, _ reps: Int, rest: Int = 90) -> PlannedExercise { PlannedExercise(key, easy ? 2 : 3, reps, rest: rest) }
+        /// 没写明休息的用动作的推荐值
+        func extra(_ key: String, _ reps: Int, rest: Int? = nil) -> PlannedExercise {
+            var item = PlannedExercise(key, easy ? 2 : 3, reps, rest: rest ?? RestAdvice.builtIn(key).defaultSeconds)
+            item.followsDefaultRest = rest == nil
+            return item
+        }
         var plank = extra("plank", 0, rest: 60)
         plank.durationSeconds = 45
         return [

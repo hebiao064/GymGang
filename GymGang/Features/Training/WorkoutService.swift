@@ -46,8 +46,7 @@ enum WorkoutService {
             let p = i < last.count ? last[i] : last.last
             return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
         }
-        let rest = exercise.defaultRest > 0 ? exercise.defaultRest : UserDefaults.standard.object(forKey: Pref.defaultRest) as? Int ?? 90
-        let entry = append(exercise, sets: planned, rest: rest, to: workout, in: context)
+        let entry = append(exercise, sets: planned, rest: exercise.effectiveRest(), to: workout, in: context)
         // 立即保存：新对象保存后标识才固定，否则列表里的行会被当成另一行重建
         try? context.save()
         return entry
@@ -202,7 +201,8 @@ enum WorkoutService {
                        durationSeconds: exercise.mode == entry.mode ? $0.durationSeconds : 0)
         }
         let fallback = PlannedSet(reps: exercise.mode.usesReps ? 10 : 0)
-        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned, rest: exercise.defaultRest > 0 ? exercise.defaultRest : entry.restSeconds,
+        let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned,
+                         rest: exercise.rest(replacing: entry.exercise, entry.restSeconds, inSuperset: !entry.supersetID.isEmpty),
                          supersetID: entry.supersetID, to: workout, in: context)
         // 先保存新记录让标识固定下来，再删旧的；删除留给自动保存，免得正在移除的行读到失效的对象
         try? context.save()
@@ -283,11 +283,12 @@ enum WorkoutService {
         let routine = Routine(name: name)
         routine.order = (try context.fetch(FetchDescriptor<Routine>()).map(\.order).max() ?? -1) + 1
         context.insert(routine)
+        let rests = workout.restsForReuse
         for (i, entry) in workout.sortedEntries.enumerated() {
             guard let exercise = entry.exercise else { continue }
             let sets = entry.sortedSets
             let working = sets.filter { $0.kind != .warmup }
-            let item = RoutineItem(order: i, exercise: exercise, sets: max(1, working.count), reps: working.first?.reps ?? 10, restSeconds: entry.restSeconds)
+            let item = RoutineItem(order: i, exercise: exercise, sets: max(1, working.count), reps: working.first?.reps ?? 10, restSeconds: rests[i])
             item.warmupSets = sets.count - working.count
             item.durationSeconds = working.first?.durationSeconds ?? 0
             item.distanceMeters = working.first?.distanceMeters ?? 0

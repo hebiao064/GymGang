@@ -60,7 +60,7 @@ struct ExerciseEditorView: View {
                 Section {
                     Picker(tr("器材"), selection: $draft.equipment) { ForEach(Equipment.allCases) { Text($0.title).tag($0) } }
                     Picker(tr("记录方式"), selection: $draft.mode) { ForEach(TrackingMode.allCases) { Text($0.title).tag($0) } }
-                    RestPicker(seconds: $draft.defaultRest)
+                    RestPicker(seconds: $draft.defaultRest, advice: draft.restAdvice)
                 } footer: {
                     if draft.mode != original.mode && hasHistory { Text(tr("已有的历史记录会按新的记录方式显示，原始数据不变")) }
                 }
@@ -178,18 +178,24 @@ private struct SecondaryMusclePicker: View {
     }
 }
 
-/// 组间休息选择；0 表示跟随全局设置
+/// 给一个动作选组间休息；0 表示没单独设过
 struct RestPicker: View {
     @Binding var seconds: Int
-    @AppStorage(Pref.defaultRest) private var globalRest = 90
-    private static let choices = [15, 30, 45, 60, 75, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480, 600]
+    let advice: RestAdvice
+    @AppStorage(Pref.defaultRest) private var uniform = 0
+    static let choices = [15, 30, 45, 60, 75, 90, 120, 150, 180, 210, 240, 300, 360, 420, 480, 600]
 
     var body: some View {
-        Picker(tr("组间休息"), selection: $seconds) {
-            Text(tr("跟随全局（\(Self.text(globalRest))）")).tag(0)
-            // 其他地方可能存过不在列表里的时长
-            ForEach(Self.choices.contains(seconds) || seconds == 0 ? Self.choices : (Self.choices + [seconds]).sorted(), id: \.self) {
-                Text(Self.text($0)).tag($0)
+        let recommended = advice.seconds
+        // 设置里没统一设过时，不单独设就是推荐值，所以推荐那一档存 0，不再另列「跟随全局」
+        let isDefault = uniform == 0 && recommended != nil
+        Picker(tr("组间休息"), selection: isDefault ? Binding { seconds == recommended ? 0 : seconds } set: { seconds = $0 } : $seconds) {
+            if !isDefault {
+                let rest = uniform > 0 ? uniform : advice.defaultSeconds
+                Text(rest > 0 ? tr("跟随全局（\(Self.text(rest))）") : tr("不计时")).tag(0)
+            }
+            ForEach(RestAdvice.options(Self.choices, including: seconds, recommended), id: \.self) {
+                Text(RestAdvice.label(Self.text($0), $0, recommended: recommended)).tag(isDefault && $0 == recommended ? 0 : $0)
             }
         }
     }

@@ -98,7 +98,11 @@ struct SyncState: Codable, Equatable, Sendable {
     }
 }
 
-struct SyncResult: Sendable { var received = 0, sent = 0 }
+struct SyncResult: Sendable {
+    var received = 0, sent = 0
+    /// 收到后写进本机的
+    var keys: Set<SyncKey> = []
+}
 
 /// 一次完整的同步：找出本机改动 → 拉取并写入云端改动 → 上传本机改动
 struct SyncEngine: Sendable {
@@ -268,6 +272,7 @@ struct SyncEngine: Sendable {
             }
             added.save(to: &state)
             result.received += added.received
+            result.keys.formUnion(added.keys)
             save(state)
             // 本机已有的要改或要删，就在界面用的上下文里做。放在后台改，界面手里还是旧内容，下次保存时会把旧内容写回来
             let changed = chunk.filter { added.marks[$0.key.text] == nil }
@@ -293,6 +298,7 @@ struct SyncEngine: Sendable {
                 }
                 merged.save(to: &state)
                 result.received += merged.received
+                result.keys.formUnion(merged.keys)
                 save(state)
             }
         }
@@ -301,7 +307,7 @@ struct SyncEngine: Sendable {
     private struct Incoming: Sendable { var key: SyncKey, remote: SyncRemote }
     /// 写入一批记录后的新进度
     private struct Merged: Sendable {
-        var marks: [String: SyncState.Mark] = [:], bases: [String: String?] = [:], hashes: [String: String] = [:], skipped: Set<String> = [], received = 0
+        var marks: [String: SyncState.Mark] = [:], bases: [String: String?] = [:], hashes: [String: String] = [:], skipped: Set<String> = [], received = 0, keys: Set<SyncKey> = []
         func save(to state: inout SyncState) {
             state.marks.merge(marks) { $1 }
             for (key, body) in bases { state.bases[key] = body }
@@ -318,7 +324,10 @@ struct SyncEngine: Sendable {
             let (mark, outcome) = Self.merge(key, remote, state, now: time, images: images, writer)
             result.marks[text] = mark
             if key.kind == .program, outcome != .unreadable { result.bases.updateValue(remote.body, forKey: text) }
-            if outcome == .written || outcome == .incomplete { result.received += 1 }
+            if outcome == .written || outcome == .incomplete {
+                result.received += 1
+                result.keys.insert(key)
+            }
             if outcome == .unreadable || outcome == .incomplete { result.skipped.insert(text) }
         }
         try finally()

@@ -70,7 +70,7 @@ struct ExerciseDraft: Equatable {
     var secondary: Set<Muscle> = []
     var equipment = Equipment.barbell
     var mode = TrackingMode.weightReps
-    /// 0 表示跟随全局设置
+    /// 0 表示没单独设过
     var defaultRest = 0
     var imageData: Data?
 
@@ -91,6 +91,8 @@ struct ExerciseDraft: Equatable {
         imageData = exercise.imageData
     }
 
+    /// 随填写的肌群和器材变化
+    var restAdvice: RestAdvice { .custom(muscle: muscle, sub: subMuscle, secondary: Array(secondary), equipment: equipment, mode: mode) }
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func apply(to exercise: Exercise) {

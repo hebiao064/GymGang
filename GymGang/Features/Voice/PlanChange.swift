@@ -101,8 +101,16 @@ struct PlanEditor {
             let new = try resolver.exercise(command.to)
             guard new !== exercise else { throw VoiceQuestion(text: tr("换成哪个动作？")) }
             guard !with.contains(where: { has($0, new) }) else { throw VoiceError.message(tr("那天已经有\(new.displayName)了")) }
-            edit(with, exercise) { $0.replaced(by: PlannedExercise(default: new), from: exercise.mode, to: new.mode) }
-            rows.append(.init(day: title(with), before: text(old), after: items[first.id]!.first { $0.exerciseKey == new.refKey }.map(text)))
+            edit(with, exercise) { old in
+                var item = old.replaced(by: PlannedExercise(default: new), from: exercise.mode, to: new.mode)
+                // 沿用了原动作的休息时，和训练中换动作一样处理
+                if item.restSeconds == old.restSeconds { item.restSeconds = new.rest(replacing: exercise, old.restSeconds, inSuperset: !old.supersetID.isEmpty) }
+                return item
+            }
+            let item = items[first.id]!.first { $0.exerciseKey == new.refKey }
+            // 休息也变了就写出来，让用户确认时看得到
+            let showsRest = item?.restSeconds != old.restSeconds
+            rows.append(.init(day: title(with), before: text(old, rest: showsRest), after: item.map { text($0, rest: showsRest) }))
         default:
             guard command.number > 0 || command.sets.first.map({ $0 != .init() }) == true else { throw VoiceQuestion(text: tr("要改成多少组、多少次？")) }
             // 有的周可能已经是这样，拿第一个真的会变的来说
@@ -172,8 +180,8 @@ struct PlanEditor {
         let names = days.map(\.displayTitle).filter { seen.insert($0).inserted }
         return names.prefix(3).joined(separator: " / ") + (names.count > 3 ? "…" : "")
     }
-    private func text(_ item: PlannedExercise) -> String {
+    private func text(_ item: PlannedExercise, rest: Bool = false) -> String {
         let exercise = byKey[item.exerciseKey]
-        return "\(exercise?.displayName ?? "") \(item.summary(mode: exercise?.mode ?? .weightReps, unit: resolver.unit))"
+        return "\(exercise?.displayName ?? "") \(item.summary(mode: exercise?.mode ?? .weightReps, unit: resolver.unit, rest: rest))"
     }
 }

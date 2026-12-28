@@ -55,12 +55,12 @@ enum HistoryActions {
 
     /// 把一次训练的内容变成可以重新开始的动作清单；已删除的动作会跳过
     static func planned(from workout: Workout) -> [PlannedExercise] {
-        workout.sortedEntries.compactMap { entry in
+        zip(workout.sortedEntries, workout.restsForReuse).compactMap { entry, rest in
             guard let exercise = entry.exercise else { return nil }
             let sets = entry.sortedSets.filter(\.isCompleted).map {
                 PlannedSet(reps: $0.reps, weightKg: $0.weightKg, kind: $0.kind, durationSeconds: $0.durationSeconds, distanceMeters: $0.distanceMeters)
             }
-            return sets.isEmpty ? nil : PlannedExercise(exercise.refKey, sets: sets, rest: entry.restSeconds, supersetID: entry.supersetID)
+            return sets.isEmpty ? nil : PlannedExercise(exercise.refKey, sets: sets, rest: rest, supersetID: entry.supersetID)
         }
     }
 
@@ -72,12 +72,12 @@ enum HistoryActions {
         routine.order = (((try? context.fetch(FetchDescriptor<Routine>())) ?? []).map(\.order).max() ?? -1) + 1
         context.insert(routine)
         var order = 0
-        for entry in workout.sortedEntries {
+        for (entry, rest) in zip(workout.sortedEntries, workout.restsForReuse) {
             guard let exercise = entry.exercise else { continue }
             let done = entry.sortedSets.filter(\.isCompleted)
             let working = done.filter { $0.kind != .warmup }
             guard let last = working.last ?? done.last else { continue }
-            let item = RoutineItem(order: order, exercise: exercise, sets: max(1, working.count), reps: commonReps(working.map(\.reps)) ?? last.reps, restSeconds: entry.restSeconds)
+            let item = RoutineItem(order: order, exercise: exercise, sets: max(1, working.count), reps: commonReps(working.map(\.reps)) ?? last.reps, restSeconds: rest)
             item.warmupSets = done.count - working.count
             item.durationSeconds = last.durationSeconds
             item.distanceMeters = last.distanceMeters
