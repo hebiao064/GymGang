@@ -90,11 +90,11 @@ struct MomentMovesCard: View {
     // MARK: 格子
 
     private func line(_ row: [MomentMove], more: Int, isOnly: Bool) -> some View {
-        let columns = row.count + (more > 0 ? 1 : 0), size = figure(columns, isOnly: isOnly)
+        let columns = row.count + (more > 0 ? 1 : 0), size = figure(columns, isOnly: isOnly), most = row.max { $0.total < $1.total }
         // 名称放不下就把长的断成两行，先断最长的；还放不下这一行就都不写，只留图和组数
         return VStack(spacing: 0) {
             EqualColumns {
-                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size) }
+                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move) }
                 if more > 0 { rest(more) }
             }
             ViewThatFits(in: .horizontal) {
@@ -108,13 +108,14 @@ struct MomentMovesCard: View {
         }
     }
 
-    private func tile(_ move: MomentMove, _ size: CGSize) -> some View {
+    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有
+    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove) -> some View {
         VStack(spacing: 2) {
             ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: size.width, height: size.height).frame(minWidth: 0, maxWidth: .infinity)
             ViewThatFits(in: .horizontal) {
-                strip(move, dot: 5, spacing: 2.5)
-                strip(move, dot: 4, spacing: 1.5)
-                strip(move, dot: 3.5, spacing: 1.2)
+                ZStack { strip(most, dot: 5, spacing: 2.5).hidden(); strip(move, dot: 5, spacing: 2.5) }
+                ZStack { strip(most, dot: 4, spacing: 1.5).hidden(); strip(move, dot: 4, spacing: 1.5) }
+                ZStack { strip(most, dot: 3.5, spacing: 1.2).hidden(); strip(move, dot: 3.5, spacing: 1.2) }
                 sets(move)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
