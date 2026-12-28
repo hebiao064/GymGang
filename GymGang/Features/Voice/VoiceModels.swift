@@ -51,9 +51,10 @@ enum VoiceProvider: String, CaseIterable, Identifiable {
             VoiceModel(id: "claude-opus-5-6", name: "Opus 5.6", score: .init(right: 120, wrong: 0, seconds: 1.5, dollars: 0.16)),
         ]
         case .gpt: [
+            // 默认用 Terra：367 句的跑分里和 Sol 分不出高低（全对 98.6% 和 99.2%），费用约一半
+            VoiceModel(id: "gpt-6.1-terra", name: "GPT-6.1 Terra", score: .init(right: 119, wrong: 0, seconds: 1.6, dollars: 0.03)),
             VoiceModel(id: "gpt-6.2-sol", name: "GPT-6.2 Sol", score: .init(right: 116, wrong: 0, seconds: 1.2, dollars: 0.05)),
             VoiceModel(id: "gpt-6-luna", name: "GPT-6 Luna", score: .init(right: 110, wrong: 6, seconds: 1.6, dollars: 0.004)),
-            VoiceModel(id: "gpt-6.1-terra", name: "GPT-6.1 Terra", score: .init(right: 119, wrong: 0, seconds: 1.6, dollars: 0.03)),
             VoiceModel(id: "gpt-6.3-astra", name: "GPT-6.3 Astra", score: .init(right: 119, wrong: 0, seconds: 2.0, dollars: 0.21)),
         ]
         }
