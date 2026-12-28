@@ -47,24 +47,63 @@ enum ImageExport {
     }
 }
 
+/// 存入相册，记住存没存好。几处的存图按钮共用
+@MainActor @Observable
+final class ImageSaver {
+    private(set) var isSaving = false
+    private(set) var saved: UIImage?
+    var error: ImageExport.SaveError?
+    var isSaved: Bool { saved != nil }
+
+    func save(_ image: UIImage?) {
+        guard !isSaving else { return }
+        guard let image else { return error = .failed }
+        isSaving = true
+        Task {
+            do {
+                try await ImageExport.saveToPhotos(image)
+                saved = image
+            } catch { self.error = error as? ImageExport.SaveError ?? .failed }
+            isSaving = false
+        }
+    }
+    func reset() { saved = nil }
+}
+
+extension View {
+    /// 存好了震一下，没存上弹说明
+    func reportsSaving(_ saver: ImageSaver) -> some View { modifier(SavingReport(saver: saver)) }
+}
+
+private struct SavingReport: ViewModifier {
+    @Bindable var saver: ImageSaver
+    @Environment(\.openURL) private var openURL
+    func body(content: Content) -> some View {
+        content
+            .sensoryFeedback(.success, trigger: saver.saved) { _, new in new != nil }
+            .alert(tr("没有存入相册"), isPresented: Binding { saver.error != nil } set: { if !$0 { saver.error = nil } }, presenting: saver.error) { error in
+                if error == .denied { Button(tr("打开设置")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } }
+                Button(tr("好"), role: .cancel) {}
+            } message: { Text($0.localizedDescription) }
+    }
+}
+
 /// 底部的「存入相册」和「分享」
 struct ImageShareBar: View {
     let image: UIImage?
+    var backdrop = AnyShapeStyle(.bar)
     @State private var shared: SharedItem?
-    @State private var isSaving = false
-    @State private var savedImage: UIImage?
-    @State private var error: ImageExport.SaveError?
-    @Environment(\.openURL) private var openURL
+    @State private var saver = ImageSaver()
 
-    private var isSaved: Bool { image != nil && savedImage === image }
+    private var isSaved: Bool { image != nil && saver.saved === image }
 
     var body: some View {
         HStack(spacing: 12) {
-            Button(action: save) {
+            Button { saver.save(image) } label: {
                 Label(isSaved ? tr("已存入相册") : tr("存入相册"), systemImage: isSaved ? "checkmark" : "square.and.arrow.down").frame(maxWidth: .infinity, minHeight: 32)
             }
             .buttonStyle(.bordered)
-            .disabled(isSaving || isSaved)
+            .disabled(saver.isSaving || isSaved)
             Button { shared = image.map { SharedItem(value: $0) } } label: {
                 Label(tr("分享"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity, minHeight: 32)
             }
@@ -76,24 +115,8 @@ struct ImageShareBar: View {
         .disabled(image == nil)
         .padding(.horizontal)
         .padding(.vertical, 10)
-        .background(.bar)
-        .sensoryFeedback(.success, trigger: isSaved) { _, new in new }
+        .background(backdrop)
         .sheet(item: $shared) { ShareSheet(items: [$0.value]).presentationDetents([.medium, .large]).ignoresSafeArea() }
-        .alert(tr("没有存入相册"), isPresented: Binding { error != nil } set: { if !$0 { error = nil } }, presenting: error) { error in
-            if error == .denied { Button(tr("打开设置")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } } }
-            Button(tr("好"), role: .cancel) {}
-        } message: { Text($0.localizedDescription) }
-    }
-
-    private func save() {
-        guard let image else { return }
-        isSaving = true
-        Task {
-            do {
-                try await ImageExport.saveToPhotos(image)
-                savedImage = image
-            } catch { self.error = error as? ImageExport.SaveError ?? .failed }
-            isSaving = false
-        }
+        .reportsSaving(saver)
     }
 }

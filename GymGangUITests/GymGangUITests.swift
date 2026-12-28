@@ -929,9 +929,10 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", name, "-moments.tab", "plaza", "-nickname", "测试员")
         let title = app.staticTexts["setTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: wait))
-        let finish = app.buttons["finishWorkout"]
+        let finish = app.buttons["finishAndShare"]
         tap(app.buttons["完成训练"], until: finish)
-        XCTAssertEqual(finish.label, "完成，发到广场", "默认发到广场")
+        XCTAssertEqual(finish.label, "结束并分享")
+        XCTAssertTrue(app.buttons["广场"].isSelected, "默认发到广场")
         let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
         caption.tap()
         caption.typeText(words)
@@ -960,5 +961,114 @@ final class GymGangUITests: XCTestCase {
         snap("delete")
         app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.staticTexts[words].waitForNonExistence(timeout: wait))
+    }
+
+    // MARK: 练完的两个按钮和分享图标
+
+    /// 登录好、起过名字，停在总结页
+    @MainActor
+    private func summary(as login: String, _ args: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-appLanguage", "zh", "-openWorkout", "YES", "-server", Self.server, "-devLogin", login] + args
+        app.launch()
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        tap(app.buttons["完成训练"], until: app.buttons["finishAndShare"])
+        return app
+    }
+
+    /// 「结束」不发，「结束并分享」照选的范围只发一条，连点也一样
+    @MainActor
+    func testFinishButtons() async throws {
+        guard let url = URL(string: Self.server + "/healthz"), (try? await URLSession.shared.data(from: url)) != nil else { throw XCTSkip("没有开发服务器") }
+        let login = "ui-\(UUID().uuidString.prefix(8))", me = try await Person(login, name: "测试员")
+        func posts() async throws -> [[String: Any]] { try await me.call("GET", "/v1/moments/people/\(me.id)/posts")["posts"] as? [[String: Any]] ?? [] }
+
+        var app = summary(as: login)
+        let save = app.buttons["finishWorkout"], share = app.buttons["finishAndShare"]
+        XCTAssertEqual([save.label, share.label], ["结束", "结束并分享"])
+        XCTAssertEqual(save.frame.size.width, share.frame.size.width, accuracy: 1, "一样大")
+        XCTAssertEqual(save.frame.size.height, share.frame.size.height, accuracy: 1)
+        XCTAssertEqual(save.frame.minY, share.frame.minY, accuracy: 1, "并排")
+        XCTAssertFalse(app.buttons["不发"].exists)
+        snap("summary-two-buttons")
+        save.doubleTap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        sleep(4)
+        var seen = try await posts()
+        XCTAssertEqual(seen.count, 0, "「结束」不发")
+
+        app = summary(as: login)
+        tap(app.buttons["朋友"].firstMatch, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '只有加了的朋友能看到'")).firstMatch)
+        snap("summary-friends")
+        app.buttons["finishAndShare"].doubleTap()
+        // 本机还没读到名字时会先问一次
+        let named = app.alerts["用什么名字发？"]
+        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        for _ in 0..<10 where seen.isEmpty { sleep(1); seen = try await posts() }
+        sleep(3)
+        seen = try await posts()
+        XCTAssertEqual(seen.map { $0["scope"] as? String }, ["friends"], "只发一条，只给朋友")
+    }
+
+    /// 没登录：「结束并分享」请人登录，不登录也能回来点「结束」
+    @MainActor
+    func testShareAsksToSignIn() {
+        let app = launch("-openWorkout", "YES")
+        let share = app.buttons["finishAndShare"]
+        tap(app.buttons["完成训练"], until: share)
+        snap("summary-signed-out")
+        let account = app.navigationBars["账号"].firstMatch
+        share.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '登录后'")).firstMatch.waitForExistence(timeout: wait) || account.exists)
+        snap("summary-sign-in")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(share.waitForExistence(timeout: wait))
+        tap(app.buttons["finishWorkout"], until: app.staticTexts["todayTitle"])
+    }
+
+    /// 一排分享图标：装了微信去系统分享面板，没装的说清楚，还能存图
+    @MainActor
+    func testShareIcons() {
+        for (hasWeChat, language, titles) in [("YES", "zh", ["微信", "微信朋友圈", "存图", "更多"]), ("NO", "en", ["WeChat", "WeChat Moments", "Save image", "More"])] {
+            let app = launch("-openWorkout", "YES", "-hasWeChat", hasWeChat, "-appLanguage", language)
+            let chinese = language == "zh"
+            tap(app.buttons[chinese ? "完成训练" : "Finish workout"].firstMatch, until: app.buttons["finishWorkout"])
+            let icons = titles.map { app.buttons[$0].firstMatch }
+            XCTAssertTrue(icons.allSatisfy(\.isHittable), "不用滚动就看得到")
+            snap("share-icons-\(language)")
+            XCTAssertEqual(Set(icons.map { Int($0.frame.minY) }).count, 1, "排成一行")
+            let poster = app.images["poster"]
+            tap(icons[1], until: poster)
+            sleep(1)
+            snap("share-moments-\(language)")
+            if chinese {
+                XCTAssertTrue(app.staticTexts["在弹出的面板里点「微信」，再选朋友圈。"].exists)
+                app.buttons["去微信发送"].tap()
+                sleep(3)
+                snap("share-sheet")
+                app.terminate()
+            } else {
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'isn’t installed'")).firstMatch.exists)
+                XCTAssertTrue(app.buttons["Save to Photos"].isEnabled)
+                XCTAssertFalse(app.buttons["Send in WeChat"].exists)
+            }
+        }
+    }
+
+    /// 小屏、大字、浅色时不截断、不重叠
+    @MainActor
+    func testSummaryLayouts() {
+        for (name, args) in [("zh-light", ["-appLanguage", "zh", "-appearance", "light"]), ("zh-large", ["-appLanguage", "zh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]), ("en-large", ["-appLanguage", "en", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]), ("en-signed-in", ["-appLanguage", "en", "-server", Self.server, "-devLogin", "ui-layout"]), ("zh-large-signed-in", ["-appLanguage", "zh", "-server", Self.server, "-devLogin", "ui-layout", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "YES", "-openWorkout", "YES"] + args
+            app.launch()
+            let save = app.buttons["finishWorkout"], share = app.buttons["finishAndShare"]
+            tap(app.buttons[name.hasPrefix("zh") ? "完成训练" : "Finish workout"].firstMatch, until: save)
+            snap("layout-\(name)-top")
+            XCTAssertFalse(save.frame.intersects(share.frame))
+            for _ in 0..<3 { app.swipeUp() }
+            snap("layout-\(name)-bottom")
+        }
     }
 }

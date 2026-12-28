@@ -7,6 +7,10 @@
 		<key>UIColorName</key>
 		<string>LaunchBackground</string>
 	</dict>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>weixin</string>
+	</array>
 	<key>GymGangServer</key>
 	<string>$(GYMGANG_SERVER)</string>
 	<key>GymGangGoogleClientID</key>

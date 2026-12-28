@@ -415,7 +415,7 @@ struct MomentSettingsView: View {
                     Toggle(isOn: $isAuto.animation()) {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(tr("练完自动发")).fontWeight(.medium)
-                            Text(isAuto ? tr("不想发的那次，在总结里点「不发」") : tr("练完只保存，想发再发")).font(.footnote).foregroundStyle(Color.ink2)
+                            Text(isAuto ? tr("没点按钮就离开，10 分钟后自动发。不想发就点「结束」") : tr("想发的那次，点「结束并分享」")).font(.footnote).foregroundStyle(Color.ink2)
                         }
                     }
                     .tint(Color.brand)

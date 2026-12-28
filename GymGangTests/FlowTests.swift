@@ -145,8 +145,7 @@ final class FlowTests: XCTestCase {
         let workout = try workout("bench_press"), end = Date().addingTimeInterval(-60)
         workout.sortedEntries[0].sortedSets[0].isCompleted = true
         flow.begin(workout, at: end)
-        flow.draft?.scope = nil
-        flow.complete(workout, in: context)
+        flow.complete(workout, in: context, .save)
         XCTAssertEqual(try XCTUnwrap(workout.endedAt).timeIntervalSince(end), 0, accuracy: 1)
         XCTAssertNil(flow.draft)
     }
@@ -157,7 +156,7 @@ final class FlowTests: XCTestCase {
         workout.sortedEntries[0].sortedSets[0].isCompleted = true
         try context.save()
         flow.begin(workout, at: Date())
-        flow.draft?.scope = nil
+        flow.draft?.postsOnLeaving = false
         flow.suspend()
         XCTAssertTrue(flow.restore(in: context, now: Date().addingTimeInterval(300)) === workout)
         XCTAssertNil(workout.endedAt)
@@ -167,6 +166,131 @@ final class FlowTests: XCTestCase {
         XCTAssertNil(flow.restore(in: context, now: Date().addingTimeInterval(FinishFlow.grace + 5)))
         XCTAssertNotNil(workout.endedAt)
         XCTAssertNil(flow.draft)
+    }
+
+    // MARK: 两个按钮
+
+    /// 「结束」保存训练，绝不发；离开时排好的也撤回来
+    func testFinishNeverPosts() throws {
+        for hasLeft in [false, true] {
+            let outbox = signIn(), workout = try workout("bench_press")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            flow.begin(workout, at: Date())
+            XCTAssertEqual(flow.draft?.scope, .everyone)
+            if hasLeft {
+                flow.suspend()
+                XCTAssertEqual(outbox.items.map(\.isDeletion), [false], "离开时先排上")
+                XCTAssertTrue(flow.restore(in: context) === workout)
+            }
+            flow.draft?.text = "只写给自己"
+            flow.draft?.photos = [photo]
+            flow.complete(workout, in: context, .save)
+            flow.complete(workout, in: context, .share)
+            XCTAssertEqual(outbox.items.map(\.isDeletion), hasLeft ? [true] : [], "点过「结束」，再点到「结束并分享」也不发")
+            XCTAssertNotNil(workout.endedAt)
+            XCTAssertEqual(workout.note, "只写给自己")
+            XCTAssertEqual(workout.completedSets.count, 1)
+            XCTAssertNil(flow.draft)
+            // 之后再离开、再回来也不会补发
+            flow.suspend()
+            XCTAssertNil(flow.restore(in: context, now: Date().addingTimeInterval(FinishFlow.grace + 5)))
+            XCTAssertEqual(outbox.items.filter { !$0.isDeletion }, [])
+        }
+    }
+
+    /// 「结束并分享」照选的范围发一次，连点也只有一条
+    func testFinishAndSharePostsOnceToTheChosenScope() throws {
+        for scope in [MomentScope.everyone, .friends] {
+            for hasLeft in [false, true] {
+                let outbox = signIn(), workout = try workout("bench_press")
+                workout.sortedEntries[0].sortedSets[0].isCompleted = true
+                flow.begin(workout, at: Date())
+                if hasLeft {
+                    flow.suspend()
+                    XCTAssertTrue(flow.restore(in: context) === workout)
+                }
+                let id = flow.draft?.postID
+                flow.draft?.scope = scope
+                for _ in 0..<3 { flow.complete(workout, in: context, .share) }
+                XCTAssertEqual(outbox.items.map(\.scope), [scope])
+                XCTAssertEqual(outbox.items.first?.id, id, "离开时排过的用同一个编号，服务器上也只有一条")
+                XCTAssertNil(outbox.items.first?.publishAt, "马上发，不再等十分钟")
+                XCTAssertNotNil(outbox.items.first?.card)
+                XCTAssertNotNil(workout.endedAt)
+                XCTAssertNil(flow.draft)
+            }
+        }
+    }
+
+    /// 设置里关了自动发：离开不发，点「结束并分享」照样发到设置里的范围
+    func testSharingStillWorksWithAutoPostOff() throws {
+        let defaults = UserDefaults.standard, old = (defaults.object(forKey: MomentPref.autoPost), defaults.object(forKey: MomentPref.autoScope))
+        defer { defaults.set(old.0, forKey: MomentPref.autoPost); defaults.set(old.1, forKey: MomentPref.autoScope) }
+        defaults.set(false, forKey: MomentPref.autoPost)
+        defaults.set(MomentScope.friends.rawValue, forKey: MomentPref.autoScope)
+        let outbox = signIn()
+        for ending in [FinishFlow.Ending.save, .next, .share] {
+            let workout = try workout("bench_press")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            flow.begin(workout, at: Date())
+            flow.suspend()
+            XCTAssertTrue(flow.restore(in: context) === workout)
+            XCTAssertTrue(outbox.items.isEmpty, "离开时不排队")
+            flow.complete(workout, in: context, ending)
+            XCTAssertNotNil(workout.endedAt)
+            XCTAssertEqual(outbox.items.map(\.scope), ending == .share ? [.friends] : [])
+        }
+    }
+
+    /// 没登录：怎么点都只保存；登录好了才能发
+    func testSignedOutOnlySaves() throws {
+        let outbox = signIn()
+        flow.isSignedIn = { false }
+        for ending in [FinishFlow.Ending.save, .share, .next] {
+            let workout = try workout("bench_press")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            flow.begin(workout, at: Date())
+            flow.suspend()
+            XCTAssertTrue(flow.restore(in: context) === workout)
+            flow.complete(workout, in: context, ending)
+            XCTAssertNotNil(workout.endedAt)
+            XCTAssertTrue(outbox.items.isEmpty)
+        }
+        let workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        flow.begin(workout, at: Date())
+        XCTAssertEqual(flow.draft?.isAutomatic, false)
+        flow.isSignedIn = { true }
+        flow.signedIn()
+        XCTAssertEqual(flow.draft?.isAutomatic, true)
+        flow.complete(workout, in: context, .share)
+        XCTAssertEqual(outbox.items.count, 1)
+    }
+
+    /// 没网：先存在手机里，重新打开 App 还在
+    func testOfflineShareWaitsInTheOutbox() throws {
+        let file = "test-outbox-\(UUID().uuidString).json", outbox = signIn(), offline = MomentOutbox(file: file)
+        XCTAssertTrue(outbox.items.isEmpty)
+        offline.userID = { "nobody" }
+        flow.outbox = offline
+        let workout = try workout("bench_press")
+        workout.sortedEntries[0].sortedSets[0].isCompleted = true
+        flow.begin(workout, at: Date())
+        flow.draft?.text = "没网也要发"
+        flow.complete(workout, in: context, .share)
+        XCTAssertNotNil(workout.endedAt)
+        XCTAssertEqual(MomentOutbox(file: file).items.map(\.text), ["没网也要发"])
+        XCTAssertNil(MomentOutbox(file: file).items.first?.failure)
+    }
+
+    /// 更新 App 前存下的总结：范围是空的，那时表示不发
+    func testOldDraftsKeepTheirChoice() throws {
+        let id = UUID().uuidString
+        func old(_ scope: String) throws -> FinishFlow.Draft {
+            try JSONDecoder().decode(FinishFlow.Draft.self, from: Data(#"{"workoutID":"\#(id)","postID":"\#(id)","endedAt":0,"text":"","photos":[],"isScheduled":false,"isSettled":false\#(scope)}"#.utf8))
+        }
+        XCTAssertFalse(try old("").isAutomatic)
+        XCTAssertTrue(try old(#","scope":"friends""#).isAutomatic)
     }
 
     // MARK: 自动发
@@ -186,7 +310,7 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(workout.note, "膝盖有点疼")
     }
 
-    /// 没点「完成」就离开，写的字和照片不发；点了才发
+    /// 没点按钮就离开，写的字和照片不发；点了「结束并分享」才发
     func testOnlyConfirmedWordsArePosted() throws {
         let outbox = signIn(), workout = try workout("bench_press")
         workout.sortedEntries[0].sortedSets[0].isCompleted = true
@@ -201,14 +325,14 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(flow.restore(in: context) === workout)
         XCTAssertEqual(flow.draft?.text, "今天很顺", "回来还能接着写")
         XCTAssertEqual(outbox.items.map(\.text), [""])
-        flow.complete(workout, in: context)
+        flow.complete(workout, in: context, .share)
         XCTAssertEqual(outbox.items.map(\.text), ["今天很顺"])
         XCTAssertEqual(outbox.items.map(\.photos), [[photo]])
         XCTAssertNil(outbox.items[0].publishAt)
         XCTAssertEqual(workout.note, "膝盖有点疼\n今天很顺")
     }
 
-    /// 总结还开着就开始下一次训练，也不算点过「完成」
+    /// 总结还开着就开始下一次训练，也不算点过「结束并分享」
     func testStartingAnotherWorkoutPostsOnlyTheCard() throws {
         let outbox = signIn()
         for hasName in [false, true] {
@@ -218,7 +342,7 @@ final class FlowTests: XCTestCase {
             flow.begin(workout, at: Date())
             flow.draft?.text = "写了一半"
             flow.draft?.photos = [photo]
-            flow.complete(workout, in: context, isConfirmed: false)
+            flow.complete(workout, in: context, .next)
             XCTAssertEqual(outbox.items.map(\.text), hasName ? [""] : [], "没确认过名字的不发")
             XCTAssertEqual(outbox.items.flatMap(\.photos), [])
             XCTAssertEqual(workout.note, "写了一半", "写的留在训练记录里")
@@ -235,8 +359,7 @@ final class FlowTests: XCTestCase {
             flow.begin(workout, at: Date())
             flow.draft?.text = "先写一点"
             flow.draft?.text = text
-            flow.draft?.scope = nil
-            flow.complete(workout, in: context)
+            flow.complete(workout, in: context, .save)
             XCTAssertEqual(workout.note, note, text)
         }
     }
@@ -253,9 +376,8 @@ final class FlowTests: XCTestCase {
         flow.postDeleted(id)
         flow.suspend()
         XCTAssertEqual(outbox.items.map(\.isDeletion), [true])
-        XCTAssertNil(flow.draft?.scope)
-        flow.draft?.scope = .everyone
-        flow.complete(workout, in: context)
+        XCTAssertEqual(flow.draft?.isAutomatic, false)
+        flow.complete(workout, in: context, .share)
         XCTAssertEqual(outbox.items.map(\.isDeletion), [true, false])
         XCTAssertNotEqual(outbox.items[1].id, id, "服务器不再收删掉的编号")
     }
@@ -272,24 +394,24 @@ final class FlowTests: XCTestCase {
         flow.postEdited(item.id)
         flow.suspend()
         XCTAssertTrue(flow.restore(in: context) === workout)
-        flow.complete(workout, in: context)
+        flow.complete(workout, in: context, .share)
         XCTAssertEqual(outbox.items.map(\.text), ["只给朋友"])
         XCTAssertEqual(outbox.items.map(\.scope), [.friends])
         XCTAssertNotNil(workout.endedAt)
     }
 
-    /// 改成不发，再改回来，用新的编号
+    /// 说了不发，再点「结束并分享」，用新的编号
     func testChangingMindTwice() throws {
         let outbox = signIn(), workout = try workout("bench_press")
         workout.sortedEntries[0].sortedSets[0].isCompleted = true
         flow.begin(workout, at: Date())
         flow.suspend()
         let first = try XCTUnwrap(outbox.items.first?.id)
-        flow.draft?.scope = nil
+        flow.draft?.postsOnLeaving = false
         flow.suspend()
         XCTAssertEqual(outbox.items.map(\.isDeletion), [true])
         flow.draft?.scope = .friends
-        flow.complete(workout, in: context)
+        flow.complete(workout, in: context, .share)
         XCTAssertEqual(outbox.items.map(\.isDeletion), [true, false])
         XCTAssertNotEqual(outbox.items[1].id, first)
     }
