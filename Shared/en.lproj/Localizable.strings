@@ -325,6 +325,7 @@
 "体重（%@）" = "Weight (%@)";
 "你已登录账号，替换后云端和其他设备上的记录也会跟着变成备份里的样子；只想改这台手机的话，请先退出登录。" = "You’re signed in, so records in the cloud and on your other devices will also change to match the backup. To change only this iPhone, sign out first.";
 "你换过的动作会丢失。" = "Exercises you swapped will be lost.";
+"你没有登录，这次替换只影响这台手机。重新登录后会和云端合并，备份里没有的记录会回来，两边不一样的以云端为准。" = "You’re signed out, so this changes only this iPhone. When you sign in again, your records will be merged with the cloud. Records missing from the backup will come back, and where the two differ, the cloud version is kept.";
 "你的 1RM（%@）" = "Your 1RM (%@)";
 "使用中" = "Active";
 "使用当前位置（另有 %@ 个候选）" = "Current position (%@ other {1|match|matches})";

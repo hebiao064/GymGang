@@ -73,6 +73,9 @@ struct SyncState: Codable, Equatable, Sendable {
     var isBackedUp = false
     /// 其他设备上没练完的训练，不写进数据库，等用户决定要不要接着练
     var drafts: [String: Draft] = [:]
+    /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的。
+    /// 以后再加内容也要能为空，否则升级后旧进度整份读不出来
+    var tracksReplace: Bool?
 
     var optional: Set<SyncKind> { Set(grants.keys.compactMap(SyncKind.init)) }
 
@@ -126,6 +129,7 @@ struct SyncEngine: Sendable {
     func run(_ state: inout SyncState, preferences: [String: Data], receives: Bool = true) async throws -> SyncResult {
         let store = Self.storeID(container)
         if state.storeID != store { state.restart(); state.storeID = store }
+        state.tracksReplace = true
         let needsCheck = state.checkedAt.map { abs(now().timeIntervalSince($0)) > Self.checkInterval } ?? true
         if receives, needsCheck || state.appVersion != appVersion {
             if !state.skipped.isEmpty {

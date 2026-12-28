@@ -56,9 +56,10 @@ enum AccountFiles {
     static func read<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
         (try? Data(contentsOf: folder.appending(path: name))).flatMap { try? JSONDecoder().decode(type, from: $0) }
     }
-    static func write(_ value: some Encodable, _ name: String) {
+    @discardableResult
+    static func write(_ value: some Encodable, _ name: String) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? JSONEncoder().encode(value).write(to: folder.appending(path: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return (try? JSONEncoder().encode(value).write(to: folder.appending(path: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
     static func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: name).path) }
     static func delete(_ name: String) { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
