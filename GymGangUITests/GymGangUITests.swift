@@ -641,8 +641,10 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '自己顶一下'")).firstMatch.waitForExistence(timeout: wait))
         snap("commented")
         app.buttons["删除"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["删除这条动态？"].waitForExistence(timeout: wait))
         snap("delete")
-        app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.last?.tap()
+        // 动态下面也有一个小的「删除」，确认框里的是大的
+        app.buttons.matching(NSPredicate(format: "label == '删除'")).allElementsBoundByIndex.first { $0.frame.width > 100 }?.tap()
         XCTAssertTrue(app.staticTexts[words].waitForNonExistence(timeout: wait))
     }
 }

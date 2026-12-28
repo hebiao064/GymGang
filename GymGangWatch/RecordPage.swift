@@ -179,7 +179,7 @@ private struct ValueTile: View {
     private var step: Double { field.step(mode, unit: unit, isBarbell: isBarbell) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: -5) {
             Text(field.text(values, unit: unit))
                 .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
                 .lineLimit(1)

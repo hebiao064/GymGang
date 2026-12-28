@@ -389,7 +389,7 @@ private struct TrainingView: View {
     private func finish(at date: Date) {
         TrainingKeyboard.hide()
         SetStopwatch.shared.cancel()
-        VoiceLogger.shared.cancel()
+        VoiceLogger.shared.stop()
         timer.stop()
         // 真正的保存在总结页里做，那时本页已不再读取会被删除的组
         FinishFlow.shared.begin(workout, at: date)
@@ -397,7 +397,7 @@ private struct TrainingView: View {
 
     private func discard() {
         SetStopwatch.shared.cancel()
-        VoiceLogger.shared.cancel()
+        VoiceLogger.shared.stop()
         timer.stop()
         session.pendingDiscard = workout
         session.presented = nil

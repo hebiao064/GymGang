@@ -110,10 +110,10 @@ struct RootView: View {
             VoiceLogger.shared.home = run
             finishOrResume()
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in if opensWorkout { openWorkout() } }
         .onChange(of: phase) {
             // 回到前台时顺延过期的计划，退到后台时更新小组件和手表
             if phase == .active {
-                if opensWorkout { openWorkout() }
                 finishOrResume()
                 ProgramService.sync(in: context)
                 AccountStore.shared.resume()
@@ -160,7 +160,7 @@ struct RootView: View {
     }
 
     private func openWorkout() {
-        // 不看 phase：启动任务里拿到的可能是旧值，会一直等不到「变成前台」
+        // 不看 phase：启动任务里拿到的可能是旧值，变化的先后也和这里判断的状态对不上，会一直等不到「变成前台」
         opensWorkout = UIApplication.shared.applicationState != .active
         if !opensWorkout { session.presented = context.activeWorkout }
     }

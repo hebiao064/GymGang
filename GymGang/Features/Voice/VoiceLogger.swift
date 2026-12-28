@@ -85,7 +85,7 @@ final class VoiceLogger {
     @ObservationIgnored private var pending: (() -> Void)?
     @ObservationIgnored private var undoTask: Task<Void, Never>?
     /// 等用户确认时，今天的训练已经改好的部分
-    @ObservationIgnored private var doneToday: Note?
+    @ObservationIgnored private(set) var doneToday: Note?
     /// 刚问了什么。用户接着说的话要和上一句合起来理解。
     @ObservationIgnored private var asked: (said: String, question: String, at: Date)?
     /// 刚加的或在训练页上选中的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
@@ -515,6 +515,12 @@ final class VoiceLogger {
         if case .idle = phase { return }
         // 不改计划，今天已经改好的留着
         if case .confirm = phase { return decline() }
+        stop()
+    }
+
+    /// 训练结束或放弃时，不管说到哪一步都收起来
+    func stop() {
+        if case .idle = phase { return }
         source.close(nil)
         dismiss()
     }

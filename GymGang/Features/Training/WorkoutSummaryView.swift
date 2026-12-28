@@ -141,7 +141,7 @@ struct WorkoutSummaryView: View {
 
     private func complete() {
         TrainingKeyboard.hide()
-        VoiceLogger.shared.cancel()
+        VoiceLogger.shared.stop()
         flow.complete(workout, in: context)
         onClose()
     }

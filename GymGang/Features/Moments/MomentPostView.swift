@@ -35,10 +35,6 @@ struct MomentPostView: View {
         .padding(.top, 16)
         .padding(.bottom, 14)
         .overlay(alignment: .bottom) { Color.hairline.frame(height: 1) }
-        .confirmationDialog(tr("删除这条动态？"), isPresented: $isDeleting, titleVisibility: .visible) {
-            Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post) } }
-            Button(tr("取消"), role: .cancel) {}
-        } message: { if post.card != nil { Text(tr("训练记录还在，只删掉朋友圈里的这条。")) } }
         .momentReport($reporting)
         .fullScreenCover(item: $shown) { PhotoViewer(photos: post.photos, postID: post.id, page: $0.id) }
         .accessibilityElement(children: .contain)
@@ -53,6 +49,10 @@ struct MomentPostView: View {
             if isMine {
                 Button(tr("编辑")) { composing = MomentCompose(post) }.padding(.leading, 6).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
                 Button(tr("删除")) { isDeleting = true }.frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                    .confirmationDialog(tr("删除这条动态？"), isPresented: $isDeleting, titleVisibility: .visible) {
+                        Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post) } }
+                        Button(tr("取消"), role: .cancel) {}
+                    } message: { if post.card != nil { Text(tr("训练记录还在，只删掉朋友圈里的这条。")) } }
             }
             Spacer(minLength: 4)
             Button { withAnimation(.easeOut(duration: 0.18)) { isActing.toggle() } } label: {

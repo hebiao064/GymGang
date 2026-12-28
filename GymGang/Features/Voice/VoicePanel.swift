@@ -107,9 +107,9 @@ struct VoicePanel: View {
                     .padding(.top, 18)
                     .padding(.bottom, 14)
                     .frame(maxWidth: 520)
-                    .background(Color.page, in: .rect(cornerRadius: 34))
+                    // 影子只给底板，不然里面的气泡和按钮也会各自投影，看着发灰
+                    .background { RoundedRectangle(cornerRadius: 34).fill(Color.page).shadow(color: .black.opacity(0.2), radius: 22, y: 12) }
                     .overlay { RoundedRectangle(cornerRadius: 34).strokeBorder(Color.hairline) }
-                    .shadow(color: .black.opacity(0.2), radius: 22, y: 12)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -149,6 +149,7 @@ struct VoicePanel: View {
             .padding(.top, 6)
         case .confirm(let change):
             mine
+            if let note = logger.doneToday { reply(note.answer) }
             PlanChangeList(change: change)
             HStack(spacing: 10) {
                 button(tr("不改")) { logger.decline() }
