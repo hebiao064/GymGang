@@ -343,25 +343,135 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
+    /// 动作库打开就是全部动作，点一下就进详情
     @MainActor
     func testExerciseDetail() {
         let app = launch("-tab", "1")
-        // 胸里练得最多的在最上面
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS '杠铃卧推'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: wait))
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["全部"].isSelected)
+        XCTAssertTrue(app.buttons["全部器械"].isSelected)
         snap("library")
-        let all = app.buttons["allExercises"]
-        for _ in 0..<5 where !(all.exists && all.isHittable) { app.swipeUp() }
-        all.tap()
-        let listed = app.staticTexts["杠铃卧推"]
-        XCTAssertTrue(app.navigationBars["动作"].waitForExistence(timeout: wait))
-        XCTAssertTrue(listed.waitForExistence(timeout: wait))
-        listed.tap()
-        XCTAssertTrue(app.buttons["图表"].waitForExistence(timeout: wait))
+        tap(card(app, "杠铃卧推"), until: app.buttons["图表"])
         app.buttons["图表"].tap()
         XCTAssertTrue(app.staticTexts["个人纪录"].waitForExistence(timeout: wait))
         XCTAssertTrue(app.staticTexts["估算 1RM 趋势（kg）"].exists)
         snap("detail")
+    }
+
+    /// 动作库里的一张动作卡片
+    @MainActor
+    private func card(_ app: XCUIApplication, _ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+
+    /// 滚到最后一个动作，不被话筒和标签栏挡住；右边的索引能跳
+    @MainActor
+    func testLibraryScrollsToTheEnd() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        app.buttons["跳到其他"].tap()
+        let last = app.buttons.matching(NSPredicate(format: "label CONTAINS '战绳'")).firstMatch
+        for _ in 0..<6 where !last.exists { app.swipeUp() }
+        app.swipeUp()
+        app.swipeUp()
+        sleep(1)
+        snap("library-end")
+        let cards = app.buttons.matching(NSPredicate(format: "identifier == 'exerciseCard'")).allElementsBoundByIndex.map(\.frame)
+        let bottom = cards.map(\.maxY).max() ?? 0
+        XCTAssertGreaterThan(cards.count, 0)
+        XCTAssertLessThanOrEqual(bottom, app.buttons["mic"].firstMatch.frame.minY, "最后一行在话筒上面")
+    }
+
+    /// 换部位、选器械、进详情再回来、搜索再清掉：选的和位置都不变
+    @MainActor
+    func testLibraryKeepsPlaceAndFilter() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        tap(app.buttons["背"], until: app.buttons["背阔肌"])
+        XCTAssertTrue(app.buttons["背"].isSelected)
+        XCTAssertFalse(card(app, "杠铃卧推").exists)
+        snap("library-back")
+        app.buttons["哑铃"].tap()
+        XCTAssertTrue(card(app, "哑铃划船").waitForExistence(timeout: wait))
+        XCTAssertFalse(card(app, "杠铃划船").exists)
+        snap("library-back-dumbbell")
+        app.buttons["全部器械"].tap()
+        XCTAssertTrue(card(app, "杠铃划船").waitForExistence(timeout: wait))
+
+        app.swipeUp()
+        sleep(1)
+        let shown = app.buttons.matching(identifier: "exerciseCard").allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 250 }
+        guard let shown else { return XCTFail("没有动作") }
+        let name = shown.label, frame = shown.frame, same = app.buttons.matching(NSPredicate(format: "identifier == 'exerciseCard' AND label == %@", name)).firstMatch
+        tap(same, until: app.buttons["图表"])
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(same.waitForExistence(timeout: wait))
+        sleep(1)
+        XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 1, "从详情回来还在原处")
+        XCTAssertTrue(app.buttons["背"].isSelected)
+
+        let search = app.textFields["librarySearch"]
+        search.tap()
+        search.typeText("wotui")
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait), "搜索时不管选的部位")
+        snap("library-search")
+        app.buttons["清除搜索"].tap()
+        XCTAssertTrue(same.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["背"].isSelected)
+        sleep(1)
+        XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 1, "清掉搜索还在原处")
+    }
+
+    /// 长按收藏、常用、搜不到时新建
+    @MainActor
+    func testLibraryFavoriteRecentAndCreate() {
+        let app = launch("-tab", "1")
+        XCTAssertTrue(card(app, "暂停卧推").waitForExistence(timeout: wait))
+        card(app, "暂停卧推").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["收藏"].firstMatch.waitForExistence(timeout: wait))
+        app.collectionViews.buttons["收藏"].firstMatch.tap()
+        XCTAssertTrue(app.collectionViews.buttons["收藏"].firstMatch.waitForNonExistence(timeout: wait))
+        app.buttons["收藏"].firstMatch.tap()
+        XCTAssertTrue(card(app, "杠铃卧推").waitForNonExistence(timeout: wait))
+        XCTAssertTrue(card(app, "暂停卧推").exists)
+        app.buttons["常用"].tap()
+        XCTAssertTrue(card(app, "练得最多").waitForExistence(timeout: wait))
+        snap("library-recent")
+
+        let search = app.textFields["librarySearch"]
+        search.tap()
+        search.typeText("qqq")
+        let create = app.buttons["新建「qqq」"]
+        XCTAssertTrue(create.waitForExistence(timeout: wait))
+        snap("library-not-found")
+        tap(create, until: app.navigationBars["新建动作"])
+        app.navigationBars["新建动作"].buttons["保存"].tap()
+        XCTAssertTrue(card(app, "qqq").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["胸"].isSelected, "新建完就在它的部位里")
+        XCTAssertTrue(card(app, "qqq").isHittable)
+        snap("library-created")
+        app.buttons["全部"].tap()
+        XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
+        sleep(1)
+        XCTAssertTrue(card(app, "杠铃卧推").isHittable, "只滚过去一次，之后换部位都从头看")
+    }
+
+    /// 英文、大字号：不截断、不重叠，靠看截图
+    @MainActor
+    func testLibraryLooks() {
+        for (name, args) in [("en", ["-appLanguage", "en"]), ("large", ["-appLanguage", "zh", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]), ("en-large", ["-appLanguage", "en", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"])] {
+            let app = XCUIApplication(), english = name.hasPrefix("en")
+            app.launchArguments = ["-demo", "YES", "-tab", "1"] + args
+            app.launch()
+            XCTAssertTrue(app.buttons["exerciseCard"].firstMatch.waitForExistence(timeout: wait))
+            sleep(2)
+            snap("library-\(name)")
+            app.buttons[english ? "Legs" : "腿"].tap()
+            XCTAssertTrue(app.buttons[english ? "Quads" : "股四头"].waitForExistence(timeout: wait))
+            sleep(2)
+            snap("library-\(name)-legs")
+            app.buttons[english ? "Frequent" : "常用"].tap()
+            sleep(2)
+            snap("library-\(name)-recent")
+        }
     }
 
     /// 内置计划 → 启用 → 替换正在进行的计划 → 进入新计划

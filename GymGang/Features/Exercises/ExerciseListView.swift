@@ -29,12 +29,6 @@ struct ExerciseListView: View {
     private let onPick: ((Exercise) -> Void)?
 
     init(onPick: ((Exercise) -> Void)? = nil) { self.onPick = onPick }
-    /// 从动作库进来：先看某个肌群，或者直接开始搜
-    init(muscle: Muscle?, searches: Bool = false) {
-        onPick = nil
-        if let muscle { _category = State(initialValue: .muscle(muscle, nil)) }
-        _searching = State(initialValue: searches)
-    }
 
     private var isSearching: Bool { !ExerciseSearch.words(search).isEmpty }
 
@@ -287,7 +281,7 @@ private struct ExerciseCard: View {
     }
 }
 
-private struct CardButtonStyle: ButtonStyle {
+struct CardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.6 : 1)
@@ -296,7 +290,7 @@ private struct CardButtonStyle: ButtonStyle {
 }
 
 /// 右侧器材索引，点按或上下滑动跳转
-private struct EquipmentIndex: View {
+struct EquipmentIndex: View {
     let items: [(id: String, letter: String, title: String)]
     let jump: (String) -> Void
     @State private var current: String?
@@ -333,7 +327,7 @@ private struct EquipmentIndex: View {
         )
         .sensoryFeedback(.selection, trigger: current) { _, new in new != nil }
         .accessibilityRepresentation {
-            VStack { ForEach(items, id: \.id) { item in Button(tr("跳到\(item.title)")) { jump(item.id) } } }
+            VStack(spacing: 0) { ForEach(items, id: \.id) { item in Button(tr("跳到\(item.title)")) { jump(item.id) }.buttonStyle(.plain).frame(width: 28, height: rowHeight) } }
         }
     }
 }

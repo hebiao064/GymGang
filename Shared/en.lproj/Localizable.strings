@@ -2288,7 +2288,6 @@
 "从相册选" = "Choose from library";
 "加照片" = "Add photos";
 "去掉这张照片" = "Remove photo";
-"手臂" = "Arms";
 "把常练的动作存成模板，下次一点就能开始。" = "Save the exercises you do often as a template and start with one tap.";
 "管理全部模板" = "Manage templates";
 "第 %@ 周，已完成 %@ / %@ 次" = "Week %@, %@ / %@ workouts done";
@@ -2508,9 +2507,10 @@
 "我的##templates" = "Mine";
 "动作库" = "Exercises";
 "搜索动作" = "Search exercises";
+"清除搜索" = "Clear search";
+"全部器械" = "All equipment";
+"看全部器械" = "Show all equipment";
 "部位" = "Muscle group";
-"%@的动作" = "%@ exercises";
-"看全部" = "See all";
 "练得最多" = "Most trained";
 "其他##muscle" = "Other";
 "看看朋友这一周练了哪几天，互相打气。训练不需要登录。" = "See which days your friends trained this week and cheer each other on. You don’t need to sign in to train.";
