@@ -110,6 +110,19 @@ final class WeightStepTests: XCTestCase {
         XCTAssertEqual(WeightStep.read("bench_press:10,坏的,squat:x,row:0,ohp:2.5"), ["bench_press": 10, "ohp": 2.5])
     }
 
+    /// 模板和计划里键盘上的加减，和训练中一样
+    func testTemplatesUseTheSameStep() throws {
+        let bench = try exercise("bench_press"), key = WeightStep.key(isPounds: true), saved = UserDefaults.standard.string(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(SetKeyboard.step(.weight, .weightReps, .lb, bench), 10)
+        XCTAssertEqual(SetKeyboard.step(.weight, .weightReps, .lb, try exercise("lat_pulldown")), 5)
+        XCTAssertEqual(SetKeyboard.step(.weight, .weightReps, .lb, nil), 5)
+        WeightStep.choose(20, for: bench, unit: .lb)
+        XCTAssertEqual(SetKeyboard.step(.weight, .weightReps, .lb, bench), 20)
+        XCTAssertEqual(SetKeyboard.step(.count, .weightReps, .lb, bench), 1, "次数还是一下 1 个")
+    }
+
     // MARK: 加减
 
     func testNudge() throws {

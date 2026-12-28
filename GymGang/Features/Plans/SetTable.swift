@@ -206,7 +206,7 @@ struct SetKeyboard: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .keyboard) {
             if let cell = focus.wrappedValue, let editing, editing.item.wrappedValue.sets.indices.contains(cell.set) {
-                let mode = editing.exercise?.mode ?? .weightReps, step = Self.step(cell.field, mode, unit), text = step.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "en_US")))
+                let mode = editing.exercise?.mode ?? .weightReps, step = Self.step(cell.field, mode, unit, editing.exercise), text = PlateRack.text(step)
                 Button("−\(text)") { change(cell, editing, by: -step) }.accessibilityLabel(tr("减 \(text)"))
                 Button("+\(text)") { change(cell, editing, by: step) }.accessibilityLabel(tr("加 \(text)"))
                 Spacer()
@@ -221,9 +221,10 @@ struct SetKeyboard: ToolbarContent {
         }
     }
 
-    static func step(_ field: SetCell.Field, _ mode: TrackingMode, _ unit: WeightUnit) -> Double {
+    /// 重量和训练中用同一个刻度：用户给这个动作选过的，没选过就是它的默认值
+    static func step(_ field: SetCell.Field, _ mode: TrackingMode, _ unit: WeightUnit, _ exercise: Exercise?) -> Double {
         switch field {
-        case .weight: unit == .kg ? 2.5 : 5
+        case .weight: exercise?.step(unit) ?? LoadStep.standard(isPounds: unit == .lb, isJin: unit == .jin)
         case .count: mode.usesReps ? 1 : 5
         case .distance: 0.5
         }
@@ -233,7 +234,7 @@ struct SetKeyboard: ToolbarContent {
         var item = editing.item.wrappedValue
         let mode = editing.exercise?.mode ?? .weightReps
         switch cell.field {
-        case .weight: item.sets[cell.set].weightKg = min(2000, unit.toKg(max(0, unit.fromKg(item.loaded(unit, for: editing.exercise).sets[cell.set].weightKg) + step)))
+        case .weight: item.sets[cell.set].weightKg = min(2000, unit.toKg(LoadStep.moved(unit.fromKg(item.loaded(unit, for: editing.exercise).sets[cell.set].weightKg), up: step > 0, step: abs(step))))
         case .count where mode.usesReps: item.sets[cell.set].reps = min(999, max(1, item.sets[cell.set].reps + Int(step)))
         case .count: item.sets[cell.set].durationSeconds = min(7200, max(5, item.sets[cell.set].durationSeconds + Int(step)))
         case .distance: item.sets[cell.set].distanceMeters = min(1_000_000, max(0, item.sets[cell.set].distanceMeters + step * 1000))
