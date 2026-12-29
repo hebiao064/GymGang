@@ -9,6 +9,8 @@ struct StageCard<Content: View, Action: View>: View {
     /// 人偶高出卡片多少
     var rise: CGFloat = 0
     var minHeight: CGFloat = 196
+    /// 人偶循环做动作
+    var moves = false
     @ViewBuilder var content: Content
     @ViewBuilder var action: Action
 
@@ -21,7 +23,7 @@ struct StageCard<Content: View, Action: View>: View {
         .padding(14)
         .padding(.bottom, 2)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
-        .background(alignment: .topTrailing) { ExerciseFigure(subject, load: load, width: figure, height: figure * 0.86).offset(x: 6, y: -rise) }
+        .background(alignment: .topTrailing) { ExerciseFigure(subject, load: load, width: figure, height: figure * 0.86, moves: moves).offset(x: 6, y: -rise) }
         .background {
             Surface(color: .fill2, radius: 18)
                 .overlay(alignment: .topTrailing) { BigPlate().frame(width: figure * 1.12, height: figure * 1.12).offset(x: figure * 0.2, y: -figure * 0.1) }
@@ -31,8 +33,8 @@ struct StageCard<Content: View, Action: View>: View {
     }
 }
 extension StageCard where Action == EmptyView {
-    init(subject: MotionSubject?, load: GearLoad? = nil, figure: CGFloat = 214, rise: CGFloat = 0, minHeight: CGFloat = 196, @ViewBuilder content: () -> Content) {
-        self.init(subject: subject, load: load, figure: figure, rise: rise, minHeight: minHeight, content: content) { EmptyView() }
+    init(subject: MotionSubject?, load: GearLoad? = nil, figure: CGFloat = 214, rise: CGFloat = 0, minHeight: CGFloat = 196, moves: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(subject: subject, load: load, figure: figure, rise: rise, minHeight: minHeight, moves: moves, content: content) { EmptyView() }
     }
 }
 

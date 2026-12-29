@@ -1,26 +1,38 @@
 import ImageIO
 import SwiftUI
 
-/// 动作的小缩略图：自定义图片优先，其次是示范的封面姿势，都没有就显示目标肌群
-struct ExerciseThumb: View {
-    let exercise: Exercise?
-    var size: CGFloat = 56
+/// 示范的封面图。moves：画好以后就地循环做动作，只给动作库和挑动作的列表用，别处的小图不动
+private struct MotionPicture: View {
+    let subject: MotionSubject, size: CGSize, moves: Bool
     @Environment(\.self) private var environment
     @State private var drawn: (key: String, image: UIImage)?
 
     var body: some View {
+        // 开了「减弱动态效果」就和以前一样是静图
+        let moves = moves && !environment.accessibilityReduceMotion, colors = MotionColors(environment)
+        let key = MotionThumbs.key(subject, size: size, scale: environment.displayScale, colors: colors, moves: moves)
+        let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key)
+        Group {
+            if moves { MotionTile(subject: subject, cover: image, colors: colors, size: size) } else if let image { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
+        }
+        .task(id: key) {
+            guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, scale: environment.displayScale, colors: colors, moves: moves) else { return }
+            drawn = (key, image)
+        }
+    }
+}
+
+/// 动作的小缩略图：自定义图片优先，其次是示范的封面姿势，都没有就显示目标肌群
+struct ExerciseThumb: View {
+    let exercise: Exercise?
+    var size: CGFloat = 56
+    var moves = false
+    @Environment(\.self) private var environment
+
+    var body: some View {
         let subject = exercise.flatMap { $0.imageData == nil ? MotionSubject($0) : nil }
         Group {
-            if let subject {
-                let square = CGSize(width: size, height: size), key = MotionThumbs.key(subject, size: square, environment: environment)
-                Group {
-                    if let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key) { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
-                }
-                .task(id: key) {
-                    guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: square, environment: environment) else { return }
-                    drawn = (key, image)
-                }
-            } else if let exercise, let image = ThumbCache.image(for: exercise, size: size, environment: environment) {
+            if let subject { MotionPicture(subject: subject, size: CGSize(width: size, height: size), moves: moves) } else if let exercise, let image = ThumbCache.image(for: exercise, size: size, environment: environment) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
                 Image(systemName: "dumbbell").font(.system(size: size * 0.36)).foregroundStyle(.secondary)
@@ -38,24 +50,14 @@ struct ExerciseFigure: View {
     let subject: MotionSubject?
     var load: GearLoad?
     let size: CGSize
-    @Environment(\.self) private var environment
-    @State private var drawn: (key: String, image: UIImage)?
+    private let moves: Bool
 
-    init(_ subject: MotionSubject?, load: GearLoad? = nil, width: CGFloat, height: CGFloat) { (self.subject, self.load, size) = (subject, load, CGSize(width: width, height: height)) }
+    init(_ subject: MotionSubject?, load: GearLoad? = nil, width: CGFloat, height: CGFloat, moves: Bool = false) { (self.subject, self.load, size, self.moves) = (subject, load, CGSize(width: width, height: height), moves) }
     init(_ exercise: Exercise?, load: GearLoad? = nil, width: CGFloat, height: CGFloat) { self.init(exercise.flatMap { MotionSubject($0) }, load: load, width: width, height: height) }
 
     var body: some View {
         Group {
-            if let subject {
-                let key = MotionThumbs.key(subject, size: size, environment: environment)
-                Group {
-                    if let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key) { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
-                }
-                .task(id: key) {
-                    guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, environment: environment) else { return }
-                    drawn = (key, image)
-                }
-            } else if let load { GearView(load: load, height: size.height * 0.42).frame(maxWidth: size.width * 0.8) }
+            if let subject { MotionPicture(subject: subject, size: size, moves: moves) } else if let load { GearView(load: load, height: size.height * 0.42).frame(maxWidth: size.width * 0.8) }
         }
         .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)
@@ -65,30 +67,36 @@ struct ExerciseFigure: View {
     /// 导出图片时用：先画好再排版
     static func image(_ subject: MotionSubject?, width: CGFloat, height: CGFloat, environment: EnvironmentValues) async -> UIImage? {
         guard let subject else { return nil }
-        let size = CGSize(width: width, height: height)
-        return await MotionThumbs.image(subject, key: MotionThumbs.key(subject, size: size, environment: environment), size: size, environment: environment)
+        let size = CGSize(width: width, height: height), scale = environment.displayScale, colors = MotionColors(environment)
+        return await MotionThumbs.image(subject, key: MotionThumbs.key(subject, size: size, scale: scale, colors: colors), size: size, scale: scale, colors: colors)
     }
 }
 
 /// 示范封面图。在后台逐张画，滚过去的不画
 @MainActor
 private enum MotionThumbs {
-    private static let cache = NSCache<NSString, UIImage>()
+    /// 一整个动作库约 70 MB；日夜两套都看过时也不会一直涨
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 100 << 20
+        return cache
+    }()
     private static let queue = DispatchQueue(label: "motion-thumbs", qos: .userInitiated)
 
-    static func key(_ subject: MotionSubject, size: CGSize, environment: EnvironmentValues) -> String {
-        "\(subject.key)-\(size.width)x\(size.height)-\(environment.displayScale)-\(environment.colorScheme)\(Sharing.isOn ? "-share" : "")"
+    /// 颜色也写进去：换了外观或配色，不会拿到旧颜色的图
+    static func key(_ subject: MotionSubject, size: CGSize, scale: CGFloat, colors: MotionColors, moves: Bool = false) -> String {
+        "\(subject.key)-\(subject.hashValue)-\(size.width)x\(size.height)-\(scale)-\(colors.hashValue)\(moves ? "-moves" : "")"
     }
     static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 
-    static func image(_ subject: MotionSubject, key: String, size: CGSize, environment: EnvironmentValues) async -> UIImage? {
+    static func image(_ subject: MotionSubject, key: String, size: CGSize, scale: CGFloat, colors: MotionColors, moves: Bool = false) async -> UIImage? {
         if let hit = cached(key) { return hit }
-        let scale = environment.displayScale, colors = MotionColors(environment), width = Int(size.width * scale), height = Int(size.height * scale)
+        let width = Int(size.width * scale), height = Int(size.height * scale)
         let cancelled = CancelFlag()
         let image: CGImage? = await withTaskCancellationHandler {
             await withCheckedContinuation { done in
                 queue.async {
-                    guard !cancelled.isSet, let renderer = subject.renderer(still: true) else { return done.resume(returning: nil) }
+                    guard !cancelled.isSet, let renderer = subject.renderer(moves ? .tile : .still, isSmall: moves && MotionSubject.isSmall(width)) else { return done.resume(returning: nil) }
                     let m = renderer.motion
                     done.resume(returning: renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors))
                 }
@@ -96,7 +104,7 @@ private enum MotionThumbs {
         } onCancel: { cancelled.set() }
         guard let image else { return nil }
         let result = UIImage(cgImage: image, scale: scale, orientation: .up)
-        cache.setObject(result, forKey: key as NSString)
+        cache.setObject(result, forKey: key as NSString, cost: image.bytesPerRow * image.height)
         return result
     }
 

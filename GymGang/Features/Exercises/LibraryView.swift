@@ -109,7 +109,8 @@ struct LibraryView: View {
                 .opacity(filter.isSearching ? 0 : 1)
                 .allowsHitTesting(!filter.isSearching)
                 .accessibilityHidden(filter.isSearching)
-                if filter.isSearching { LibraryGrid(sections: filter.found(exercises), uses: uses ?? [:], leading: 14) { notFound }.id(filter.equipment) }
+                .figuresMove(!filter.isSearching)
+                if filter.isSearching { LibraryGrid(sections: filter.found(exercises), uses: uses ?? [:], leading: 14) { notFound }.id(filter.equipment).figuresMove() }
             }
         }
         .pageBackground()
@@ -343,7 +344,7 @@ private struct LibraryCard: View {
         .overlay {
             VStack(spacing: 0) {
                 Group {
-                    if exercise.imageData == nil, let subject = MotionSubject(exercise) { ExerciseFigure(subject, width: 106, height: 88) } else { ExerciseThumb(exercise: exercise, size: 72) }
+                    if exercise.imageData == nil, let subject = MotionSubject(exercise) { ExerciseFigure(subject, width: 106, height: 88, moves: true) } else { ExerciseThumb(exercise: exercise, size: 72) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 texts(name: exercise.displayName, detail: showsCount ? tr("\(use?.count ?? 0) 次") : exercise.subMuscle?.title ?? exercise.muscle.title).lineLimit(3)
@@ -390,12 +391,12 @@ private struct MostTrained: View {
             // 字大时左右放不下，图放到上面
             if typeSize > .xLarge {
                 VStack(alignment: .leading, spacing: 4) {
-                    ExerciseFigure(subject, load: load, width: 168, height: 126).frame(maxWidth: .infinity)
+                    ExerciseFigure(subject, load: load, width: 168, height: 126, moves: true).frame(maxWidth: .infinity)
                     texts
                 }
                 .card(padding: 14)
             } else {
-                StageCard(subject: subject, load: load, figure: 160, minHeight: 168) { texts.frame(maxWidth: 128, alignment: .leading) }
+                StageCard(subject: subject, load: load, figure: 160, minHeight: 168, moves: true) { texts.frame(maxWidth: 128, alignment: .leading) }
             }
         }
         .contentShape(.rect)

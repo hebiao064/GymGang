@@ -9,6 +9,17 @@ final class MotionResources: @unchecked Sendable {
 
     let device: MTLDevice, queue: MTLCommandQueue
     let body: Part
+    /// 画小图用的身体，三角形只有四分之一，看不出差别。第一次用到时算，约几毫秒
+    var smallBody: Part {
+        lock.withLock {
+            if let small { return small }
+            let part = MotionResources.simplified(body, cell: 0.015, device) ?? body
+            small = part
+            return part
+        }
+    }
+    private var small: Part?
+    private let lock = NSLock()
     /// 左右各一个
     let fists: [Part], openHands: [Part]
     let main: MTLRenderPipelineState, shadow: MTLRenderPipelineState
@@ -54,6 +65,37 @@ final class MotionResources: @unchecked Sendable {
         (self.main, self.shadow, depthOn, depthOff) = (main, shadow, on, off)
     }
 
+    /// 边长 cell 米的小格里，所有点并成最靠中间的那个。点还是原来的，只换索引
+    private static func simplified(_ part: Part, cell: Float, _ device: MTLDevice) -> Part? {
+        let count = part.vertices.length / MemoryLayout<MotionVertex>.stride, size = Int(cell * 16000), side = 65536 / size + 1
+        let vertices = part.vertices.contents().bindMemory(to: MotionVertex.self, capacity: count), indices = part.indices.contents().bindMemory(to: UInt16.self, capacity: part.count)
+        let points = (0..<count).map { V3(Float(vertices[$0].x), Float(vertices[$0].y), Float(vertices[$0].z)) + 32768 }
+        // 每个点属于第几组，每组的中心
+        var numbers: [Int: Int] = [:], sums: [SIMD4<Float>] = []
+        numbers.reserveCapacity(count / 2)
+        let groups = points.map { p -> Int in
+            let c = SIMD3<Int>(p) / size, key = (c.x * side + c.y) * side + c.z, number = numbers[key] ?? sums.count
+            if number == sums.count {
+                numbers[key] = number
+                sums.append(.zero)
+            }
+            sums[number] += SIMD4(p, 1)
+            return number
+        }
+        var nearest = [(index: UInt16, distance: Float)](repeating: (0, .infinity), count: sums.count)
+        for i in 0..<count {
+            let sum = sums[groups[i]], d = simd_distance_squared(points[i], V3(sum.x, sum.y, sum.z) / sum.w)
+            if d < nearest[groups[i]].distance { nearest[groups[i]] = (UInt16(i), d) }
+        }
+        var kept: [UInt16] = []
+        kept.reserveCapacity(part.count / 3)
+        for i in stride(from: 0, to: part.count, by: 3) {
+            let a = nearest[groups[Int(indices[i])]].index, b = nearest[groups[Int(indices[i + 1])]].index, c = nearest[groups[Int(indices[i + 2])]].index
+            if a != b, b != c, a != c { kept += [a, b, c] }
+        }
+        return device.makeBuffer(bytes: kept, length: kept.count * 2).map { Part(vertices: part.vertices, indices: $0, count: kept.count) }
+    }
+
     /// 文件格式见 Tools/Motion/bake.swift
     private static func parse(_ data: Data, _ device: MTLDevice) -> [Part]? {
         data.withUnsafeBytes { raw in
@@ -74,7 +116,7 @@ final class MotionResources: @unchecked Sendable {
 }
 
 /// 颜色，随外观和主题色变化
-struct MotionColors {
+struct MotionColors: Hashable {
     /// paper 是分享图，灰得更浅
     enum Look { case day, night, paper }
     var skin: SIMD4<Float>, shorts: SIMD4<Float>, accent: SIMD4<Float>, shadow: SIMD4<Float>
@@ -121,11 +163,18 @@ final class MotionRenderer: @unchecked Sendable {
     private let bind: [simd_float4x4]
     /// 取景要包住的点，覆盖整个动作过程
     private let extent: [V3]
+    /// 角度和比例没变就不用重算机位：要把上千个点过一遍
+    private var lastCamera: (view: V3, matrix: simd_float4x4, eye: V3)?
+    private let isSmall: Bool
 
-    /// still：只画某一刻时传时间，取景会贴得更近；highlight 的 x 为主要肌群、y 为辅助肌群，取 0 或 1
-    init(_ motion: Motion, resources: MotionResources, still: Float? = nil, highlight: (MuscleID) -> SIMD2<Float>) {
+    /// 取景：page 是详情页，包住整个动作；tile 是列表里会动的格子，也包住整个动作，只是 close 里说了缩略图画全身的还画全身；still 只画封面那一刻，贴得更近
+    enum Framing { case page, tile, still }
+
+    /// isSmall：画得小，用简化的身体；highlight 的 x 为主要肌群、y 为辅助肌群，取 0 或 1
+    init(_ motion: Motion, resources: MotionResources, framing: Framing = .page, isSmall: Bool = false, highlight: (MuscleID) -> SIMD2<Float>) {
         self.motion = motion
         self.resources = resources
+        self.isSmall = isSmall
         bind = Skeleton.bind.bones.map { $0.matrix.inverse }
         var mesh = MotionMesh()
         for (i, prop) in motion.props.enumerated() { mesh.add(prop, joint: UInt8(Bone.allCases.count + i)) }
@@ -134,7 +183,7 @@ final class MotionRenderer: @unchecked Sendable {
                 resources.device.makeBuffer(bytes: mesh.indices, length: mesh.indices.count * 2).map { MotionResources.Part(vertices: v, indices: $0, count: mesh.indices.count) }
             }
         }
-        extent = MotionRenderer.extent(motion, still: still)
+        extent = MotionRenderer.extent(motion, framing)
         withUnsafeMutableBytes(of: &uniforms.muscles) { raw in
             let m = raw.bindMemory(to: SIMD4<Float>.self)
             for id in MuscleID.allCases { let v = highlight(id); m[Int(id.rawValue)] = SIMD4(v.x, v.y, 0, 0) }
@@ -142,14 +191,14 @@ final class MotionRenderer: @unchecked Sendable {
         uniforms.light = SIMD4(simd_normalize(V3(-0.35, 1, 0.55)), 0)
     }
 
-    private static func extent(_ motion: Motion, still: Float?) -> [V3] {
+    private static func extent(_ motion: Motion, _ framing: Framing) -> [V3] {
         var points: [V3] = []
         // 每个关键姿势都要算上，起跳这种一闪而过的最高点才不会漏
-        let times = still.map { [$0] } ?? (0..<14).map { motion.duration * Float($0) / 14 } + motion.keys.indices.map(motion.time(ofKey:))
+        let times = framing == .still ? [motion.time(ofKey: motion.cover)] : (0..<14).map { motion.duration * Float($0) / 14 } + motion.keys.indices.map(motion.time(ofKey:))
         for (i, time) in times.enumerated() {
             let s = Skeleton(motion.pose(at: time))
             func around(_ p: V3, _ r: Float) { for a in 0..<3 { var d = V3.zero; d[a] = r; points += [p + d, p - d] } }
-            if let close = motion.close, still == nil || close.thumb {
+            if let close = motion.close, framing == .page || close.thumb {
                 for bone in close.bones { around(s[bone].p, close.margin) }
                 continue
             }
@@ -169,6 +218,8 @@ final class MotionRenderer: @unchecked Sendable {
 
     /// 由机位角度和画面比例算出相机位置，刚好装下整个动作
     private func camera(yaw: Float, pitch: Float, aspect: Float) -> (matrix: simd_float4x4, eye: V3) {
+        let wanted = V3(yaw, pitch, aspect)
+        if let last = lastCamera, last.view == wanted { return (last.matrix, last.eye) }
         let q = Quat.y(yaw) * .x(-pitch), inverse = q.inverse
         let tanV = tan(Float(11).rad), tanH = tanV * aspect
         let points = extent.map { inverse.act($0) }
@@ -182,6 +233,7 @@ final class MotionRenderer: @unchecked Sendable {
         let view = Frame(q: q, p: eye).matrix.inverse
         let near: Float = 0.1, far = distance + 12
         let projection = simd_float4x4(SIMD4(1 / tanH, 0, 0, 0), SIMD4(0, 1 / tanV, 0, 0), SIMD4(0, 0, far / (near - far), -1), SIMD4(0, 0, near * far / (near - far), 0))
+        lastCamera = (wanted, projection * view, eye)
         return (projection * view, eye)
     }
 
@@ -205,7 +257,7 @@ final class MotionRenderer: @unchecked Sendable {
         for pass in 0..<2 {
             encoder.setRenderPipelineState(pass == 0 ? resources.shadow : resources.main)
             encoder.setDepthStencilState(pass == 0 ? resources.depthOff : resources.depthOn)
-            draw(resources.body, encoder)
+            draw(isSmall ? resources.smallBody : resources.body, encoder)
             if let props { draw(props, encoder) }
             for i in 0..<2 { draw(pose.arms[i].open ? resources.openHands[i] : resources.fists[i], encoder) }
         }
