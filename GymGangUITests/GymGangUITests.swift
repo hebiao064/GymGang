@@ -387,6 +387,48 @@ final class GymGangUITests: XCTestCase {
         snap("voice-answer")
     }
 
+    /// 听成「开启连背」也直接开始练背日；拿不准时问一句，自己接着听，说「对」就开始
+    @MainActor
+    func testVoiceStartsMisheardTemplate() {
+        var app = launch("-idle", "YES", "-say", "开启连背")
+        let microphone = app.buttons["mic"].firstMatch
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        microphone.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == '开启连背'")).firstMatch.waitForExistence(timeout: 10) || app.staticTexts["setTitle"].exists)
+        snap("home-misheard")
+        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '练背日，训练时长'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        usleep(1_500_000)
+        snap("home-started")
+
+        app.terminate()
+        app = launch("-idle", "YES", "-say", "年背|对")
+        XCTAssertTrue(app.buttons["mic"].firstMatch.waitForExistence(timeout: wait))
+        app.buttons["mic"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["开始练背日"].firstMatch.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.staticTexts["开始「练背日」？"].exists)
+        snap("home-ask")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '练背日，训练时长'")).firstMatch.waitForExistence(timeout: wait))
+    }
+
+    /// 没听懂：写出听成了什么，点下面的一个就开始
+    @MainActor
+    func testVoiceMissOffersChoices() {
+        let app = launch("-idle", "YES", "-noModel", "YES", "-say", "开启背连")
+        let microphone = app.buttons["mic"].firstMatch
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        microphone.tap()
+        let choices = app.buttons.matching(identifier: "voiceChoice")
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '没听懂「开启背连」'")).firstMatch.exists)
+        XCTAssertTrue((2...3).contains(choices.count))
+        usleep(800_000)
+        snap("home-choices")
+        let back = app.buttons["开始练背日"].firstMatch
+        back.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '练背日，训练时长'")).firstMatch.waitForExistence(timeout: wait))
+    }
+
     @MainActor
     func testEditRoutine() {
         let app = launch()

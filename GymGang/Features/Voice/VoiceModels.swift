@@ -86,6 +86,11 @@ enum VoiceProvider: String, CaseIterable, Identifiable {
         get { UserDefaults.standard.bool(forKey: Pref.voiceConsent + rawValue) }
         nonmutating set { UserDefaults.standard.set(newValue, forKey: Pref.voiceConsent + rawValue) }
     }
+    /// 没在训练时说的话也发过去，会带上模板的名字。nil 是还没问过：以前同意的只是训练中的内容
+    var sendsHome: Bool? {
+        get { UserDefaults.standard.object(forKey: Pref.voiceHomeConsent + rawValue) as? Bool ?? (UserDefaults.standard.string(forKey: Pref.voiceHomeConsent + rawValue).map { ($0 as NSString).boolValue }) }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: Pref.voiceHomeConsent + rawValue) }
+    }
     /// 选过的型号下架了就回到默认的
     var model: VoiceModel? {
         get {

@@ -5,6 +5,7 @@ struct VoiceProviderView: View {
     @AppStorage(Pref.voiceProvider) private var provider = VoiceProvider.onDevice
     @AppStorage(Pref.voiceProblem) private var problem = ""
     @State private var asking: VoiceProvider?
+    @State private var sendsHome = false
 
     var body: some View {
         PageForm {
@@ -24,15 +25,18 @@ struct VoiceProviderView: View {
                 VoiceModelSection(provider: provider).id(provider)
                 Section(tr("会发送什么")) {
                     Text(VoiceProvider.sentContent(to: provider)).font(.subheadline)
+                    Toggle(tr("没在训练时也用 \(provider.title)"), isOn: Binding { sendsHome } set: { sendsHome = $0; provider.sendsHome = $0 })
                     if let page = provider.privacyPage { Link(tr("\(provider.company) 的隐私政策"), destination: page) }
                 }
             }
         }
+        .onChange(of: provider, initial: true) { sendsHome = provider.sendsHome == true }
         .navigationTitle(tr("由谁听懂"))
         .navigationBarTitleDisplayMode(.inline)
         .alert(tr("把说的话发给 \(asking?.company ?? "")？"), isPresented: Binding { asking != nil } set: { if !$0 { asking = nil } }, presenting: asking) { option in
             Button(tr("同意并使用 \(option.title)")) {
                 option.hasConsent = true
+                option.sendsHome = true
                 VoiceProvider.current = option
             }
             Button(tr("取消"), role: .cancel) {}
@@ -52,7 +56,11 @@ extension VoiceProvider {
         }
     }
     static func sentContent(to provider: VoiceProvider) -> String {
-        tr("会发送：转成文字的这句话、正在练的训练、长期计划和动作名单，从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。")
+        tr("训练中会发送：转成文字的这句话、正在练的训练、长期计划和动作名单。没在训练时会发送：这句话、模板和训练日的名字、动作名单。都从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。")
+    }
+    /// 以前同意过训练中的，再问没在训练时的
+    static func homeQuestion(_ provider: VoiceProvider) -> String {
+        tr("这句话手机没听懂，要让 \(provider.title) 来听吗？会把这句话、模板和训练日的名字、动作名单直接发给 \(provider.company)，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。")
     }
 }
 

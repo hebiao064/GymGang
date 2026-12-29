@@ -1700,7 +1700,9 @@
 "只有在你打开「Apple 健康」同步后，才会和「健康」App 之间读写训练和身体数据。进度照片不会写入「健康」。" = "Workouts and body data are read from and written to Apple Health only after you turn on Apple Health sync. Progress photos aren’t written to Apple Health.";
 "本 App 提供的训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。" = "Training plans, calories, and strength levels in this app come from general formulas. They’re for reference only, not medical advice, and must not be used for diagnosis or treatment.";
 "备份包含训练、动作、模板、计划、身体数据和设置。照片指进度照片和动作的配图。视频文件和正在进行的训练不包含在内。\n备份文件没有加密，请存放在只有你能打开的地方。" = "Backups include workouts, exercises, templates, plans, body data, and settings. Photos means progress photos and exercise pictures. Video files and the workout in progress aren’t included.\nBackup files aren’t encrypted. Keep them somewhere only you can open.";
-"会发送：转成文字的这句话、正在练的训练、长期计划和动作名单，从手机直接发给 %@，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。" = "Sent: the text of what you said, your current workout, your long-term plan, and the exercise list, straight from your phone to %@, not through our server. Not sent: recordings, body data, your name, or your account.";
+"训练中会发送：转成文字的这句话、正在练的训练、长期计划和动作名单。没在训练时会发送：这句话、模板和训练日的名字、动作名单。都从手机直接发给 %@，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。" = "Sent during a workout: the text of what you said, your current workout, your long-term plan, and the exercise list. Sent when you’re not training: the text of what you said, the names of your templates and program days, and the exercise list. It all goes straight from your phone to %@, not through our server. Not sent: recordings, body data, your name, or your account.";
+"这句话手机没听懂，要让 %@ 来听吗？会把这句话、模板和训练日的名字、动作名单直接发给 %@，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。" = "Your phone didn’t understand that. Ask %@? This sends the text of what you said, the names of your templates and program days, and the exercise list straight to %@, never recordings or body data. The same goes for later requests your phone can’t work out when you’re not training. You can turn it off in “Understood by”.";
+"没在训练时也用 %@" = "Use %@ outside workouts too";
 
 /* 朋友圈和新版界面 */
 "比空杆轻" = "Lighter than the empty bar";
@@ -2010,6 +2012,15 @@
 "改长期计划：点卡片打开 App 确认" = "Plan change: tap to open the app and confirm";
 "点麦克风回答" = "Tap the mic to answer";
 "回答" = "Answer";
+"打开%@" = "Open %@";
+"开始「%@」？" = "Start “%@”?";
+"听着都像，是哪个？" = "Those sound alike. Which one?";
+"还是没听懂，直接点下面的吧" = "Still didn’t catch that. Tap one below.";
+"。是不是想：" = ". Did you mean:";
+"不是" = "No";
+"都不是" = "None of these";
+"不用" = "No thanks";
+"同意" = "Agree";
 "以后的计划这样改？" = "Change your plan like this?";
 "「%@」里还没练的 %@ 次会改，正在练的这次不变。" = "Changes %2$@ upcoming {2|workout|workouts} in “%1$@”. Today’s workout stays the same.";
 "不改" = "Don’t change";

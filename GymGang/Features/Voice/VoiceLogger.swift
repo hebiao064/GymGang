@@ -10,6 +10,8 @@ final class VoiceLogger {
         #if DEBUG
         if ScriptedSpeech.line != nil {
             let logger = VoiceLogger(source: ScriptedSpeech(), timer: .shared)
+            // 模拟器里有没有本机模型不一定，`-noModel YES` 固定不用
+            if UserDefaults.standard.bool(forKey: "noModel") { logger.assistant = nil }
             if let reply = ScriptedCloud.reply { logger.cloud = { ScriptedCloud(reply: reply) } }
             return logger
         }
@@ -52,6 +54,14 @@ final class VoiceLogger {
     private(set) var said = ""
     /// 连着几次没听懂。两次以后就不再劝人重说，改为提示点屏幕。
     private(set) var misses = 0
+    /// 没在训练时拿不准：能点的几个。问「开始「练背日」？」和没听懂时都有
+    private(set) var choices: [HomeChoice] = []
+    /// 没在训练时问的话，边等回答边显示
+    private(set) var homeQuestion: String?
+    /// 没连上云端之类的，跟在回话前面
+    private(set) var homeNote: String?
+    /// 要先问能不能把模板名也发给这一家
+    private(set) var consent: VoiceProvider?
     /// 正开着的训练页
     @ObservationIgnored weak var openWorkout: Workout?
     /// 没在训练时说的话由界面来做：开始训练、打开哪一页
@@ -92,6 +102,10 @@ final class VoiceLogger {
     private var focus: (entry: WorkoutEntry, since: Date)?
     /// 这一轮用的动作名单，不用每听到几个字就重读一遍
     @ObservationIgnored private var interpreter: VoiceInterpreter?
+    /// 没在训练时能选的模板、训练日，也是一轮一份
+    @ObservationIgnored private var menu: HomeMenu?
+    /// 问完自己再听一次，直接说「对」就行，不用再点话筒。旁白要念问题，会被录进去，所以不听
+    @ObservationIgnored var listensForAnswer = true
     @ObservationIgnored private var pauseTask: Task<Void, Never>?
     @ObservationIgnored private var limitTask: Task<Void, Never>?
     @ObservationIgnored private var lastShown = Date.distantPast
@@ -135,8 +149,8 @@ final class VoiceLogger {
 
     // MARK: - 听
 
-    /// 再按一次等于说完了
-    func record() async throws {
+    /// 再按一次等于说完了。isAnswer：刚问完，自己接着听
+    func record(isAnswer: Bool = false) async throws {
         switch phase {
         case .listening: return await finish()
         case .starting, .working: return
@@ -153,14 +167,15 @@ final class VoiceLogger {
             // 锁屏上没有训练就没有实时活动，录不了音
             guard workout != nil || (home != nil || page != nil) && UIApplication.shared.applicationState == .active else { throw VoiceError.noWorkout }
             phase = .starting
-            said = ""
+            if homeQuestion == nil { forgetHome(); said = "" }
             let interpreter = makeInterpreter()
             self.interpreter = interpreter
+            menu = workout == nil && page == nil ? HomeMenu(interpreter) : nil
             if workout != nil, cloud() == nil { assistant?.prepare() }
             // 必须先有实时活动，系统才允许在后台录音
             show(.init(phase: .listening, text: ""))
             await LiveActivityController.flush()
-            try await source.start(hints: Self.hints(interpreter)) { [weak self] in self?.receive($0, round) }
+            try await source.start(hints: Self.hints(interpreter, menu)) { [weak self] in self?.receive($0, round) }
             // 麦克风还没打开完就点了取消，要马上关掉，不能在背后继续录
             guard round == self.round else { return source.close(nil) }
             if case .starting = phase { phase = .listening("") }
@@ -173,7 +188,8 @@ final class VoiceLogger {
         } catch {
             guard round == self.round else { return }
             let error = error as? VoiceError ?? .microphone
-            fail(error)
+            // 自己接着听没听成，问题还在屏幕上，点就行
+            if isAnswer { askAgain() } else { fail(error) }
             await LiveActivityController.flush()
             throw error
         }
@@ -181,6 +197,7 @@ final class VoiceLogger {
 
     private func receive(_ event: SpeechEvent, _ round: Int) {
         guard round == self.round else { return }
+        if case .stopped = event, homeQuestion != nil { return askAgain() }
         switch event {
         case .text(let text): heard(text, round)
         case .stopped(let error?): fail(error)
@@ -198,7 +215,7 @@ final class VoiceLogger {
         if Date().timeIntervalSince(lastShown) > 0.4 { show(.init(phase: .listening, text: text)) }
         guard let interpreter else { return }
         if page != nil { return wait(pauses.phrase, round) }
-        if interpreter.workout == nil { return wait(VoiceHome.understand(text, interpreter) == nil ? pauses.phrase : pauses.complete, round) }
+        if let menu { return wait(isSettled(text, menu) ? pauses.complete : pauses.phrase, round) }
         let action = interpreter.rules(text)
         // 「下一个动作」后面可能还要说是哪个
         if case .next? = action { return wait(pauses.phrase, round) }
@@ -232,6 +249,7 @@ final class VoiceLogger {
         source.close(nil)
         stopWaiting()
         if change == nil { closeUndoWindow() }
+        forgetHome()
         round += 1
         phase = .working(text)
         interpreter = makeInterpreter()
@@ -251,29 +269,144 @@ final class VoiceLogger {
                 phase = .answer(note)
                 return
             }
-            if let interpreter, interpreter.workout == nil { return try settleHome(texts, interpreter) }
+            if let interpreter, interpreter.workout == nil { return try await settleHome(texts, interpreter, round) }
             let heard = try await understand(texts)
             guard round == self.round else { return }
             source.close(.go)
             perform(heard)
         } catch {
-            if round == self.round { fail(error as? VoiceError ?? .changed) }
+            guard round == self.round else { return }
+            // 等回答时没出声，问题接着留在屏幕上
+            if homeQuestion != nil, error as? VoiceError == .silence { askAgain() } else { fail(error as? VoiceError ?? .changed) }
         }
     }
 
-    private func settleHome(_ texts: [String], _ interpreter: VoiceInterpreter) throws {
-        guard let text = texts.first else { throw VoiceError.silence }
+    // MARK: - 没在训练时
+
+    /// 已经听明白了，不用再等下半句
+    private func isSettled(_ text: String, _ menu: HomeMenu) -> Bool {
+        if homeQuestion != nil { return if case .other = menu.answer(text, to: choices) { false } else { true } }
+        return if case .sure? = menu.read(text) { !menu.isJustStart(text) } else { false }
+    }
+
+    private func settleHome(_ texts: [String], _ interpreter: VoiceInterpreter, _ round: Int) async throws {
+        guard var text = texts.first else { throw VoiceError.silence }
+        guard let menu = menu ?? HomeMenu(interpreter) else { throw VoiceError.notUnderstood(text) }
+        let isAnswer = homeQuestion != nil
+        if isAnswer {
+            switch menu.answer(text, to: choices) {
+            case .pick(let choice): return carryOut(choice.command)
+            case .no:
+                source.close(nil)
+                return dismiss()
+            case .other(let rest): text = rest
+            }
+        }
         // 长期计划要照着正在练的训练来听，没在训练时先不改，免得「以后卧推做 6 组」变成开始练卧推
         if VoiceHome.isAboutLater(text) { throw VoiceError.message(tr("用语音改长期计划，要在训练时说。现在可以到计划页修改")) }
-        guard let command = texts.lazy.compactMap({ VoiceHome.understand($0, interpreter) }).first else { throw VoiceError.notUnderstood(text) }
+        let texts = [text] + texts.dropFirst()
+        var reading = menu.read(texts)
+        if reading == nil {
+            reading = await askModel(text, menu, round)
+            guard round == self.round, consent == nil else { return }
+        }
+        switch reading {
+        case .sure(let command): carryOut(command)
+        case .ask(let found): askHome(found, listens: !isAnswer)
+        case nil where isAnswer: askAgain()
+        case nil:
+            choices = menu.nearest(texts)
+            throw VoiceError.notUnderstood(text)
+        }
+    }
+
+    /// 规则和读音都定不下来：选了 Claude 或 GPT 就问它，没选、没同意或没连上就问手机自带的
+    private func askModel(_ text: String, _ menu: HomeMenu, _ round: Int) async -> HomeReading? {
+        if let cloud = cloud() {
+            guard let isAllowed = cloud.provider.sendsHome else {
+                askConsent(cloud.provider)
+                return nil
+            }
+            if isAllowed {
+                do {
+                    let answer = try await cloud.answer(HomePrompt.request(text, menu))
+                    guard let pick = try? JSONDecoder().decode(HomePick.self, from: Data(answer.utf8)) else { throw CloudError.badAnswer }
+                    UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
+                    return menu.check(pick)
+                } catch {
+                    guard round == self.round else { return nil }
+                    let problem = (error as? CloudError ?? .offline).message(cloud.provider)
+                    UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
+                    homeNote = tr("\(problem)，这次由本机判断")
+                }
+            }
+        }
+        guard !menu.refuses(text), let pick = await assistant?.pick(text, from: menu) else { return nil }
+        return menu.check(pick)
+    }
+
+    private func carryOut(_ command: HomeCommand) {
+        // 问的时候模板可能正好被删了
+        if case .start(.routine(let routine)) = command, !routine.isAvailable { return fail(.changed) }
+        if case .start(.day(let day)) = command, !day.isAvailable { return fail(.changed) }
         source.close(.go)
         misses = 0
         logCount += 1
-        if case .answer(let note) = command { phase = .answer(note) } else {
+        if case .answer(let note) = command {
+            forgetHome()
+            phase = .answer(note)
+        } else {
             dismiss()
             home?(command)
         }
     }
+
+    /// 点了下面的一个
+    func pick(_ choice: HomeChoice) {
+        stopWaiting()
+        round += 1
+        carryOut(choice.command)
+    }
+
+    /// 「开始「练背日」？」或者「是哪个？」
+    private func askHome(_ found: [HomeChoice], listens: Bool) {
+        stopWaiting()
+        source.close(.ask)
+        let question = found.count == 1 ? tr("开始「\(found[0].name)」？") : tr("听着都像，是哪个？")
+        (choices, homeQuestion, phase) = (found, question, .question(question))
+        UIAccessibility.post(notification: .announcement, argument: question)
+        guard listens, listensForAnswer, !UIAccessibility.isVoiceOverRunning else { return }
+        let round = round
+        Task { [weak self] in
+            // 等提示音放完再开麦克风
+            try? await Task.sleep(for: .seconds(CuePlayer.Tone.ask.duration + 0.3))
+            guard let self, round == self.round, homeQuestion != nil, case .question = phase, UIApplication.shared.applicationState == .active else { return }
+            try? await record(isAnswer: true)
+        }
+    }
+
+    /// 没等到能用的回答，问题和选项留在屏幕上
+    private func askAgain() {
+        guard let homeQuestion else { return dismiss() }
+        round += 1
+        stopWaiting()
+        source.close(nil)
+        phase = .question(homeQuestion)
+    }
+
+    private func askConsent(_ provider: VoiceProvider) {
+        source.close(.ask)
+        consent = provider
+        phase = .question(VoiceProvider.homeQuestion(provider))
+    }
+    /// 同不同意都接着听懂刚才那句
+    func allowHome(_ isAllowed: Bool) async {
+        guard let consent else { return }
+        consent.sendsHome = isAllowed
+        await submit(said)
+    }
+
+    private func forgetHome() { (choices, homeQuestion, homeNote, consent) = ([], nil, nil, nil) }
 
     /// 听懂之后要做的事，按顺序
     private struct Heard {
@@ -564,6 +697,7 @@ final class VoiceLogger {
         stopWaiting()
         closeUndoWindow()
         (change, doneToday, asked) = (nil, nil, nil)
+        forgetHome()
         phase = .idle
         show(nil)
     }
@@ -572,7 +706,8 @@ final class VoiceLogger {
         round += 1
         stopWaiting()
         source.close(.ask)
-        if case .notUnderstood = error { misses += 1 }
+        if case .notUnderstood = error { misses += 1 } else { choices = [] }
+        (homeQuestion, consent) = (nil, nil)
         phase = .failed(error)
         (change, doneToday) = (nil, nil)
         // 没有训练时没有可以显示的卡片
@@ -608,12 +743,21 @@ final class VoiceLogger {
         LiveActivityController.show(voice, for: workout, rest: timer.current)
     }
 
-    /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错。最多 100 个，训练里的动作排前面。
-    private static func hints(_ interpreter: VoiceInterpreter) -> [String] {
+    /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错。最多 100 个：训练中训练里的动作排前面，没在训练时模板和训练日的名字排前面。
+    static func hints(_ interpreter: VoiceInterpreter, _ menu: HomeMenu?) -> [String] {
         let phrases = ["公斤", "每边", "组", "八个", "十个", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "加一个动作", "kg", "reps", "each side", "same again"]   // l10n: 要听懂的说法
         let isChinese = SpeechLanguage.current.locale.language.languageCode == .chinese
         func names(_ all: [String]) -> [String] { all.filter { ($0.first?.isASCII == true) != isChinese } }
-        let library = interpreter.library.sorted { $0.isFavorite && !$1.isFavorite }
-        return Array((phrases + (interpreter.workout?.sortedEntries ?? []).flatMap { names($0.spokenNames) } + library.flatMap { names($0.spokenNames) }).prefix(100))
+        let library = interpreter.library.sorted { $0.isFavorite && !$1.isFavorite }.flatMap { names($0.spokenNames) }
+        if let menu {
+            var seen: Set<String> = []
+            func unique(_ all: [String]) -> [String] { all.filter { !$0.isEmpty && seen.insert($0).inserted } }
+            // 模板再多也给动作名留一些：模板里有的、收藏的在前
+            let planned = menu.planned
+            func rank(_ exercise: Exercise) -> Int { planned.contains(exercise.refKey) ? 0 : exercise.isFavorite ? 1 : 2 }
+            let library = interpreter.library.map { ($0, rank($0)) }.sorted { $0.1 < $1.1 }.flatMap { names($0.0.spokenNames) }
+            return Array((unique(menu.hints).prefix(70) + unique([isChinese ? "自由训练" : "free workout"] + library)).prefix(100))   // l10n: 要听懂的说法
+        }
+        return Array((phrases + (interpreter.workout?.sortedEntries ?? []).flatMap { names($0.spokenNames) } + library).prefix(100))
     }
 }

@@ -15,6 +15,7 @@ enum Pref {
     static let voiceProvider = "voiceProvider"     // VoiceProvider，谁来理解说的话，默认 Apple 本机
     static let voiceModel = "voiceModel."          // 后面接 VoiceProvider，String 型号
     static let voiceConsent = "voiceConsent."      // 后面接 VoiceProvider，Bool，同意把话发给这家公司
+    static let voiceHomeConsent = "voiceHomeConsent."   // 后面接 VoiceProvider，Bool，没在训练时说的话和模板名也发；没问过就没有值
     static let voiceProblem = "voiceProblem"       // String，上次没连上的原因，连上后清空
     static let restCountUp = "restCountUp"         // Bool，休息用正计时
     static let countUpAlert = "countUpAlert"       // Int 秒，正计时提醒；0 关闭

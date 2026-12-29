@@ -1,27 +1,34 @@
 import Foundation
 
 /// 从一句话里认出动作名。中文按读音比较，「我推」也能认成「卧推」；英文不分单复数、空格和连字符。
+/// 都对不上时，再把常听混的音当成一样（soft）：「声蹲」也能认成「深蹲」。
 @MainActor
 enum ExerciseNames {
-    struct Word { var key: String; var text: String; var range: Range<String.Index> }
+    struct Word {
+        var key: String; var text: String; var range: Range<String.Index>
+        @MainActor var soft: String { ExerciseNames.soft(key, isEnglish: text.first?.isASCII == true) }
+    }
     /// isFull：完整的名字，不是去掉器材的简称
-    struct Form { var key: String; var text: String; var length: Int; var isFull: Bool }
-    struct Hit { var range: Range<String.Index>; var length: Int; var isFull: Bool }
+    struct Form { var key: String; var soft: String; var text: String; var length: Int; var isFull: Bool }
+    struct Hit { var range: Range<String.Index>; var length: Int; var isFull: Bool; var key = "" }
 
     // MARK: - 直接说出了名字
 
     /// 名字在这句话里的位置。length 是名字的字数，越长越可靠：「上斜卧推」里也有「卧推」。
-    static func find(_ forms: [Form], in words: [Word]) -> Hit? {
+    /// 给了 soft（每个词放宽以后的读音）就按它比。
+    static func find(_ forms: [Form], in words: [Word], soft: [String]? = nil) -> Hit? {
         var best: Hit?
+        let keys = soft ?? words.map(\.key)
         for form in forms where form.length > best?.length ?? 0 {
-            for start in words.indices where form.key.hasPrefix(words[start].key) {
+            let target = soft == nil ? form.key : form.soft
+            for start in words.indices where target.hasPrefix(keys[start]) {
                 var joined = "", end = start
-                while end < words.count, joined.count < form.key.count { joined += words[end].key; end += 1 }
-                guard joined == form.key else { continue }
+                while end < words.count, joined.count < target.count { joined += keys[end]; end += 1 }
+                guard joined == target else { continue }
                 // 「推举」和「腿举」同音：说的字本来就是个动作时，不能当成听错的字
                 let said = words[start..<end].map(\.text).joined()
                 if said != form.text, said.first?.isASCII != true, catalog.contains(said) { continue }
-                best = Hit(range: words[start].range.lowerBound..<words[end - 1].range.upperBound, length: form.length, isFull: form.isFull)
+                best = Hit(range: words[start].range.lowerBound..<words[end - 1].range.upperBound, length: form.length, isFull: form.isFull, key: form.key)
                 break
             }
         }
@@ -38,7 +45,7 @@ enum ExerciseNames {
             let words = words(name), key = words.map(\.key).joined()
             // 太短的容易撞上别的话
             guard name.first?.isASCII == true ? key.count >= 3 : words.count >= 2, seen.insert(key).inserted else { return nil }
-            return Form(key: key, text: words.map(\.text).joined(), length: name.first?.isASCII == true ? words.count * 2 : words.count, isFull: n < names.count)
+            return Form(key: key, soft: words.map(\.soft).joined(), text: words.map(\.text).joined(), length: name.first?.isASCII == true ? words.count * 2 : words.count, isFull: n < names.count)
         }
         cache.setObject(Box(forms), forKey: id)
         return forms
@@ -90,6 +97,9 @@ enum ExerciseNames {
         return Double(common(q, n)) / Double(max(q.count, min(n.count, q.count + 2)))
     }
 
+    /// 两串读音有几成相同，0–1
+    static func likeness(_ a: [String], _ b: [String]) -> Double { a.isEmpty || b.isEmpty ? 0 : Double(common(a, b)) / Double(max(a.count, b.count)) }
+
     /// 最长公共子序列
     private static func common(_ a: [String], _ b: [String]) -> Int {
         var row = Array(repeating: 0, count: b.count + 1)
@@ -107,6 +117,18 @@ enum ExerciseNames {
     // MARK: - 读音
 
     static func key(_ text: String) -> String { words(text).map(\.key).joined() }
+
+    /// 常听混的音当成一样：平翘舌、前后鼻音、n 和 l；英文是几个容易听错的词。只在按字、按拼音都对不上时才用
+    static func soft(_ key: String, isEnglish: Bool) -> String {
+        if isEnglish { return misheard[key] ?? key }
+        var sound = Substring(key)
+        for (from, to) in [("zh", "z"), ("ch", "c"), ("sh", "s"), ("n", "l")] where sound.hasPrefix(from) { sound = to + sound.dropFirst(from.count); break }
+        // ong 没有对应的前鼻音，不动
+        if sound.hasSuffix("ng"), !sound.hasSuffix("ong") { sound.removeLast() }
+        return String(sound)
+    }
+    /// 去掉复数 s 之后的写法
+    private static let misheard = ["bag": "back", "beck": "back", "pack": "back", "ches": "chest", "lag": "leg", "lake": "leg", "bush": "push", "pool": "pull", "pole": "pull", "poll": "pull", "squad": "squat", "roll": "row", "roe": "row", "kerl": "curl"]
 
     /// 汉字一个字一个读音，英文和数字按词
     static func words(_ text: String) -> [Word] {
@@ -132,7 +154,7 @@ enum ExerciseNames {
         if let hit = sounds[c] { return hit.isEmpty ? nil : hit }
         var key = ""
         if c.isLetter {
-            let latin = NSMutableString(string: String(c))
+            let latin = NSMutableString(string: ExerciseSearch.sameSound[String(c)] ?? String(c))
             CFStringTransform(latin, nil, kCFStringTransformToLatin, false)
             CFStringTransform(latin, nil, kCFStringTransformStripCombiningMarks, false)
             key = (latin as String).lowercased().filter(\.isLetter)

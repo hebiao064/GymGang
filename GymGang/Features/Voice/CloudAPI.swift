@@ -23,6 +23,11 @@ enum CloudError: Error, Equatable {
 protocol CloudVoice {
     var provider: VoiceProvider { get }
     func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand]
+    /// 训练以外的问题，返回按 schema 写的 JSON
+    func answer(_ request: CloudRequest) async throws -> String
+}
+extension CloudVoice {
+    func answer(_ request: CloudRequest) async throws -> String { throw CloudError.badAnswer }
 }
 
 /// 用用户自己的 key 直接找模型厂商，不经过我们的服务器
@@ -62,6 +67,12 @@ struct CloudAPI: CloudVoice {
         return answer.actions
     }
 
+    func answer(_ request: CloudRequest) async throws -> String {
+        let data = try await send(provider == .claude ? "messages" : "responses", body: body(request))
+        guard let text = Self.text(data, provider) else { throw CloudError.badAnswer }
+        return text
+    }
+
     /// 查一下型号信息，不花钱，能知道 key 对不对、能不能用这个型号
     func check() async throws { _ = try await send("models/\(model.id)", body: nil) }
 
@@ -73,11 +84,12 @@ struct CloudAPI: CloudVoice {
     }
 
     /// 不变的说明都标上缓存，之后每句便宜很多。GPT 的说明不能放在 instructions 里：GPT-6.2 起那里不进缓存。
-    func body(_ prompt: CloudPrompt) -> String {
+    func body(_ prompt: CloudPrompt) -> String { body(.init(system: prompt.system, user: prompt.user, schema: CloudPrompt.schema, name: "actions")) }
+    func body(_ prompt: CloudRequest) -> String {
         let (model, system, user) = (Self.quoted(model.id), Self.quoted(prompt.system), Self.quoted(prompt.user))
         return provider == .claude
-            ? #"{"model":\#(model),"max_tokens":4000,"system":[{"type":"text","text":\#(system),"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":\#(user)}],"output_config":{"effort":"low","format":{"type":"json_schema","schema":\#(CloudPrompt.schema)}}}"#
-            : #"{"model":\#(model),"store":false,"max_output_tokens":4000,"reasoning":{"effort":"low"},"input":[{"role":"developer","content":[{"type":"input_text","text":\#(system),"prompt_cache_breakpoint":{"mode":"explicit"}}]},{"role":"user","content":\#(user)}],"prompt_cache_options":{"mode":"explicit"},"text":{"format":{"type":"json_schema","name":"actions","strict":true,"schema":\#(CloudPrompt.schema)}}}"#
+            ? #"{"model":\#(model),"max_tokens":4000,"system":[{"type":"text","text":\#(system),"cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":\#(user)}],"output_config":{"effort":"low","format":{"type":"json_schema","schema":\#(prompt.schema)}}}"#
+            : #"{"model":\#(model),"store":false,"max_output_tokens":4000,"reasoning":{"effort":"low"},"input":[{"role":"developer","content":[{"type":"input_text","text":\#(system),"prompt_cache_breakpoint":{"mode":"explicit"}}]},{"role":"user","content":\#(user)}],"prompt_cache_options":{"mode":"explicit"},"text":{"format":{"type":"json_schema","name":"\#(prompt.name)","strict":true,"schema":\#(prompt.schema)}}}"#
     }
 
     /// 没答完或者拒绝回答时返回 nil

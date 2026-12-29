@@ -51,7 +51,7 @@ struct CloudPrompt {
             + #"},"number":{"type":"number"},"note":{"type":"string"}},"required":["do","exercise","to","day","sets","number","note"],"additionalProperties":false}}},"required":["actions"],"additionalProperties":false}"#
     }()
 
-    @MainActor private static func catalog(_ library: [Exercise]) -> String {
+    @MainActor static func catalog(_ library: [Exercise]) -> String {
         let order = Dictionary(uniqueKeysWithValues: ExerciseCatalog.items.enumerated().map { ($1.key, $0) })
         let sorted = library.sorted { (order[$0.seedKey] ?? .max, $0.name) < (order[$1.seedKey] ?? .max, $1.name) }
         return "动作清单（名字 = 英文名）：\n" + sorted.map { e in e.isCustom ? e.name : "\(e.name) = \(AppLanguage.english[e.name] ?? e.name)" }.joined(separator: "\n")

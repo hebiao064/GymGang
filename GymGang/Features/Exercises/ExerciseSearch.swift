@@ -54,10 +54,12 @@ enum ExerciseSearch {
     }
     private static let cache = NSCache<NSString, Box>()
 
+    /// 系统按单字取最常用的读音，这几个字在动作名里读另一个音。语音认名字也用它
+    static let sameSound = ["弹": "谈", "地": "第"]   // l10n: 拼音对照
+
     private static func makeIndex(_ text: String) -> Index {
-        // 系统按单字取最常用的读音，这几个字在动作名里读另一个音
         var latin = text
-        for (char, same) in ["弹": "谈", "地": "第"] { latin = latin.replacingOccurrences(of: char, with: same) }   // l10n: 拼音对照
+        for (char, same) in sameSound { latin = latin.replacingOccurrences(of: char, with: same) }
         let buffer = NSMutableString(string: latin)
         CFStringTransform(buffer, nil, kCFStringTransformToLatin, false)
         CFStringTransform(buffer, nil, kCFStringTransformStripCombiningMarks, false)

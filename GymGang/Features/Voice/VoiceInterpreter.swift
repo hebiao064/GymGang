@@ -141,7 +141,7 @@ struct VoiceInterpreter {
         if let action = move(text) ?? nudge(text) { return action }
         // 「上次卧推多重」里没有要记的东西
         if says(Say.question, text) != nil {
-            guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mention(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }
+            guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mentionBySound(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }
             return .history(exercise, best: says(Say.best, text) != nil)
         }
         if says(Say.change, text) != nil, says(Say.newWeight, text) == nil { return nil }
@@ -154,7 +154,7 @@ struct VoiceInterpreter {
 
     /// 加深蹲、加一个动作，高位下拉，4 组 12 个
     private func add(_ text: String) -> VoiceAction? {
-        guard let rest = afterVerb(text), let named = mention(in: rest) else { return nil }
+        guard let rest = afterVerb(text), let named = mentionBySound(in: rest) else { return nil }
         switch named.what {
         case .exercise(let exercise): return .add(exercise, plan: plan(named.rest, for: exercise), startsNow: says(Say.now, text) != nil, isGuess: named.isLoose)
         // 已经在训练里：「加两组卧推」是加组，「加卧推」没什么可做的
@@ -178,7 +178,7 @@ struct VoiceInterpreter {
 
     private func moreSets(_ text: String) -> VoiceAction? {
         guard let phrase = says(Say.addSets, text), says(Say.past, text) == nil else { return nil }
-        let named = mention(in: text)
+        let named = mentionBySound(in: text, library: false)
         guard let entry = named?.entry ?? current, named?.exercise == nil, let count = setCount(String(text[phrase])) else { return nil }
         // 「加 5 公斤做两组」说的是成绩
         guard !SpokenSetParser.saysLoadOrReps(text) else { return nil }
@@ -189,7 +189,8 @@ struct VoiceInterpreter {
 
     private func log(_ text: String) -> VoiceAction? {
         let text = spelledOut(text)
-        var named = mention(in: text)
+        // 读音只是相近的，只认训练里已经有的动作：听岔了也不能凭空加一个动作、记上一组
+        var named = mentionBySound(in: text, library: false)
         // 「肩推」是简称，训练里的「坐姿哑铃推举」也算
         if let name = named, name.exercise != nil, !name.isFull, let entry = entries.first(where: { $0.spokenNames.contains { $0.contains(name.said) } }) {
             (named!.what, named!.isLoose) = (.entry(entry), true)
@@ -360,6 +361,8 @@ struct VoiceInterpreter {
         var isFull = true
         /// 器材对不上，不太确定
         var isLoose = false
+        /// 只是读音相近
+        var isNear = false
         var entry: WorkoutEntry? { if case .entry(let e) = what { e } else { nil } }
         var exercise: Exercise? { if case .exercise(let e) = what { e } else { nil } }
     }
@@ -406,10 +409,29 @@ struct VoiceInterpreter {
         return Mention(what: best.what, rest: text.replacingCharacters(in: best.hit.range, with: " "), said: String(text[best.hit.range]), isFull: best.hit.isFull, isLoose: isLoose)
     }
 
+    /// 先照原样找；还剩听不懂的词时，再把常听混的音当成一样找一遍。放宽以后整句都说得通才算，听着一样近的有两个就不选
+    func mentionBySound(in text: String, library allows: Bool = true) -> Mention? {
+        let exact = mention(in: text)
+        guard SpokenSetParser.hasUnknownWords(exact?.rest ?? text) else { return exact }
+        let words = ExerciseNames.words(text), soft = words.map(\.soft)
+        func hits<Item>(_ items: [Item], _ names: (Item) -> [String]) -> [(Item, ExerciseNames.Hit)] { items.compactMap { item in ExerciseNames.find(ExerciseNames.forms(of: names(item)), in: words, soft: soft).map { (item, $0) } } }
+        let mine = hits(entries, \.spokenNames), others = hits(library, \.spokenNames)
+        let longest = (mine.map(\.1.length) + others.map(\.1.length)).max() ?? 0
+        guard longest > exact.map({ ExerciseNames.words($0.said).reduce(0) { $0 + ($1.text.first?.isASCII == true ? 2 : 1) } }) ?? 0 else { return exact }
+        let top = others.filter { $0.1.length == longest }, own = mine.filter { $0.1.length == longest }
+        guard allows || !own.isEmpty, let hit = own.first?.1 ?? top.first?.1, Set(own.map(\.1.key) + top.map(\.1.key)).count == 1 else { return exact }
+        let rest = text.replacingCharacters(in: hit.range, with: " ")
+        // 「上次声蹲多少」里剩下的是在问，不是没听懂
+        guard !SpokenSetParser.hasUnknownWords(rest.replacingOccurrences(of: Say.question + "|" + Say.lastTime, with: " ", options: [.regularExpression, .caseInsensitive])) else { return exact }
+        let full = top.filter(\.1.isFull)
+        guard let what = own.first.map({ Mention.What.entry($0.0) }) ?? preferred((full.isEmpty ? top : full).map(\.0)).map(what) else { return exact }
+        return Mention(what: what, rest: rest, said: String(text[hit.range]), isFull: hit.isFull, isLoose: true, isNear: true)
+    }
+
     private func what(_ exercise: Exercise) -> Mention.What { entries.first { $0.exercise === exercise }.map { .entry($0) } ?? .exercise(exercise) }
 
     private func entryNamed(_ name: String) -> WorkoutEntry? {
-        let named = mention(in: name)
+        let named = mentionBySound(in: name)
         if let entry = named?.entry { return entry }
         // 说全了名字而训练里没有，就不是训练里名字相近的那个
         if named?.isFull == true { return nil }
@@ -419,12 +441,7 @@ struct VoiceInterpreter {
 
     /// 只说了一部分时找最接近的；isGuess 表示不太确定
     func exerciseNamed(_ name: String) -> (exercise: Exercise, isGuess: Bool)? {
-        if let what = mention(in: name)?.what {
-            switch what {
-            case .exercise(let exercise): return (exercise, false)
-            case .entry(let entry): if let exercise = entry.exercise { return (exercise, false) }
-            }
-        }
+        if let named = mentionBySound(in: name), let exercise = named.exercise ?? named.entry?.exercise { return (exercise, named.isNear) }
         let partial = library.compactMap { e in e.spokenNames.compactMap { ExerciseNames.extra(name, in: $0) }.min().map { (e, $0) } }
         if let least = partial.map(\.1).min(), let exercise = preferred(partial.filter { $0.1 == least }.map(\.0)) { return (exercise, least > 2) }
         let similar = library.map { e in (e, e.spokenNames.map { ExerciseNames.similarity(name, $0) }.max() ?? 0) }.filter { $0.1 >= 0.5 }

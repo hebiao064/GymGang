@@ -10,6 +10,11 @@ protocol VoiceAssistant {
     func prepare()
     /// 用不了或拿不准时返回 nil
     func intent(of text: String) async -> VoiceIntent?
+    /// 没在训练时：从模板、训练日、页面里挑一个，或者说是哪个动作。用不了时返回 nil
+    func pick(_ text: String, from menu: HomeMenu) async -> HomePick?
+}
+extension VoiceAssistant {
+    func pick(_ text: String, from menu: HomeMenu) async -> HomePick? { nil }
 }
 
 enum VoiceAssistants {
@@ -54,6 +59,39 @@ final class OnDeviceAssistant: VoiceAssistant {
         guard let result = try? await answer.value, let kind = VoiceIntent.Kind(rawValue: result.action.rawValue) else { return nil }
         return VoiceIntent(kind: kind, exercise: result.exercise, newExercise: result.newExercise)
     }
+
+    /// 只能从列出来的里面选，选不出就是 none，所以不会编出没有的模板
+    func pick(_ text: String, from menu: HomeMenu) async -> HomePick? {
+        guard SystemLanguageModel.default.isAvailable else { return nil }
+        let free = tr("自由训练"), pages = VoiceHome.pages.map(\.name)
+        var options: [(label: String, pick: HomePick)] = [("none of these", .init(kind: .none))]
+        for name in menu.names.prefix(40) + [free] { options.append(("start \(name)", .init(kind: .start, name: name))) }
+        for name in pages { options.append(("open \(name)", .init(kind: .open, name: name))) }
+        options += [("start one exercise", .init(kind: .start)), ("ask last result", .init(kind: .last)), ("ask best result", .init(kind: .best))]
+        let answer = DynamicGenerationSchema(name: "Answer", properties: [
+            .init(name: "choice", schema: DynamicGenerationSchema(name: "Choice", anyOf: options.map(\.label))),
+            .init(name: "exercise", description: "Exercise the user named, copied word for word. Empty if they named none", schema: DynamicGenerationSchema(type: String.self)),
+        ])
+        guard let schema = try? GenerationSchema(root: answer, dependencies: []) else { return nil }
+        let prompt = "Choices:\n" + options.map(\.label).joined(separator: "\n") + "\n\nThe user said: \"\(text.prefix(200))\""
+        let session = LanguageModelSession(instructions: Self.homeInstructions)
+        let reply = Task { try await session.respond(to: prompt, schema: schema, options: GenerationOptions(samplingMode: .greedy)).content }
+        let timeout = Task { try await Task.sleep(for: .seconds(6)); reply.cancel() }
+        defer { timeout.cancel() }
+        guard let content = try? await reply.value, let label = try? content.value(String.self, forProperty: "choice"), var pick = options.first(where: { $0.label == label })?.pick else { return nil }
+        guard pick.name.isEmpty, pick.kind != .none else { return pick }
+        // 动作名要是原话里有的，模型偶尔会编一个
+        let said = (try? content.value(String.self, forProperty: "exercise")) ?? ""
+        guard !said.isEmpty, ExerciseNames.key(text).contains(ExerciseNames.key(said)), let found = menu.interpreter.exerciseNamed(said), !found.isGuess else { return nil }
+        pick.name = found.exercise.name
+        return pick
+    }
+
+    /// 改了要重新测一遍。l10n: 给模型看的，不是界面文字
+    private static let homeInstructions = """
+        You help a gym app understand one sentence. No workout is running yet. The sentence is Chinese or English and comes from speech recognition, so characters may be wrong but sound alike.
+        Pick the one choice the user is asking for right now. If the sentence is small talk, a complaint, about pain, weather, food, music, yesterday or tomorrow, or no choice clearly fits, pick "none of these". Do not force a match.
+        """
 
     /// 改了例子要重新测一遍准确率。l10n: 给模型的例子，不是界面文字
     static let instructions = """

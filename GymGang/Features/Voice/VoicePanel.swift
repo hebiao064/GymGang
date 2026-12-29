@@ -156,6 +156,9 @@ struct VoicePanel: View {
     @ViewBuilder private var content: some View {
         switch logger.phase {
         case .idle: EmptyView()
+        case .question where logger.consent != nil: askingConsent
+        case .question where logger.homeQuestion != nil: asking(isListening: false)
+        case .starting where logger.homeQuestion != nil, .listening where logger.homeQuestion != nil, .working where logger.homeQuestion != nil: asking(isListening: true)
         case .starting: listening("", isWorking: false)
         case .listening(let text): listening(text, isWorking: false)
         case .working(let text): listening(text, isWorking: true)
@@ -193,7 +196,11 @@ struct VoicePanel: View {
             .padding(.top, 6)
         case .failed(let error):
             mine
-            reply(logger.misses > 1 && error.isMiss ? tr("还是没听懂，直接点屏幕吧") : error.message)
+            if let note = logger.homeNote { reply(note) }
+            if logger.choices.isEmpty { reply(logger.misses > 1 && error.isMiss ? tr("还是没听懂，直接点屏幕吧") : error.message) } else {
+                reply(logger.misses > 1 ? tr("还是没听懂，直接点下面的吧") : error.message + tr("。是不是想："))
+                choiceButtons
+            }
             HStack(spacing: 10) {
                 button(tr("关闭")) { logger.dismiss() }
                 if error == .denied {
@@ -204,6 +211,45 @@ struct VoicePanel: View {
             }
             .padding(.top, 6)
         }
+    }
+
+    /// 没在训练时问一句：点一下，或者说「对」「第二个」。听和不听时按钮都在同一个位置，手指不会落空
+    @ViewBuilder private func asking(isListening: Bool) -> some View {
+        mine
+        if let note = logger.homeNote { reply(note) }
+        reply(logger.homeQuestion ?? "")
+        choiceButtons
+        HStack(spacing: 10) {
+            button(logger.choices.count == 1 ? tr("不是") : tr("都不是")) { logger.dismiss() }
+            Button { if isListening { Task { await logger.finish() } } else { record() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: isListening ? "waveform" : "mic.fill").symbolEffect(.variableColor.iterative, isActive: isListening).accessibilityHidden(true)
+                    Text(isListening ? tr("正在听…") : tr("回答"))
+                }
+            }
+            .buttonStyle(MainButtonStyle(isQuiet: true, height: 48))
+        }
+    }
+
+    private var choiceButtons: some View {
+        VStack(spacing: 8) {
+            ForEach(logger.choices) { choice in
+                Button(choice.title) { logger.pick(choice) }
+                    .buttonStyle(MainButtonStyle(isQuiet: logger.choices.count > 1, height: 48))
+                    .accessibilityIdentifier("voiceChoice")
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder private var askingConsent: some View {
+        mine
+        reply(logger.consent.map(VoiceProvider.homeQuestion) ?? "")
+        HStack(spacing: 10) {
+            button(tr("不用")) { Task { await logger.allowHome(false) } }
+            Button(tr("同意")) { Task { await logger.allowHome(true) } }.buttonStyle(MainButtonStyle(height: 48))
+        }
+        .padding(.top, 6)
     }
 
     @ViewBuilder private func listening(_ text: String, isWorking: Bool) -> some View {
