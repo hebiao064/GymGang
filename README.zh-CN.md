@@ -50,7 +50,7 @@ open GymGang.xcodeproj
 1. 把 `Config/local.example.json` 复制为 `Config/local.json`，填好 `personalTeam`。
 2. 把 `Config/` 和 `Shared/WidgetSnapshot.swift` 里的 `com.hebiao.gymgang` 换成自己的标识符。
 3. 用 Xcode 配对手机，运行 `Config/install_phone.sh`。签名 7 天后过期，再跑一次就行。这个版本不含 Apple 登录。
-4. 有 Apple Watch 的话，在 Device Hub（Xcode → Open Developer Tool）里也配对一下，并在手表上打开开发者模式。同一个脚本会把手表 App 一起装上。
+4. 有 Apple Watch 的话，同一个脚本会把手表 App 一起装上。watchOS 27 在 Device Hub（Xcode → Open Developer Tool）里配对；watchOS 26 或更早，用数据线把手机接到电脑，在手表上点「信任」。然后在手表上打开开发者模式，这一项开始配对后才会出现。
 
 改界面文字时，中文写在 `tr("…")` 里，英文放在各个 `en.lproj` 下。跑一遍 `python3 Config/strings.py` 可以查漏译和没用到的译文。
 

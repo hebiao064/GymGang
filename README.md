@@ -45,7 +45,7 @@ open GymGang.xcodeproj
 
 If Xcode asks for the Metal toolchain, run `xcodebuild -downloadComponent MetalToolchain`.
 
-To run on your own iPhone with a free Apple account, copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`. Replace `com.hebiao.gymgang` in `Config/` and `Shared/WidgetSnapshot.swift` with your own identifier. Pair the phone with Xcode, then run `Config/install_phone.sh`. If you have an Apple Watch, pair it in Device Hub too (Xcode → Open Developer Tool), and turn on Developer Mode on the watch: the same script then installs the watch app. Repeat after seven days to renew signing. This build omits sign-in with Apple.
+To run on your own iPhone with a free Apple account, copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`. Replace `com.hebiao.gymgang` in `Config/` and `Shared/WidgetSnapshot.swift` with your own identifier. Pair the phone with Xcode, then run `Config/install_phone.sh`. If you have an Apple Watch, the same script also installs the watch app. On watchOS 27, pair the watch in Device Hub (Xcode → Open Developer Tool). On watchOS 26 or earlier, connect the iPhone by cable and tap Trust on the watch. Then turn on Developer Mode on the watch, which only appears once pairing has started. Repeat after seven days to renew signing. This build omits sign-in with Apple.
 
 Editing the interface? Chinese strings go in `tr("…")`, English translations in `en.lproj`. Run `python3 Config/strings.py` to check them.
 
