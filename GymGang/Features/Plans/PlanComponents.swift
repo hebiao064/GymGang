@@ -41,9 +41,16 @@ private struct StartTrainingModifier: ViewModifier {
 }
 
 extension Session {
+    /// 所有开练都走这里，同时只能有一场。已经有一场在练就打开它：语音可能晚一步到，那时用户已经自己点开始了
     func start(_ request: StartRequest, in context: ModelContext) {
-        RestTimer.requestPermission()
-        if let last = context.activeWorkout, FinishFlow.shared.isFinishing(last) { FinishFlow.shared.complete(last, in: context, .save) }
+        if let last = context.activeWorkout {
+            guard FinishFlow.shared.isFinishing(last) else {
+                if presented == nil { presented = last }
+                return
+            }
+            FinishFlow.shared.complete(last, in: context, .save)
+        }
+        askPermission()
         presented = switch request {
         case .free: WorkoutService.start(routine: nil, in: context)
         case .exercise(let exercise): WorkoutService.start(with: exercise, in: context)
@@ -59,7 +66,7 @@ extension View {
     /// 设置 request 即开始训练；已有进行中的训练时提示继续
     func startsTraining(_ request: Binding<StartRequest?>) -> some View { modifier(StartTrainingModifier(request: request)) }
     /// 用在弹窗里：训练页直接从弹窗上面升起来，关掉训练页时弹窗一起收走。
-    /// 有一场没练完的就不开始，交给 busy：关掉弹窗再问
+    /// 有一场没练完的就不开始，交给 busy：关掉弹窗再问。弹窗的 onDismiss 里要调用 session.sheetClosed
     func startsTrainingOverSheet(_ request: Binding<StartRequest?>, busy: @escaping (StartRequest) -> Void) -> some View { modifier(StartOverSheetModifier(request: request, busy: busy)) }
 }
 
@@ -70,12 +77,14 @@ private struct StartOverSheetModifier: ViewModifier {
     @Binding var request: StartRequest?
     let busy: (StartRequest) -> Void
     @State private var started: Workout?
+    @State private var isClosing = false
 
     func body(content: Content) -> some View {
         content
             .onChange(of: request != nil) {
                 guard let request else { return }
                 self.request = nil
+                guard !isClosing else { return }
                 if context.activeWorkout != nil { return busy(request) }
                 session.isOverSheet = true
                 session.start(request, in: context)
@@ -83,14 +92,11 @@ private struct StartOverSheetModifier: ViewModifier {
             }
             .fullScreenCover(item: $started) { ActiveWorkoutView(workout: $0) }
             .onChange(of: session.presented) { _, workout in
-                guard session.isOverSheet else { return }
-                // 只关弹窗，上面的训练页跟着一起收，中间不会露出弹窗
-                if let workout { started = workout } else { dismiss() }
-            }
-            .onDisappear {
-                guard session.isOverSheet else { return }
-                session.isOverSheet = false
-                session.discardIfNeeded(in: context)
+                guard session.isOverSheet, !isClosing, workout !== started else { return }
+                // 只关弹窗，上面的训练页跟着一起收，中间不会露出弹窗。
+                // 还没收完又要打开训练，也等收完由首页来开
+                isClosing = true
+                dismiss()
             }
     }
 }

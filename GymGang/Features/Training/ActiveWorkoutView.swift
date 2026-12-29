@@ -460,8 +460,7 @@ private struct TrainingView: View {
         SetStopwatch.shared.cancel()
         VoiceLogger.shared.stop()
         timer.stop()
-        session.pendingDiscard = workout
-        session.presented = nil
+        session.discard(workout)
     }
 }
 

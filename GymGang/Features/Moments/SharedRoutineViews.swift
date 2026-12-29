@@ -26,6 +26,8 @@ extension View {
     func opensFriendRoutine(_ routine: Binding<SharedRoutine?>) -> some View { modifier(FriendRoutineSheet(opened: routine)) }
 }
 private struct FriendRoutineSheet: ViewModifier {
+    @Environment(\.modelContext) private var context
+    @Environment(Session.self) private var session
     @Binding var opened: SharedRoutine?
     /// 在弹窗里点了开始
     @State private var starting: StartRequest?
@@ -35,7 +37,10 @@ private struct FriendRoutineSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $opened, onDismiss: { (request, blocked) = (blocked, nil) }) {
+            .sheet(item: $opened, onDismiss: {
+                session.sheetClosed(in: context)
+                (request, blocked) = (blocked, nil)
+            }) {
                 FriendRoutinePreview(routine: $0) { starting = .shared($0) }
                     .presentationDetents([.medium, .large])
                     .presentationBackground(Color.page)

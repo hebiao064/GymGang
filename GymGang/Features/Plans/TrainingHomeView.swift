@@ -41,7 +41,8 @@ private struct TrainingHome: View {
     @Environment(\.modelContext) private var context
     @Environment(Session.self) private var session
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @Query(filter: #Predicate<Workout> { $0.endedAt == nil }) private var running: [Workout]
+    @Query(filter: #Predicate<Workout> { $0.endedAt == nil }) private var unfinished: [Workout]
+    private var running: [Workout] { unfinished.filter { !FinishFlow.shared.isDiscarding($0) } }
     @Query(filter: #Predicate<Program> { $0.isActive }, sort: \Program.createdAt, order: .reverse) private var programs: [Program]
     @Query(sort: [SortDescriptor(\Routine.order), SortDescriptor(\Routine.createdAt)]) private var routines: [Routine]
     @Query private var thisWeek: [Workout]
@@ -122,9 +123,10 @@ private struct TrainingHome: View {
         .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
         .startsTraining($request)
         .problemAlert($problem)
-        .navigationDestination(isPresented: $building) { PlanBuilderView() }
+        .navigationDestination(isPresented: $building) { PlanBuilderView().pushed(tr("智能定制")) }
         .routineImporter(isPresented: $importing) { shelf = .mine }
         .sheet(item: $previewing, onDismiss: {
+            session.sheetClosed(in: context)
             afterPreview?()
             afterPreview = nil
         }) { routine in

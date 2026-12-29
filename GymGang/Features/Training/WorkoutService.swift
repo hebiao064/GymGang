@@ -6,7 +6,7 @@ import SwiftData
 enum WorkoutService {
     static func start(routine: Routine?, in context: ModelContext) -> Workout {
         let workout = begin(routine?.name ?? trKey("自由训练"), isFree: routine == nil, in: context)
-        let history = LastTime(in: context)
+        lazy var history = LastTime(in: context)
         for item in routine?.sortedItems ?? [] {
             guard let exercise = item.exercise else { continue }
             append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: PlanNote.official(item.note), supersetID: item.supersetID, last: history.sets(exercise), to: workout, in: context)
@@ -28,7 +28,8 @@ enum WorkoutService {
     static func start(name: String, planned: [PlannedExercise], programDay: ProgramDay? = nil, in context: ModelContext) -> Workout {
         let workout = begin(name, isFree: false, in: context)
         workout.programDayID = programDay?.id
-        let byKey = context.exercisesByKey(), history = LastTime(in: context)
+        let byKey = context.exercisesByKey()
+        lazy var history = LastTime(in: context)
         for p in planned {
             guard let exercise = byKey[p.exerciseKey] else { continue }
             append(exercise, sets: p.sets, rest: p.restSeconds, note: PlanNote.official(p.note), supersetID: p.supersetID, last: history.sets(exercise), to: workout, in: context)
@@ -145,6 +146,7 @@ enum WorkoutService {
 
     /// 结束训练，丢弃没打勾的组和空动作；若来自计划则标记完成
     static func finish(_ workout: Workout, in context: ModelContext, at date: Date = Date()) {
+        guard !FinishFlow.shared.isDiscarding(workout) else { return }
         // 训练也可能在手表上结束，秒表不能再指着会被删除的组
         if let running = SetStopwatch.shared.set, running.entry?.workout === workout { SetStopwatch.shared.cancel() }
         for entry in workout.sortedEntries {

@@ -170,7 +170,7 @@ final class WatchBridge {
 
     private func apply(_ edit: WatchEdit, in context: ModelContext) {
         let id = edit.workoutID
-        guard let workout = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })))?.first else { return }
+        guard let workout = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })))?.first, !FinishFlow.shared.isDiscarding(workout) else { return }
         if case .finish(let result) = edit.action {
             finish(workout, result, in: context)
         } else {
@@ -200,7 +200,7 @@ final class WatchBridge {
             defer { UIApplication.shared.endBackgroundTask(background) }
             // 等训练页收起，避免它还在读取即将删除的组
             if showing { try? await Task.sleep(for: .milliseconds(800)) }
-            guard workout.modelContext != nil, !workout.isDeleted, workout.endedAt == nil else { return }
+            guard workout.modelContext != nil, !workout.isDeleted, workout.endedAt == nil, !FinishFlow.shared.isDiscarding(workout) else { return }
             if SetStopwatch.shared.set?.entry?.workout === workout { SetStopwatch.shared.cancel() }
             restTimer?.stop()
             fill(workout, result)

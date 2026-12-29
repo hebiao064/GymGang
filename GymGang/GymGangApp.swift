@@ -67,7 +67,7 @@ final class Session {
     /// 从弹窗里点了「开始」：训练页直接盖在弹窗上面，由弹窗显示，不用等它先收起来
     var isOverSheet = false
     /// 等训练页关闭后再删除，避免界面读取已删除的数据
-    var pendingDiscard: Workout?
+    private var pendingDiscard: Workout?
     /// 从链接或通知点进来，朋友圈页打开后去这里
     var momentRoute: MomentRoute?
     /// 「我的」打开后去这一页
@@ -75,13 +75,42 @@ final class Session {
     /// 写评论时收起话筒，免得挡住输入框
     var isCommenting = false
 
-    /// 训练页关掉以后才能删
+    /// 开练时问能不能发休息提醒。测试时可以换掉
+    @ObservationIgnored var askPermission = { RestTimer.requestPermission() }
+
+    /// 确认了放弃。从这时起它就不算在练，只等训练页收起来
+    func discard(_ workout: Workout) {
+        FinishFlow.shared.discard(workout)
+        pendingDiscard = workout
+        presented = nil
+    }
+    /// 训练页收完了，现在可以删
     func discardIfNeeded(in context: ModelContext) {
-        guard let workout = pendingDiscard else { return }
+        guard let workout = pendingDiscard, presented !== workout else { return }
         pendingDiscard = nil
         context.delete(workout)
         try? context.save()
+        FinishFlow.shared.discarded()
         AppEvents.refresh(in: context)
+    }
+    /// 盖着训练页的弹窗收完了。用 startsTrainingOverSheet 的弹窗，都要在 onDismiss 里调用
+    func sheetClosed(in context: ModelContext) {
+        isOverSheet = false
+        discardIfNeeded(in: context)
+    }
+}
+
+extension View {
+    /// 打开的训练盖在整个 App 上面
+    func showsWorkout(_ session: Session) -> some View { modifier(WorkoutCover(session: session)) }
+}
+
+private struct WorkoutCover: ViewModifier {
+    @Environment(\.modelContext) private var context
+    let session: Session
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: Binding { session.isOverSheet ? nil : session.presented } set: { session.presented = $0 }, onDismiss: { session.discardIfNeeded(in: context) }) { ActiveWorkoutView(workout: $0) }
     }
 }
 
@@ -117,7 +146,7 @@ struct RootView: View {
         }
         .tint(Color.link)
         .id(language)
-        .fullScreenCover(item: Binding { session.isOverSheet ? nil : session.presented } set: { session.presented = $0 }, onDismiss: { session.discardIfNeeded(in: context) }) { ActiveWorkoutView(workout: $0) }
+        .showsWorkout(session)
         // 点进数字输入框时全选旧值，直接输入即可覆盖
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             guard let field = note.object as? UITextField, [.decimalPad, .numberPad].contains(field.keyboardType) else { return }

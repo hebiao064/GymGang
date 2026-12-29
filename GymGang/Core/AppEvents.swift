@@ -38,7 +38,8 @@ extension ModelContext {
     func exercisesByKey() -> [String: Exercise] {
         Dictionary(((try? fetch(FetchDescriptor<Exercise>())) ?? []).map { ($0.refKey, $0) }, uniquingKeysWith: { a, _ in a })
     }
-    var activeWorkout: Workout? {
-        (try? fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil })))?.first
+    /// 正在练的那一场。刚确认放弃、还没删掉的不算
+    @MainActor var activeWorkout: Workout? {
+        (try? fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt == nil })))?.first { !FinishFlow.shared.isDiscarding($0) }
     }
 }
