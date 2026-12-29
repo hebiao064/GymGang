@@ -12,6 +12,9 @@ App 里的动作动画不是视频，是一个 3D 人偶按关键姿势实时画
 | `Skeleton.swift` | 骨架尺寸、姿势参数 `Pose / Arm / Leg`、手脚自动够目标点 |
 | `Tools/Motion/bake.swift` + `bake.sh` | 生成人体模型 `body.mesh`，改体型时用 |
 | `Tools/Motion/preview.sh` | 在 Mac 上把动作画成拼图检查，几秒出图 |
+| `Tools/Motion/covers.sh` | 重新生成打包在 App 里的封面图 `covers.pack`（约 6 MB）。动画还没画好时先放它，所以图不会空着 |
+
+**改了动作、器械、身体模型、机位、着色器或人偶的颜色，提交前都要运行一次 `Tools/Motion/covers.sh`**，约一分钟。忘了的话单元测试 `CoverTests` 会报错。
 
 ## 坐标和单位
 
@@ -52,6 +55,7 @@ App 里的动作动画不是视频，是一个 3D 人偶按关键姿势实时画
 
 1. `Core/ExerciseCatalog.swift` 加一行，`ExerciseGuideText+*.swift` 加讲解。
 2. 在对应的 `Library/*Motions.swift` 加一个 `case`，用 `preview.sh` 看效果，把它报的问题消掉。
-3. 单元测试 `MotionTests` 会检查每个动作都有示范、手脚够得着、不穿地、不跳帧、画得出来。
+3. 运行 `Tools/Motion/covers.sh`，给它生成封面。
+4. 单元测试 `MotionTests` 会检查每个动作都有示范、手脚够得着、不穿地、不跳帧、画得出来。
 
 用户自己建的动作没有示范，界面显示肌群图或用户上传的图片。
