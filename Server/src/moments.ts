@@ -20,9 +20,10 @@ type Scope = "public" | "friends" | "only" | "except" | "self";
 type Relation = "self" | "friend" | "sent" | "received" | "none";
 /** 做完的一组。动作用不到的数是 0；自重动作的重量只是另外加的，辅助动作的是辅助重量 */
 type CardSet = { weightKg: number; reps: number; durationSeconds: number; distanceMeters: number; isWarmup: boolean };
-type CardExercise = { key: string; name: string; equipment: string; mode: string; sets: CardSet[] };
+/** superset：同一个数字的是一个超级组，轮着做的；没有就不是，旧版 App 发的都没有 */
+type CardExercise = { key: string; name: string; equipment: string; mode: string; superset?: number; sets: CardSet[] };
 /** 列表里的一个动作：做了什么、正式几组、热身几组。每组多重、几次不在这里 */
-type CardMove = { key: string; name: string; equipment: string; mode: string; sets: number; warmupSets: number };
+type CardMove = { key: string; name: string; equipment: string; mode: string; superset?: number; sets: number; warmupSets: number };
 /** exercises 是明细，按训练顺序，旧版 App 发的没有。通知和网页不带它，只用 hasExercises 说有；信息流和个人页再带上 moves，moveCount 是一共几个动作。后三个都是读的时候从明细算的，不存 */
 export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean; exercises?: CardExercise[]; hasExercises?: true; moves?: CardMove[]; moveCount?: number };
 export type Photo = { sha: string; thumb: string; w: number; h: number };
@@ -78,9 +79,9 @@ function toListed(json: string | null): Card | null {
   const card = toCard(json);
   if (!card?.exercises) return card;
   const { exercises, ...summary } = card;
-  const moves = exercises.slice(0, LISTED_MOVES).map(({ key, name, equipment, mode, sets }): CardMove => {
+  const moves = exercises.slice(0, LISTED_MOVES).map(({ key, name, equipment, mode, superset, sets }): CardMove => {
     const warmupSets = sets.filter((s) => s.isWarmup).length;
-    return { key, name, equipment, mode, sets: sets.length - warmupSets, warmupSets };
+    return { key, name, equipment, mode, ...(superset ? { superset } : {}), sets: sets.length - warmupSets, warmupSets };
   });
   return { ...summary, hasExercises: true, moves, moveCount: exercises.length };
 }
@@ -513,10 +514,10 @@ export function word(value: unknown, pattern = /^[A-Za-z]{1,30}$/): string {
 const numbers = (from: Record<string, unknown>) => (key: string, max: number, isWhole = true) => from[key] === undefined ? 0 : parseNumber(from[key], 0, max, isWhole);
 
 function parseExercise(value: unknown): CardExercise {
-  const { key, name, equipment, mode, sets } = record(value);
+  const exercise = record(value), { key, name, equipment, mode, sets } = exercise, superset = numbers(exercise)("superset", MAX_EXERCISES);
   if (!Array.isArray(sets) || !sets.length || sets.length > MAX_SETS) throw bad("sets 不对");
   return {
-    key: word(key, /^[a-z0-9_]{0,40}$/), name: parseLine(name, 80), equipment: word(equipment), mode: word(mode),
+    key: word(key, /^[a-z0-9_]{0,40}$/), name: parseLine(name, 80), equipment: word(equipment), mode: word(mode), ...(superset ? { superset } : {}),
     sets: sets.map((value) => {
       const set = record(value), number = numbers(set);
       return { weightKg: number("weightKg", 5000, false), reps: number("reps", 100_000), durationSeconds: number("durationSeconds", 86_400), distanceMeters: number("distanceMeters", 1_000_000, false), isWarmup: set.isWarmup === true };
@@ -527,6 +528,8 @@ function parseExercise(value: unknown): CardExercise {
 function parseExercises(value: unknown): CardExercise[] {
   if (!Array.isArray(value) || value.length > MAX_EXERCISES) throw bad("exercises 不对");
   const exercises = value.map(parseExercise);
+  // 只剩一个动作的不算超级组
+  for (const e of exercises) if (e.superset && !exercises.some((other) => other !== e && other.superset === e.superset)) delete e.superset;
   if (exercises.reduce((n, e) => n + e.sets.length, 0) > MAX_ALL_SETS || Buffer.byteLength(JSON.stringify(exercises)) > MAX_DETAIL_BYTES) throw bad("exercises 太大");
   return exercises;
 }
