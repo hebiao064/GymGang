@@ -273,6 +273,8 @@ struct TextTabs<Value: Hashable>: View {
 struct SegmentPicker<Value: Hashable>: View {
     let title: String
     let options: [(value: Value, title: String)]
+    /// 字前面的小图标，没有就只有字
+    var symbols: [Value: String] = [:]
     @Binding var selection: Value
     @Namespace private var space
 
@@ -281,11 +283,12 @@ struct SegmentPicker<Value: Hashable>: View {
             ForEach(options, id: \.value) { option in
                 let on = option.value == selection
                 Button { withAnimation(.snappy(duration: 0.2)) { selection = option.value } } label: {
-                    Text(option.title)
+                    HStack(spacing: 5) {
+                        if let symbol = symbols[option.value] { Image(systemName: symbol).imageScale(.small).accessibilityHidden(true) }
+                        Text(option.title).lineLimit(1).minimumScaleFactor(0.7)
+                    }
                         .font(on ? .subheadline.weight(.semibold) : .subheadline)
                         .foregroundStyle(on ? Color.ink : .ink2)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .background { if on { RoundedRectangle(cornerRadius: 11).fill(Color.segment).shadow(color: .popShadow, radius: 3, y: 2).matchedGeometryEffect(id: "on", in: space) } }
                         .contentShape(.rect)
@@ -296,6 +299,8 @@ struct SegmentPicker<Value: Hashable>: View {
         }
         .padding(4)
         .well(radius: 15)
+        // 夜间直接放在页面上时，槽和页面几乎一个颜色，靠这道边看出来
+        .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.hairline) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }

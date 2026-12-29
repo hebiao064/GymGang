@@ -1644,7 +1644,6 @@
 "重说" = "Say again";
 "撤销" = "Undo";
 "正在听…" = "Listening…";
-"说完了" = "Done talking";
 "记一组" = "Log Set";
 "告诉 Siri 重量和次数，记到正在进行的训练里。" = "Tell Siri the weight and reps to log them in your current workout.";
 "成绩" = "Result";
@@ -1957,7 +1956,9 @@
 "新纪录" = "New record";
 "写点什么…" = "Write something…";
 "分享到哪里" = "Share to";
-"分享到广场或朋友，要先登录。" = "Sign in to share with everyone or friends.";
+"发出后所有人能看到每组重量和次数" = "Everyone will see every set";
+"发出后只有朋友能看到每组重量和次数" = "Only friends will see every set";
+"先登录，再分享" = "Sign in to share";
 "不发，只保存在训练记录里" = "Not posting. Saved in your history.";
 "选了朋友，点「结束并分享」就发" = "Set to Friends. Tap Finish & share to post.";
 "选了广场，点「结束并分享」就发" = "Set to Public. Tap Finish & share to post.";
@@ -1974,7 +1975,6 @@
 "%@，做完了##spoken" = "%@, done";
 "做完了##spoken" = "Done";
 "你说" = "I’m listening";
-"不说了" = "Stop";
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
 "取消##unlike" = "Unlike";
 "登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。手表上也一样。点「结束」、什么都没点就离开，或者在锁屏上结束的，都只保存，不会发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成默认只给朋友看，发出去的也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. The same goes for your watch. If you tap Finish, leave without tapping either button, or finish on the lock screen, the workout is only saved, never posted. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can make friends the default audience, and you can delete posts at any time.";
@@ -2167,7 +2167,6 @@
 "%@ 总重量" = "%@ total";
 "比上次多 %@%" = "%@% more than last time";
 "%@ 分钟，%@ 组" = "%@ min, %@ {2|set|sets}";
-"分享到" = "Share to";
 "%@ 个##exercises" = "%@";
 "最多给朋友看 100 个模板。" = "Friends can see up to 100 of your templates.";
 "最多收藏 200 个朋友的模板。" = "You can keep up to 200 of your friends' templates in Favorites.";

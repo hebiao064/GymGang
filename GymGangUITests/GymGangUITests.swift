@@ -105,7 +105,7 @@ final class GymGangUITests: XCTestCase {
         let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'"))
         let before = done.count
         microphone.tap()
-        XCTAssertTrue(app.buttons["说完了"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["确定"].waitForExistence(timeout: wait))
         snap("voice-listening")
         let undo = app.buttons["撤销"]
         XCTAssertTrue(undo.waitForExistence(timeout: 12))
@@ -124,7 +124,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
         snap("voice-lock-idle")
         tapCard(lockButton)
-        XCTAssertTrue(springboard.buttons["说完了"].waitForExistence(timeout: 10))
+        XCTAssertTrue(springboard.buttons["确定"].waitForExistence(timeout: 10))
         snap("voice-lock-listening")
         let lockUndo = springboard.buttons["撤销"]
         XCTAssertTrue(lockUndo.waitForExistence(timeout: 15))
@@ -136,6 +136,29 @@ final class GymGangUITests: XCTestCase {
         if app.buttons["跳过休息"].waitForExistence(timeout: 5) { app.buttons["跳过休息"].tap() }
         XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
         XCTAssertEqual(done.count, before + 1)
+    }
+
+    /// 「确定」连点两下只算一下：同一个位置换成「撤销」以后，第二下不能把刚记的撤掉
+    @MainActor
+    func testDoubleTapOnDoneKeepsTheSet() {
+        let app = launch("-openWorkout", "YES", "-say", "做了8个", "-undoSeconds", "10")
+        let microphone = app.buttons["说一组"], sure = app.buttons["确定"], undo = app.buttons["撤销"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'")), before = done.count
+        microphone.tap()
+        XCTAssertTrue(sure.waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["取消"].exists)
+        // 整个对话框会换，直接点屏幕上的这个位置
+        let spot = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: sure.frame.midX, dy: sure.frame.midY))
+        usleep(500_000)
+        spot.doubleTap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 12))
+        sleep(2)
+        XCTAssertTrue(undo.exists, "还没撤掉")
+        XCTAssertEqual(done.count, before + 1)
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+        XCTAssertEqual(done.count, before, "过一会儿再点就撤销")
     }
 
     /// 只说重量和次数：数字马上变，不打勾、不休息，能撤销；锁屏上也一样。说了「做完了」才算
@@ -1392,7 +1415,7 @@ final class GymGangUITests: XCTestCase {
         tap(app.buttons["完成训练"], until: finish)
         XCTAssertEqual(finish.label, "结束并分享")
         XCTAssertTrue(app.buttons["广场"].isSelected, "默认发到广场")
-        XCTAssertTrue(app.staticTexts["点开能看到每组的重量和次数"].isHittable, "不用滚动就看得到会带上什么")
+        XCTAssertTrue(app.staticTexts["发出后所有人能看到每组重量和次数"].isHittable, "不用滚动就看得到会带上什么")
         let caption = app.descendants(matching: .any)["momentText"].firstMatch, words = "第一次发 \(name)"
         caption.tap()
         caption.typeText(words)
@@ -1477,7 +1500,19 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(save.frame.size.height, share.frame.size.height, accuracy: 1)
         XCTAssertEqual(save.frame.minY, share.frame.minY, accuracy: 1, "并排")
         XCTAssertFalse(app.buttons["不发"].exists)
+        // 发给谁和「结束并分享」是一组：同宽，紧挨在它上面，不碰「结束」和话筒
+        let plaza = app.buttons["广场"].firstMatch, friends = app.buttons["朋友"].firstMatch, scope = plaza.frame.union(friends.frame)
+        XCTAssertGreaterThan(scope.minX, save.frame.maxX)
+        XCTAssertGreaterThanOrEqual(scope.minX, share.frame.minX)
+        XCTAssertLessThanOrEqual(scope.maxX, share.frame.maxX)
+        XCTAssertLessThan(share.frame.minY - scope.maxY, 40)
+        XCTAssertFalse(app.buttons["mic"].firstMatch.frame.intersects(scope), "话筒不压住它")
+        XCTAssertEqual(share.value as? String, "广场")
         snap("summary-two-buttons")
+        // 来回选都只是选，不发
+        tap(friends, until: app.staticTexts["发出后只有朋友能看到每组重量和次数"])
+        XCTAssertEqual(share.value as? String, "朋友")
+        tap(plaza, until: app.staticTexts["发出后所有人能看到每组重量和次数"])
         save.doubleTap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         sleep(4)
@@ -1485,7 +1520,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(seen.count, 0, "「结束」不发")
 
         app = summary(as: login)
-        tap(app.buttons["朋友"].firstMatch, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '只有加了的朋友能看到'")).firstMatch)
+        tap(app.buttons["朋友"].firstMatch, until: app.staticTexts["发出后只有朋友能看到每组重量和次数"])
         snap("summary-friends")
         app.buttons["finishAndShare"].doubleTap()
         // 本机还没读到名字时会先问一次

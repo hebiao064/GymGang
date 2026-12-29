@@ -187,7 +187,7 @@ private struct VoiceButton: View {
     private var title: String {
         switch command {
         case .record: tr("说一组")
-        case .finish: tr("说完了")
+        case .finish: tr("确定")
         case .cancel: tr("取消")
         case .undo: tr("撤销")
         }

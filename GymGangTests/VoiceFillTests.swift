@@ -133,6 +133,20 @@ final class VoiceFillTests: XCTestCase {
         XCTAssertEqual(text(entry), untouched, "回到原来的重量和次数")
     }
 
+    /// 锁屏上「撤销」出现在「确定」的位置：连点两下，第二下不算；过一会儿再点才撤销
+    func testLockScreenDoubleTapKeepsTheSet() async throws {
+        let entry = try workout("bench_press").sortedEntries[0], press = try XCTUnwrap(VoiceCommand.handler)
+        try await logger.record()
+        speech.results = ["做了8个"]
+        speech.onEvent?(.text("做了8个"))
+        try await press(.finish)
+        try await press(.undo)
+        XCTAssertEqual(text(entry)[0], "✓60×8", "第二下不能把刚记的撤掉")
+        try await Task.sleep(for: .milliseconds(900))
+        try await press(.undo)
+        XCTAssertEqual(text(entry), untouched)
+    }
+
     func testFillsWithoutTicking() async throws {
         for (said, expected) in [
             ("65公斤8个", ["65×8", "65×10", "65×10"]), ("65公斤", ["65×10", "65×10", "65×10"]), ("8个", ["60×8", "60×10", "60×10"]), ("做8个", ["60×8", "60×10", "60×10"]), ("准备做8个", ["60×8", "60×10", "60×10"]),

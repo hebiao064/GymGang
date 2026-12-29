@@ -159,6 +159,8 @@ struct VoicePanel: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @State private var isEditing = false
+    /// 「确定」刚换成下一步的键，先不收点按
+    @State private var isHeld = false
     /// 问要不要更新模板时，对话框在那一页上面，下面那一页的不显示
     var isOverTemplate = false
     private var logger: VoiceLogger { .shared }
@@ -167,6 +169,7 @@ struct VoicePanel: View {
         ZStack(alignment: .bottom) {
             if !logger.isQuiet, isOverTemplate == (TemplateAsk.shared.asking != nil) {
                 VStack(alignment: .leading, spacing: 8) { content }
+                    .overlay { if isHeld { Color.clear.contentShape(.rect).onTapGesture {}.accessibilityHidden(true) } }
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
                     .padding(.bottom, 14)
@@ -183,10 +186,23 @@ struct VoicePanel: View {
         }
         .frame(maxWidth: .infinity)
         .animation(.snappy, value: logger.isQuiet)
+        // 「确定」连点两下，第二下会落在同一个位置的「改计划」「存好」「撤销」上，所以换过去的头半秒不算数
+        .onChange(of: canConfirm) { if !canConfirm { isHeld = !logger.isQuiet } }
+        .task(id: isHeld) {
+            guard isHeld else { return }
+            try? await Task.sleep(for: .seconds(0.6))
+            isHeld = false
+        }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $isEditing) {
             if let draft = logger.draft { TemplateDraftEditor(draft: draft) { new in logger.edit { $0 = new } } }
         }
+    }
+
+    /// 画面上是「取消」和「确定」
+    private var canConfirm: Bool {
+        guard logger.draft == nil, logger.homeQuestion == nil else { return false }
+        return switch logger.phase { case .starting, .listening, .working: true; default: false }
     }
 
     @ViewBuilder private var content: some View {
@@ -289,7 +305,7 @@ struct VoicePanel: View {
                 Image(systemName: isListening ? "waveform" : "mic.fill").symbolEffect(.variableColor.iterative, isActive: isListening).frame(width: 48, height: 48).background(Color.fill, in: .circle)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isListening ? tr("说完了") : tr("说话"))
+            .accessibilityLabel(isListening ? tr("确定") : tr("说话"))
         }
         .padding(.top, 6)
     }
@@ -342,8 +358,8 @@ struct VoicePanel: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(!isReady ? tr("正在打开麦克风…") : text.isEmpty ? tr("正在听…") : text)
         HStack(spacing: 10) {
-            button(tr("不说了")) { logger.cancel() }
-            button(tr("说完了")) { Task { await logger.finish() } }.disabled(text.isEmpty || isWorking)
+            button(tr("取消")) { logger.cancel() }
+            button(tr("确定")) { Task { await logger.finish() } }.disabled(text.isEmpty || isWorking)
         }
         .padding(.top, 6)
     }
