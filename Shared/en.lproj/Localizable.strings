@@ -1402,7 +1402,7 @@
 "账号和云端的全部数据会立即删除，无法恢复。这台手机上的记录会保留。" = "Your account and all your data in the cloud will be deleted immediately and can’t be recovered. Records on this iPhone are kept. ";
 "超级组" = "Superset";
 "超级组 %@" = "Superset %@";
-"超级组 · %@ 个动作" = "Superset · %@ {1|exercise|exercises}";
+"超级组 %@ · %@ 个动作" = "Superset %@ · %@ {2|exercise|exercises}";
 "超过 10 次时估算误差较大，建议用 3–8 次的重组来算。" = "Estimates are less accurate above 10 reps. Use a heavy set of 3–8 reps.";
 "距离" = "Distance";
 "距离按 %@ mm 的杠铃片换算。镜头没有正对侧面、手机晃动或圆圈没贴合片沿，都会让结果有偏差。" = "Distances are scaled from a %@ mm plate. Results will be off if the camera isn’t directly side-on, the phone moves, or the circle doesn’t fit the plate’s edge.";
@@ -2229,3 +2229,27 @@
 "每边 %@ %@，做完休息 2 分钟" = "%@ %@ each side, then rest 2 min";
 "只改这台手机上的 App。锁屏、小组件、手表和分享出去的成绩图不变。" = "Changes the app on this phone only. The Lock Screen, widgets, Apple Watch and shared workout images stay the same.";
 "字体许可证" = "Font Licenses";
+
+/* 练完后更新模板 */
+"更新模板「%@」？" = "Update “%@”?";
+"这次有 %@ 处和模板不一样" = "%@ {1|thing|things} changed from the template";
+"更新模板" = "Update template";
+"更新 %@ 处" = "Update %@";
+"选一处再更新" = "Pick one to update";
+"至少留一个动作" = "Keep at least one";
+"这次不改" = "Not this time";
+"新加的动作" = "New exercise";
+"换了动作" = "Swapped";
+"%@ 换成 %@" = "%@ → %@";
+"去掉 %@##title" = "Remove %@";
+"这次删掉了" = "Removed this time";
+"热身组##count" = "Warm-up sets";
+"第 %@ 组的重量" = "Weight, set %@";
+"从 %@ 改成 %@" = "from %@ to %@";
+"模板已更新 %@ 处" = "Template updated: %@ {1|change|changes}";
+"模板改回去了" = "Template restored";
+"模板后来又改过，没有撤销" = "The template changed again, so it wasn’t undone";
+"模板在别处改过了，这次没有更新" = "The template was changed elsewhere, so it wasn’t updated";
+"说「更新」或「不改」" = "Say “update” or “no”";
+"更新##spoken" = "Update";
+"不改##spoken" = "No";

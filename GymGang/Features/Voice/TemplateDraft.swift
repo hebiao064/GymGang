@@ -193,8 +193,8 @@ struct TemplateDraft {
 }
 
 extension RoutineService {
-    /// 把模板改成这几项。原来的项留着接着用，已经删掉的重新加
-    static func rewrite(_ routine: Routine, name: String, _ rows: [(item: RoutineItem?, exercise: Exercise, plan: PlannedExercise)], in context: ModelContext) {
+    /// 把模板改成这几项。原来的项留着接着用，已经删掉的重新加。exercise 是空的：动作已经不在了，那一项原样留着
+    static func rewrite(_ routine: Routine, name: String, _ rows: [(item: RoutineItem?, exercise: Exercise?, plan: PlannedExercise)], in context: ModelContext) {
         if routine.name != name { routine.name = name }
         for item in routine.sortedItems where !rows.contains(where: { $0.item === item }) {
             routine.items?.removeAll { $0 === item }
@@ -206,7 +206,7 @@ extension RoutineService {
                 item = old
                 if item.exercise !== row.exercise { item.exercise = row.exercise }
                 if !item.planned.isSame(as: row.plan) { item.take(row.plan) }
-            } else { item = add(row.exercise, row.plan, to: routine, in: context) }
+            } else if let exercise = row.exercise { item = add(exercise, row.plan, to: routine, in: context) } else { continue }
             if item.order != i { item.order = i }
         }
         normalizeSupersets(routine)

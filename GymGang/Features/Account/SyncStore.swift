@@ -220,7 +220,7 @@ final class SyncWriter {
             let w = model(\.workouts, key.id) { Workout(name: row.name, startedAt: row.startedAt) }
             // 从「健康」来的心率、热量和体重不同步，保留本机的
             (w.id, w.name, w.startedAt, w.endedAt, w.note, w.feeling) = (row.id, row.name, row.startedAt, row.endedAt, row.note, row.feeling)
-            (w.dayOrder, w.source, w.healthKitID, w.programDayID) = (row.dayOrder, row.source, row.healthKitID, row.programDayID)
+            (w.dayOrder, w.source, w.healthKitID, w.programDayID, w.routineID) = (row.dayOrder, row.source, row.healthKitID, row.programDayID, row.routineID)
             if row.bodyWeightKg > 0 || !w.isBodyWeightFromHealth { (w.bodyWeightKg, w.isBodyWeightFromHealth) = (row.bodyWeightKg, false) }
             match(Self.alive(w.entries).sorted { $0.order < $1.order }, row.entries) { r in WorkoutEntry(order: r.order, name: r.exerciseName, exercise: r.exercise.flatMap { exercises[$0] }) } update: { e, r in
                 (e.order, e.exerciseName, e.restSeconds, e.note, e.supersetID) = (r.order, r.exerciseName, r.restSeconds, r.note, r.supersetID)

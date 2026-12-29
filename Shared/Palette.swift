@@ -50,6 +50,8 @@ extension Color {
     static let tray = tone(0xF5F6F7, 0x191524, 0xF4F3F9)
     /// 卡片。日间和页面一样是白的，要配描边或影子（`Surface` 已经带了）
     static let fill2 = tone(0xFFFFFF, 0x262133, 0xFFFFFF)
+    /// 从下面升起来、浮在变暗的页面上的一页
+    static let sheet = tone(0xFFFFFF, 0x191524, 0xFFFFFF)
     /// 直接铺在页面底色上、没有描边的：设置和表单里的行、输入框、未读消息。日间要用浅灰才看得出边界
     static let row = tone(0xF3F4F6, 0x262133, 0xFFFFFF)
     static let raised = tone(0xFFFFFF, 0x3A3349, 0xFFFFFF)
@@ -81,6 +83,8 @@ extension Color {
     static let cardShadow = shade(0x000000, 0.09, night: 0.16)
     /// 凹进去的格子上沿
     static let wellShadow = shade(0x000000, 0.14, night: 0.28)
+    /// 弹出一页时，后面的页面变暗
+    static let scrim = shade(0x000000, 0.34, night: 0.5)
     /// 从底下升起来的面板
     static let panelShadow = shade(0x000000, 0.13, night: 0.45)
     /// 话筒按钮；弹出的小面板和分段选择里浮起来的那块

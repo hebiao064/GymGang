@@ -58,6 +58,8 @@ struct BackupFile: Codable, Equatable, Sendable {
         var dayOrder: Int, source: String, healthKitID: String, programDayID: UUID?, entries: [EntryRow]
         /// 旧备份里没有
         var isBodyWeightFromHealth: Bool? = nil
+        /// 从哪个模板开始的。空的不写进去，旧备份和已经同步过的记录内容不变
+        var routineID: UUID? = nil
     }
     struct EntryRow: Codable, Equatable, Sendable {
         var order: Int, exerciseName: String, restSeconds: Int, note: String, supersetID: String, exercise: String?, sets: [SetRow]

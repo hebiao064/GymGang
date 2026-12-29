@@ -10,6 +10,8 @@ struct WorkoutSummaryView: View {
     let workout: Workout
     let onClose: () -> Void
     @State private var facts: Facts?
+    /// 点了结束以后这一页还要垫在「更新模板？」后面，留着它最后的样子
+    @State private var closing: FinishFlow.Draft?
     @State private var summary = WorkoutSummary()
     @State private var signingIn = false
     @State private var isNaming = false
@@ -32,7 +34,7 @@ struct WorkoutSummaryView: View {
 
     var body: some View {
         ZStack {
-            if let facts, let draft = flow.draft { content(facts, draft) } else { Color.page }
+            if let facts, let draft = flow.draft ?? closing { content(facts, draft) } else { Color.page }
         }
         .pageBackground()
         .onAppear(perform: open)
@@ -196,7 +198,7 @@ struct WorkoutSummaryView: View {
     private func note(_ draft: FinishFlow.Draft) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 4) {
-                TextField(tr("写点什么…"), text: Binding(get: { flow.draft?.text ?? "" }, set: { flow.draft?.text = String($0.prefix(500)) }), axis: .vertical)
+                TextField(tr("写点什么…"), text: Binding(get: { (flow.draft ?? closing)?.text ?? "" }, set: { flow.draft?.text = String($0.prefix(500)) }), axis: .vertical)
                     .lineLimit(1...6)
                     .focused($writing)
                     .padding(.vertical, 13)
@@ -253,6 +255,7 @@ struct WorkoutSummaryView: View {
             if !MomentStore.shared.isSignedIn { return signingIn = true }
             if !MomentStore.shared.hasName { return isNaming = true }
         }
+        closing = flow.draft
         flow.complete(workout, in: context, ending)
         onClose()
     }

@@ -25,6 +25,7 @@ enum WatchImport {
         if workout.bodyWeightKg == 0 { (workout.bodyWeightKg, workout.isBodyWeightFromHealth) = (record.bodyWeightKg, true) }
         workout.note = record.note
         workout.programDayID = record.dayID
+        workout.routineID = record.routineID
         context.insert(workout)
 
         let kept = record.pruned
@@ -48,6 +49,7 @@ enum WatchImport {
             context.delete(workout)
             throw error
         }
+        if let facts = TemplateFacts(record, endedAt: workout.endedAt ?? record.startedAt) { TemplateAsk.shared.finished(facts) }
         return workout
     }
 
