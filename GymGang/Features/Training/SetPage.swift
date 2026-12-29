@@ -16,6 +16,7 @@ struct SetPage: View {
     let width: CGFloat
     let previous: SetValues?
     let superset: String?
+    let rested: Rested
     /// 正在直接输入重量
     @Binding var typesWeight: Bool
     /// 打开了选刻度的面板
@@ -35,7 +36,7 @@ struct SetPage: View {
         VStack(spacing: 0) {
             stage
             VStack(alignment: .leading, spacing: 0) {
-                SetCells(entry: entry, current: set, isFixing: isFixing, onPick: onPick)
+                SetCells(entry: entry, current: set, isFixing: isFixing, from: rested.last, rested: rested, onPick: onPick)
                 note
                 switch mode {
                 case .weightReps, .bodyweight, .assisted:
@@ -75,7 +76,7 @@ struct SetPage: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     bigTitle.font(.title.weight(.semibold)).lineLimit(1)
-                    Text(TrainingFlow.total(set, in: entry)).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(1)
+                    Text(TrainingFlow.total(set, in: entry)).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(1).rolls(Double((entry.sets ?? []).count))
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(TrainingFlow.title(set, in: entry)) \(TrainingFlow.total(set, in: entry))")
@@ -259,21 +260,38 @@ struct SetPage: View {
     }
 }
 
-/// 一排是这个动作的全部组：做完的打勾，正在做的高亮
+/// 训练页和休息页之间交接。改它不用重画
+final class Rested {
+    /// 刚做完、正在休息的是哪一组。休息完回来，蓝色那块从它滑到下一组；用过就清掉
+    var last: PersistentIdentifier?
+    /// 现在这组的格子在屏幕哪里。按完「完成」，它从这里飞到表盘中间
+    var cell: CGPoint?
+}
+
+/// 一排是这个动作的全部组：做完的打勾，正在做的高亮。换到下一组时，蓝色那块滑过去
 struct SetCells: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let entry: WorkoutEntry
     let current: SetEntry?
     let isFixing: Bool
+    let rested: Rested?
     let onPick: (SetEntry) -> Void
+    /// 刚从休息页回来：蓝色那块先停在做完的那组上，再滑到现在这组
+    @State private var from: PersistentIdentifier?
+    private static let gap: CGFloat = 6
+
+    init(entry: WorkoutEntry, current: SetEntry?, isFixing: Bool, from: PersistentIdentifier? = nil, rested: Rested? = nil, onPick: @escaping (SetEntry) -> Void) {
+        (self.entry, self.current, self.isFixing, self.rested, self.onPick) = (entry, current, isFixing, rested, onPick)
+        _from = State(initialValue: Moves.isOff ? nil : from)
+    }
 
     var body: some View {
-        let sets = entry.sortedSets
+        let sets = entry.sortedSets, now = sets.first { $0.persistentModelID == from } ?? current
         Group {
-            if sets.count <= 5 { HStack(spacing: 6) { ForEach(sets) { cell($0) } } } else {
+            if sets.count <= 5 { row(sets, now) } else {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
-                        HStack(spacing: 6) { ForEach(sets) { cell($0).frame(width: 66).id($0.persistentModelID) } }.padding(.horizontal, 14).padding(.bottom, 3).answersTouchesAtOnce()
+                        row(sets, now, width: 66).padding(.horizontal, 14).padding(.bottom, 3).answersTouchesAtOnce()
                     }
                     .scrollIndicators(.hidden)
                     .padding(.horizontal, -14)
@@ -282,14 +300,33 @@ struct SetCells: View {
                 }
             }
         }
+        .animation(Moves.slide, value: now?.persistentModelID)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .onAppear { from = nil }
     }
 
-    private func cell(_ set: SetEntry) -> some View {
-        let isCurrent = set === current, n = "\(TrainingFlow.index(set, in: entry))"
+    /// 三层：底下是每组的颜色，中间是滑来滑去的蓝色，上面是字
+    private func row(_ sets: [SetEntry], _ now: SetEntry?, width: CGFloat? = nil) -> some View {
+        HStack(spacing: Self.gap) { ForEach(sets) { cell($0, isCurrent: $0 === now).frame(width: width).id($0.persistentModelID) } }
+            .background(alignment: .leading) {
+                GeometryReader { geo in
+                    if let i = sets.firstIndex(where: { $0 === now }) {
+                        let each = (geo.size.width - Self.gap * CGFloat(sets.count - 1)) / CGFloat(sets.count)
+                        KeyCap(fill: .brand, edge: .brandEdge, radius: 14).frame(width: max(0, each), height: geo.size.height)
+                            .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { rested?.cell = $0 }
+                            .offset(x: CGFloat(i) * (each + Self.gap))
+                            .transition(.opacity)
+                    }
+                }
+            }
+            .background { HStack(spacing: Self.gap) { ForEach(sets) { RoundedRectangle(cornerRadius: 14).fill($0.isCompleted ? Color.donePale : .well).frame(width: width) } } }
+    }
+
+    private func cell(_ set: SetEntry, isCurrent: Bool) -> some View {
+        let n = "\(TrainingFlow.index(set, in: entry))"
         return Button { onPick(set) } label: {
             VStack(spacing: 1) {
-                if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).frame(height: 20) } else {
+                if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).frame(height: 20).transition(DrawnIn()) } else {
                     Text(set.kind == .warmup ? tr("热\(n)") : set.kind == .normal ? n : "\(n)\(set.kind.badge ?? "")").font(.din(18, relativeTo: .body)).frame(height: 20)
                 }
                 Text(isCurrent ? isFixing ? tr("在改") : tr("现在") : set.values.text(entry.mode, unit: unit)).font(isCurrent ? .caption.weight(.semibold) : .din(13, relativeTo: .caption))
@@ -299,12 +336,11 @@ struct SetCells: View {
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(isCurrent ? Color.onBrand : set.isCompleted ? .doneInk : .ink2)
-            .background { if isCurrent { KeyCap(fill: .brand, edge: .brandEdge, radius: 14) } else { RoundedRectangle(cornerRadius: 14).fill(set.isCompleted ? Color.donePale : .well) } }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(TrainingFlow.title(set, in: entry))\(tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
-        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityAddTraits(set === current ? .isSelected : [])
     }
 }
 
@@ -314,7 +350,8 @@ struct SetCountKey: View {
     let onChange: (Bool) -> Void
 
     var body: some View {
-        Stepper2(step: tr("\(TrainingFlow.workingSets(entry).count) 组"), downLabel: tr("减一组"), upLabel: tr("加一组"), canGoDown: TrainingFlow.removable(entry) != nil, repeats: false, action: onChange)
+        let count = TrainingFlow.workingSets(entry).count
+        Stepper2(step: tr("\(count) 组"), count: count, downLabel: tr("减一组"), upLabel: tr("加一组"), canGoDown: TrainingFlow.removable(entry) != nil, repeats: false, action: onChange)
             .frame(width: 152)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -330,8 +367,11 @@ struct RestPage: View {
     let isNewEntry: Bool
     /// 刚才换过来之前做的动作；有的话问要不要两个轮着做
     let partner: String?
+    let rested: Rested
     let onFix: (SetEntry) -> Void
     let onPair: () -> Void
+    /// 刚按完「完成」进来的，表盘张开、下面的卡片托上来，做完的那组同时从格子飞到表盘中间。第一帧就都看得见，不等动画
+    private var isFresh: Bool { TrainingFlow.isJustDone(last) }
     private var dial: CGFloat { isShort ? 200 : 284 }
 
     var body: some View {
@@ -339,7 +379,7 @@ struct RestPage: View {
             Spacer(minLength: 0)
             TimelineView(.periodic(from: .now, by: 0.5)) { context in
                 let shown = timer.displaySeconds(at: context.date), part = min(1, max(0, shown / max(timer.total, 1)))
-                RestDial(part: part).frame(width: dial, height: dial)
+                RestDial(part: part).frame(width: dial, height: dial).enters(isFresh, scale: 0.9)
                     .overlay {
                         // 小屏上圈小，往里收一点，绿色那块的角才不碰到刻度
                         VStack(spacing: isShort ? -5 : 0) {
@@ -362,7 +402,7 @@ struct RestPage: View {
             .frame(width: 170)
             .padding(.top, isShort ? 6 : 14)
             Spacer(minLength: isShort ? 10 : 18)
-            if let step { next(step) }
+            if let step { next(step).enters(isFresh, dy: 24) }
         }
         .padding(.bottom, 8)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -372,7 +412,7 @@ struct RestPage: View {
     private func done(_ set: SetEntry, _ entry: WorkoutEntry) -> some View {
         let title = TrainingFlow.title(set, in: entry), value = set.values.text(entry.mode, unit: unit)
         return Button { onFix(set) } label: {
-            Label("\(title) \(value)", systemImage: "checkmark")
+            Label { Text("\(title) \(value)") } icon: { Image(systemName: "checkmark").drawsIn() }
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Color.doneInk)
                 .lineLimit(1)
@@ -380,6 +420,7 @@ struct RestPage: View {
                 .padding(.horizontal, isShort ? 8 : 12)
                 .frame(minHeight: isShort ? 28 : 32)
                 .background(Color.donePale, in: .rect(cornerRadius: 11))
+                .enters(isFresh, from: rested.cell)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
         }
@@ -506,6 +547,8 @@ struct WorkoutEntriesView: View {
 /// 左减右加，中间写每次变多少；按住会连续变
 struct Stepper2: View {
     let step: String
+    /// 中间写的是现在有多少，会跟着变
+    var count: Int?
     let downLabel: String, upLabel: String
     var canGoDown = true
     /// 加减组一下只变一组，按久了也不连着变
@@ -518,7 +561,7 @@ struct Stepper2: View {
     var body: some View {
         HStack(spacing: 0) {
             button("minus", downLabel, false)
-            Text(step).font(.din(onStep == nil ? 14 : 17, relativeTo: .footnote)).foregroundStyle(onStep == nil ? Color.ink2 : .link).lineLimit(1).fixedSize().accessibilityHidden(true)
+            Text(step).font(.din(onStep == nil ? 14 : 17, relativeTo: .footnote)).foregroundStyle(onStep == nil ? Color.ink2 : .link).lineLimit(1).fixedSize().rolls(Double(count ?? 0)).accessibilityHidden(true)
             button("plus", upLabel, true)
         }
         .frame(height: 46)
@@ -542,7 +585,7 @@ struct Stepper2: View {
             taps += 1
             action(isUp)
         } label: { Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Color.ink).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect) }
-            .buttonStyle(.plain)
+            .buttonStyle(StepKeyStyle())
             .buttonRepeatBehavior(repeats ? .enabled : .disabled)
             .opacity(isUp || canGoDown ? 1 : 0.3)
             .disabled(!isUp && !canGoDown)
@@ -564,7 +607,7 @@ private struct BigWeightField: View {
     var body: some View {
         TextField("0", text: $text)
             .keyboardType(.decimalPad)
-            .bigNumber(size, room, text)
+            .bigNumber(size, room, focused ? text : unit.number(kg), value: unit.fromKg(kg))
             .focused($focused)
             .accessibilityLabel(tr("重量，单位 \(unit.label)"))
             .onAppear { text = unit.number(kg) }
@@ -586,7 +629,7 @@ private struct BigRepsField: View {
     var body: some View {
         TextField("0", text: $text)
             .keyboardType(.numberPad)
-            .bigNumber(size, room, text)
+            .bigNumber(size, room, focused ? text : String(reps), value: Double(reps))
             .focused($focused)
             .accessibilityLabel(tr("次数"))
             .onAppear { text = String(reps) }
@@ -599,11 +642,14 @@ private struct BigRepsField: View {
     }
 }
 private extension View {
-    /// 位数多了自动变小，刚好放进格子，单位不会被挤掉
-    func bigNumber(_ size: CGFloat, _ room: CGFloat, _ text: String) -> some View {
-        font(.din(fixed: size, fitting: text, in: room))
-            .foregroundStyle(Color.ink)
+    /// 位数多了自动变小，刚好放进格子，单位不会被挤掉。
+    /// 输入框里的字不会滚，所以把它藏起来只留光标，上面盖一层一样大的数字。没在输入时直接写现在的数，不等输入框跟上
+    func bigNumber(_ size: CGFloat, _ room: CGFloat, _ text: String, value: Double) -> some View {
+        let font = Font.din(fixed: size, fitting: text, in: room)
+        return self.font(font)
+            .foregroundStyle(.clear)
             .fixedSize()
+            .overlay { Text(text).font(font).foregroundStyle(Color.ink).fixedSize().rolls(value).allowsHitTesting(false).accessibilityHidden(true) }
             .contentShape(.rect)
     }
 }

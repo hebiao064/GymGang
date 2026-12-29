@@ -154,7 +154,10 @@ struct MainButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let isPressed = configuration.isPressed && isEnabled
-        configuration.label
+        if kind == .done { key(configuration.label, isPressed).sinks(isPressed) } else { key(configuration.label, isPressed) }
+    }
+    private func key(_ label: some View, _ isPressed: Bool) -> some View {
+        label
             .font(height > 46 ? .body.weight(.semibold) : .subheadline.weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.7)

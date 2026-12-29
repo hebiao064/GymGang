@@ -41,6 +41,7 @@ private struct TrainingView: View {
     @State private var typesStep = false
     @State private var nothingDone = false
     @State private var asksEnd = false
+    @State private var rested = Rested()
 
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
@@ -165,7 +166,7 @@ private struct TrainingView: View {
             }
             .padding(.top, 32)
         case .set(let set, let entry):
-            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), typesWeight: $typesWeight, picksStep: $picksStep) { pick in
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
                 select(pick, in: entry)
             } onSettings: {
                 sheet = .settings(entry)
@@ -177,16 +178,21 @@ private struct TrainingView: View {
                 fixing = nil
                 WorkoutService.setCompleted(set, false, timer: timer)
             } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) }
+                // 按完「完成」不淡出：第一帧就是休息页，动的只是上面的东西
+                .transition(.identity)
+                .onAppear { rested.last = nil }
         case .rest(let step):
-            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title) { set in
+            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested) { set in
                 if let entry = set.entry { select(set, in: entry) }
             } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
+                .transition(.identity)
+                .onAppear { rested.last = lastDone?.persistentModelID }
         case .entryDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
                 Text(entry.title).font(.body).foregroundStyle(Color.ink2).padding(.top, 10)
                 Text(tr("做完了")).font(.largeTitle.weight(.semibold))
                 ExerciseFigure(entry.exercise, width: 220, height: isShort ? 130 : 190).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, 16)
-                SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 12)
+                SetCells(entry: entry, current: nil, isFixing: false, from: justDone) { select($0, in: entry) }.padding(.top, 12)
             }
         case .allDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
@@ -199,7 +205,7 @@ private struct TrainingView: View {
                     Spacer(minLength: 0)
                     SetCountKey(entry: entry) { changeSets($0, of: entry) }
                 }
-                SetCells(entry: entry, current: nil, isFixing: false) { select($0, in: entry) }.padding(.top, 10).padding(.bottom, 8)
+                SetCells(entry: entry, current: nil, isFixing: false, from: justDone) { select($0, in: entry) }.padding(.top, 10).padding(.bottom, 8)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -332,10 +338,11 @@ private struct TrainingView: View {
     // MARK: - 做完一组
 
     private var lastDone: SetEntry? { TrainingFlow.lastDone(workout.completedSets) }
+    private var justDone: PersistentIdentifier? { lastDone.flatMap { TrainingFlow.isJustDone($0) ? $0.persistentModelID : nil } }
 
     /// 不弹提示也不问：手机震一下，那一组打上勾。要改就点打了勾的那一组
     private func complete(_ set: SetEntry) {
-        withAnimation(.snappy) { WorkoutService.setCompleted(set, true, timer: timer) }
+        withAnimation(Moves.slide) { WorkoutService.setCompleted(set, true, timer: timer) }
         TrainingFlow.announce(set, unit: unit)
     }
 

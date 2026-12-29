@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// 是不是连着变：连点、按住不放时动画要短，马上追到最新的，不排队
+@MainActor
+final class Pace {
+    private var last = Date.distantPast
+    func isQuick() -> Bool {
+        defer { last = Date() }
+        return Date().timeIntervalSince(last) < 0.3
+    }
+}
+
 /// 正面看的一根杠铃：片的大小和厚度按真实比例，大的在里面。重量变了，新加的片从两边滑进来
 struct BarbellView: View {
     /// 单侧的片，从大到小
@@ -9,6 +19,8 @@ struct BarbellView: View {
     var showsNumbers = true
     var ink = Color.plate
     var metal = Color.sleeve
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pace = Pace()
 
     private struct Disc: Identifiable {
         let id: String
@@ -35,7 +47,10 @@ struct BarbellView: View {
             }
             .frame(width: W, height: H, alignment: .topLeading)
         }
-        .animation(.spring(duration: 0.45), value: plates)
+        .transaction(value: plates) {
+            let isQuick = pace.isQuick()
+            $0.animation = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .snappy(duration: isQuick ? 0.14 : 0.36, extraBounce: isQuick ? 0 : 0.05)
+        }
         .accessibilityHidden(true)
     }
 
