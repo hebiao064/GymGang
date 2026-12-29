@@ -40,6 +40,8 @@ extension Color {
     /// 新纪录
     static let gold = tone(0xB88200, 0xF2C94C, 0xF2C94C)
     static let onGold = tone(0x1C1300, 0x2E2200, 0x2E2200)
+    /// 破纪录那一行扫过的光。日间底色是白的，白光看不见，用金色
+    static let goldShine = pick(Color(hex: 0xF2B90F).opacity(0.5), Color(hex: 0xFFE7A3).opacity(0.38), .clear)
 
     static let ink = tone(0x14171A, 0xF7F5FB, 0x15101F)
     static let ink2 = tone(0x474C52, 0xB4AFC1, 0x5D576D)

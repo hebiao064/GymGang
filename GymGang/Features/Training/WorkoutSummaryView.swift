@@ -7,6 +7,7 @@ struct WorkoutSummaryView: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(Pref.nickname) private var nickname = ""
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
     let workout: Workout
     let onClose: () -> Void
     @State private var facts: Facts?
@@ -14,15 +15,23 @@ struct WorkoutSummaryView: View {
     @State private var signingIn = false
     @State private var isNaming = false
     @FocusState private var writing: Bool
+    /// 练完那一刻播到第几秒，见 Celebration
+    @State private var time = Celebration.over
+    /// 省电时只滚数字，其余直接是最终样子
+    @State private var isBrief = false
+    private var showTime: Double { isBrief ? Celebration.over : time }
     private var flow: FinishFlow { .shared }
 
     /// 打开时一次算好，之后不再读会被删除的组
     private struct Facts {
         var title: String, date: Date, card: MomentCard, muscles: [Muscle: Double], groups: [RowGroup], canResume: Bool
+        var rows: [Row] { groups.flatMap(\.rows) }
     }
     private struct Row: Identifiable {
         let id: Int
         var title: String, best: String, dots: [SetDots.Dot], bestIndex: Int?
+        /// 第一个点是整页的第几个
+        var firstDot = 0
     }
     /// 一个动作，或者轮着做的几个。顺序和分组跟发出去的动态一样
     private struct RowGroup: Identifiable {
@@ -35,7 +44,11 @@ struct WorkoutSummaryView: View {
             if let facts, let draft = flow.draft { content(facts, draft) } else { Color.page }
         }
         .pageBackground()
+        // 点了哪里都直接显示最终样子，点的那一下照样有用
+        .gesture(TouchDown(action: showAll))
         .onAppear(perform: open)
+        // 在后台打开的，回到前台再播；播到一半离开的，不留半截的样子
+        .onChange(of: phase) { if phase == .active { celebrate() } else if phase == .background { showAll() } }
         .onDisappear { VoiceLogger.shared.page = nil }
         .task { summary = await WorkoutSummary.load(workoutID: workout.id, container: context.container) }
         .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
@@ -47,7 +60,7 @@ struct WorkoutSummaryView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(tr("\(facts.title)，练完了")).font(.title2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
-                    if !facts.muscles.isEmpty { MuscleCallouts(sets: facts.muscles).padding(.vertical, 2).card() }
+                    if !facts.muscles.isEmpty { MuscleCallouts(sets: facts.muscles, time: showTime).padding(.vertical, 2).card() }
                     totals(facts.card)
                     ShareImageRow(source: .init(card: facts.card, date: facts.date, publicPostID: publicPostID(draft))).padding(.top, 10).padding(.bottom, 8)
                 }
@@ -58,11 +71,11 @@ struct WorkoutSummaryView: View {
                         if let letter = group.superset {
                             VStack(alignment: .leading, spacing: 0) {
                                 SupersetTitle(letter: letter, count: group.rows.count).padding(.top, 10)
-                                ForEach(group.rows) { line($0) }
+                                ForEach(group.rows) { row in Playing(time: showTime) { line(row, of: facts, at: $0) } }
                             }
                             // 和编辑模板时一样，左边一条竖线把几个连起来
                             .overlay(alignment: .leading) { Capsule().fill(Color.link).frame(width: 3).padding(.vertical, 8).offset(x: -10).accessibilityHidden(true) }
-                        } else { ForEach(group.rows) { line($0) } }
+                        } else { ForEach(group.rows) { row in Playing(time: showTime) { line(row, of: facts, at: $0) } } }
                     }
                 }
                 .padding(.horizontal, 10).padding(.top, 8)
@@ -91,7 +104,7 @@ struct WorkoutSummaryView: View {
                     HStack(spacing: 8) {
                         if AccountConfig.isAvailable { target(draft) }
                         Spacer(minLength: 0)
-                        MicKey()
+                        MicKey(isFloating: !AccountConfig.isAvailable)
                     }
                     // 左边没有字时，话筒浮在内容上
                     endings
@@ -164,7 +177,7 @@ struct WorkoutSummaryView: View {
     }
 
     @ViewBuilder private func biggest(_ card: MomentCard) -> some View {
-        Text(card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "\(card.sets)").font(.din(38, relativeTo: .largeTitle))
+        RollingNumber(text: card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "\(card.sets)", time: time).font(.din(38, relativeTo: .largeTitle))
         Text(card.volumeKg > 0 ? tr("\(unit.label) 总重量") : tr("组")).font(.footnote).foregroundStyle(Color.ink2)
         if let last = summary.last?.totals.volumeKg, last > 0, card.volumeKg > last * 1.005 {
             let percent = Int(((card.volumeKg / last - 1) * 100).rounded())
@@ -172,24 +185,33 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    private func line(_ row: Row) -> some View {
+    private func line(_ row: Row, of facts: Facts, at time: Double) -> some View {
         let records = summary.records.filter { $0.exercise == row.title }
+        // 第几个破纪录的动作，一个接一个盖
+        let order = records.isEmpty ? 0 : facts.rows.count { above in above.id < row.id && summary.records.contains { $0.exercise == above.title } }
+        let stamp = Celebration.stamp(order, at: time), total = facts.rows.last.map { $0.firstDot + min(8, $0.dots.count) } ?? 0
         var dots = row.dots
-        if !records.isEmpty, let i = row.bestIndex, dots.indices.contains(i) { dots[i] = .record }
+        if !records.isEmpty, let i = row.bestIndex, dots.indices.contains(i), Celebration.isStamped(order, at: time) { dots[i] = .record }
         return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     Text(row.title).font(.subheadline).lineLimit(2)
-                    if !records.isEmpty { Text(tr("新纪录")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onGold).padding(.horizontal, 6).padding(.vertical, 2).background(Color.gold, in: .rect(cornerRadius: 6)).fixedSize() }
+                    if !records.isEmpty { Text(tr("新纪录")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onGold).padding(.horizontal, 6).padding(.vertical, 2).background(Color.gold, in: .rect(cornerRadius: 6)).fixedSize().scaleEffect(stamp.scale).opacity(stamp.opacity) }
                 }
                 if let record = records.first { Text("\(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").font(.caption).foregroundStyle(Color.ink2) }
             }
             Spacer(minLength: 4)
-            SetDots(groups: [Array(dots.prefix(8))], spacing: 3).fixedSize()
+            SetDots(groups: [Array(dots.prefix(8))], spacing: 3, scale: { Celebration.dot(row.firstDot + $0, of: total, at: time) }).fixedSize()
             Text(row.best).font(.din(17, relativeTo: .callout)).frame(minWidth: 64, alignment: .trailing)
         }
         .foregroundStyle(Color.ink)
         .frame(minHeight: 46)
+        .overlay {
+            if !records.isEmpty, let x = Celebration.shine(order, at: time) {
+                LinearGradient(colors: [.goldShine.opacity(0), .goldShine, .goldShine.opacity(0)], startPoint: .init(x: x - 0.3, y: 0), endPoint: .init(x: x + 0.3, y: 1))
+                    .clipShape(.rect(cornerRadius: 12)).padding(.horizontal, -8).allowsHitTesting(false)
+            }
+        }
         .accessibilityElement(children: .combine)
     }
 
@@ -224,6 +246,28 @@ struct WorkoutSummaryView: View {
             .padding(.horizontal, 10)
     }
 
+    // MARK: 练完那一刻
+
+    /// 这一场第一次看到总结时播。要先画出还没开始的样子，下一帧再动，不然排这一页的时间会吃掉开头
+    private func celebrate() {
+        guard facts != nil, phase == .active, Celebration.isDue(workout), !UIAccessibility.isReduceMotionEnabled, !UIAccessibility.isVoiceOverRunning else { return }
+        (time, isBrief) = (0, ProcessInfo.processInfo.isLowPowerModeEnabled)
+        let length = isBrief ? Celebration.shortLength : Celebration.length
+        Task {
+            await nextFrame()
+            // 这一帧里已经点过了
+            guard time == 0 else { return }
+            withAnimation(.linear(duration: length)) { time = length } completion: { showAll() }
+        }
+    }
+
+    private func showAll() {
+        guard time != Celebration.over else { return }
+        var now = Transaction()
+        now.disablesAnimations = true
+        withTransaction(now) { time = Celebration.over }
+    }
+
     // MARK: 操作
 
     private func open() {
@@ -231,16 +275,18 @@ struct WorkoutSummaryView: View {
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
         let entries = workout.doneGroups, letters = SupersetRule.letters(entries.joined().map(\.supersetID))
-        var count = 0
+        var count = 0, dots = 0
         func row(_ entry: WorkoutEntry) -> Row {
             defer { count += 1 }
             let done = entry.sortedSets.filter(\.isCompleted), best = MomentCard.best(entry)
             let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg))×\($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
-            return Row(id: count, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best })
+            defer { dots += min(8, done.count) }
+            return Row(id: count, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best }, firstDot: dots)
         }
         let groups = entries.map { RowGroup(superset: letters[$0[0].supersetID], rows: $0.map(row)) }
         let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
         facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil)
+        celebrate()
     }
 
     private func finish(_ ending: FinishFlow.Ending) {

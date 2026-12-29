@@ -1314,6 +1314,31 @@ final class GymGangUITests: XCTestCase {
         return app
     }
 
+    /// 练完那一刻：一出现就能写字、点按钮，不用等播完；破了纪录的一行有「新纪录」，接着练再回来还在
+    @MainActor
+    func testFinishWithNewRecord() {
+        let app = launch("-openWorkout", "YES", "-left", "0", "-record", "YES")
+        let end = app.buttons["结束训练"].firstMatch, text = app.descendants(matching: .any).matching(identifier: "momentText").firstMatch
+        let record = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '新纪录' AND label CONTAINS '77.5'")).firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: wait))
+        end.tap()
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))
+        snap("celebration-start")
+        app.swipeUp()
+        text.tap()
+        text.typeText("80")
+        XCTAssertEqual(text.value as? String, "80")
+        app.buttons["收起键盘"].tap()
+        app.swipeDown()
+        XCTAssertTrue(record.waitForExistence(timeout: wait))
+        snap("celebration-end")
+        tap(app.buttons["接着练"], until: end)
+        tap(end, until: app.buttons["finishWorkout"])
+        XCTAssertTrue(record.waitForExistence(timeout: wait))
+        app.buttons["finishWorkout"].tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+    }
+
     /// 「结束」不发，「结束并分享」照选的范围只发一条，连点也一样
     @MainActor
     func testFinishButtons() async throws {
