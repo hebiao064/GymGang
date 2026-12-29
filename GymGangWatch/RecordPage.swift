@@ -204,6 +204,7 @@ private struct ValueTile: View {
                 .minimumScaleFactor(0.5)
             Text(field.label(mode, unit: unit)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
+        .offset(y: -3) // 数字上方自带空白，往上挪一点，「kg」的尾巴才不会压在边框上
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 72)
         .background(.quaternary, in: .rect(cornerRadius: 12))
