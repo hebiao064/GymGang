@@ -51,8 +51,8 @@ enum SpokenSetWriter {
     static func write(_ result: SpokenSetParser.Result, to entry: WorkoutEntry, in context: ModelContext, timer: RestTimer, at date: Date = Date(), isDone: Bool = true) -> Undo {
         var undo = Undo(unit: LoadUnit(entry))
         var pending = entry.sortedSets.filter { !$0.isCompleted }
-        // 说了「热身」就先填计划里的热身组
-        if result.kind == .warmup, pending.contains(where: { $0.kind == .warmup }) { pending.removeAll { $0.kind != .warmup } }
+        // 说了「热身」就先填计划里的热身组，不够再把后面的正式组改成热身
+        if result.kind == .warmup { pending = pending.filter { $0.kind == .warmup } + pending.filter { $0.kind != .warmup } }
         for (i, said) in result.sets.enumerated() {
             let set: SetEntry, isAdded = pending.isEmpty
             if isAdded {

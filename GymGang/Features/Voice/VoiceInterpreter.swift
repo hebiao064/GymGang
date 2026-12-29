@@ -100,7 +100,7 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
-        if let action = move(text) ?? nudge(text) { return action }
+        if let action = move(text) ?? nudge(text) ?? retype(text) { return action }
         guard says(Say.plan, text) == nil, says(Say.change, text) == nil, says(Say.question, text) == nil, says(Say.correct, text) == nil, says(Say.add, text) == nil, says(Say.time, text) == nil,
               case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return oneSet(text) }
         return .log(result, entry)
@@ -182,6 +182,24 @@ struct VoiceInterpreter {
         return nil
     }
 
+    /// 「这组是热身」「前两组是热身」「加一组热身」；「热身做完了」是照填好的记上一组热身
+    private func retype(_ text: String) -> VoiceAction? {
+        guard let entry = current, says(Say.plan, text) == nil, says(Say.question, text) == nil else { return nil }
+        if let count = SpokenKind.added(text) { return .addWarmups(count, entry) }
+        if SpokenDone.says(text) {
+            if SpokenKind.read(text)?.which != .last, SpokenKind.read(SpokenDone.core(text))?.which == .now, TrainingFlow.pending(entry) != nil { return log(text) }
+        }
+        guard let said = SpokenKind.read(text) else { return nil }
+        let all = entry.sortedSets, sets: [SetEntry]
+        switch said.which {
+        case .now: sets = [TrainingFlow.pending(entry) ?? all.last].compactMap { $0 }
+        // 做完最后一组会换到下一个动作，说的还是刚才那组
+        case .last: sets = [lastDone(nil)].compactMap { $0 }
+        case .numbers(let numbers): sets = numbers.contains { $0 > all.count } ? [] : numbers.map { all[$0 - 1] }
+        }
+        return sets.isEmpty ? nil : .setKind(said.kind, sets)
+    }
+
     /// 「加一点，8 个」写成「加 10 lb，8 个」，一点就是这个动作的一格。只说了次数才换，已经说了多重的不动
     func spelledOut(_ text: String) -> String {
         let up = says(Say.someMore, text)
@@ -207,7 +225,7 @@ struct VoiceInterpreter {
         if says(Say.undo, text) != nil { return .undo }
         if says(Say.skip, text) != nil { return .skipRest }
         if says(Say.finish, text) != nil { return .finishWorkout }
-        if let action = move(text) ?? nudge(text) { return action }
+        if let action = move(text) ?? nudge(text) ?? retype(text) { return action }
         // 「上次卧推多重」里没有要记的东西
         if says(Say.question, text) != nil {
             guard says(Say.best, text) != nil || says(Say.lastTime, text) != nil, let named = mentionBySound(in: text), let exercise = named.exercise ?? named.entry?.exercise else { return nil }

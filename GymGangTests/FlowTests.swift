@@ -92,11 +92,11 @@ final class FlowTests: XCTestCase {
         let workout = try workout("bench_press", "squat"), bench = workout.sortedEntries[0], squat = workout.sortedEntries[1]
         WorkoutService.insertWarmups([PlannedSet(reps: 10, weightKg: 20), PlannedSet(reps: 5, weightKg: 40)], into: bench, in: context)
         func now() -> String { TrainingFlow.next(in: workout).map(TrainingFlow.position) ?? "做完了" }
-        XCTAssertEqual(now(), "热身 1，共 2 组热身")
+        XCTAssertEqual(now(), "第 1 组，共 5 组 · 热身组")
         bench.sortedSets.prefix(2).forEach { $0.isCompleted = true }
-        XCTAssertEqual(now(), "第 1 组，共 3 组", "热身不算在里面")
+        XCTAssertEqual(now(), "第 3 组，共 5 组", "热身也算在里面")
         bench.sortedSets[2].isCompleted = true
-        XCTAssertEqual(now(), "第 2 组，共 3 组")
+        XCTAssertEqual(now(), "第 4 组，共 5 组")
         XCTAssertTrue(TrainingFlow.following(bench, in: workout) === squat)
         bench.sortedSets.forEach { $0.isCompleted = true }
         XCTAssertTrue(TrainingFlow.next(in: workout)?.entry === squat)

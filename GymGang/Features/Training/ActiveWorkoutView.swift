@@ -182,7 +182,7 @@ private struct TrainingView: View {
             } onUncheck: {
                 fixing = nil
                 WorkoutService.setCompleted(set, false, timer: timer)
-            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) }
+            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) } onKind: { change(set, to: $0) }
                 // 按完「完成」不淡出：第一帧就是休息页，动的只是上面的东西
                 .transition(.identity)
                 .onAppear { rested.last = nil }
@@ -295,6 +295,17 @@ private struct TrainingView: View {
         retitleRest()
     }
 
+    /// 只换类型，重量、次数、组数都不动。做完的组也能换
+    private func change(_ set: SetEntry, to kind: SetKind) {
+        guard set.kind != kind else { return }
+        TrainingKeyboard.hide()
+        picksStep = false
+        withAnimation(.snappy(duration: 0.2)) { set.kind = kind }
+        try? context.save()
+        // 锁屏上写着是不是热身
+        retitleRest()
+    }
+
     /// 刚做完最后一组，两个按钮才出现。连点两下「完成」的第二下不算
     private func unlessJustDone(_ action: () -> Void) {
         if Date().timeIntervalSince(lastDone?.completedAt ?? .distantPast) > 0.6 { action() }
@@ -389,8 +400,8 @@ private struct TrainingView: View {
 
     /// 上次训练里同一序号的组；热身组不对比
     private func previous(for set: SetEntry, in entry: WorkoutEntry) -> SetValues? {
-        guard set.kind != .warmup else { return nil }
-        let sets = previous.sets(for: entry.exercise), i = TrainingFlow.index(set, in: entry) - 1
+        guard let i = TrainingFlow.workIndex(set, in: entry) else { return nil }
+        let sets = previous.sets(for: entry.exercise)
         return i < sets.count ? sets[i] : nil
     }
 

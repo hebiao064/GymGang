@@ -28,6 +28,7 @@ struct SetPage: View {
     let onUncheck: () -> Void
     let onUnit: () -> Void
     let onSets: (Bool) -> Void
+    let onKind: (SetKind) -> Void
 
     private var mode: TrackingMode { entry.mode }
     private var load: GearLoad { GearLoad(exercise: entry.exercise, kg: set.weightKg, unit: unit) }
@@ -74,14 +75,19 @@ struct SetPage: View {
                     Spacer(minLength: 0)
                     menu
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    bigTitle.font(.title.weight(.semibold)).lineLimit(1)
-                    Text(TrainingFlow.total(set, in: entry)).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(1).rolls(Double((entry.sets ?? []).count))
+                // 屏幕矮时类型放在右边，不多占一行
+                let layout = isShort ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                layout {
+                    VStack(alignment: .leading, spacing: 2) {
+                        bigTitle.font(.title.weight(.semibold)).lineLimit(1)
+                        Text(TrainingFlow.total(entry)).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(1).rolls(Double((entry.sets ?? []).count))
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(TrainingFlow.title(set, in: entry)) \(TrainingFlow.total(entry))")
+                    .accessibilityAddTraits([.isHeader, .isStaticText])
+                    .accessibilityIdentifier("setTitle")
+                    SetKindKey(kind: set.kind, onChange: onKind)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(TrainingFlow.title(set, in: entry)) \(TrainingFlow.total(set, in: entry))")
-                .accessibilityAddTraits([.isHeader, .isStaticText])
-                .accessibilityIdentifier("setTitle")
                 if let superset {
                     Text(tr("超级组 \(superset)")).font(.caption.weight(.semibold)).foregroundStyle(Color.onPale).padding(.horizontal, 8).padding(.vertical, 3).background(Color.pale, in: .rect(cornerRadius: 7)).padding(.top, 6)
                 }
@@ -103,7 +109,6 @@ struct SetPage: View {
         Menu {
             if entry.exercise.map({ MotionSubject($0) != nil }) == true { Button(tr("看动作示范"), systemImage: "play.circle", action: onDemo) }
             Button(tr("动作设置"), systemImage: "slider.horizontal.3", action: onSettings)
-            Picker(tr("组类型"), systemImage: "tag", selection: $set.kind) { ForEach(SetKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu)
             Picker(set.rpe > 0 ? "RPE \(SetValues.number(set.rpe))" : tr("记录 RPE"), systemImage: "gauge.with.needle", selection: $set.rpe) { RPEOptions() }.pickerStyle(.menu)
             if set.isCompleted { Button(tr("这组没做"), systemImage: "arrow.uturn.backward", action: onUncheck) }
             if (entry.sets ?? []).count > 1 { Button(tr("删除这组"), systemImage: "trash", role: .destructive, action: onDelete) }
@@ -260,6 +265,35 @@ struct SetPage: View {
     }
 }
 
+/// 这一组是正式组还是热身组，点开就能换。只换类型，重量、次数和组数都不动
+struct SetKindKey: View {
+    let kind: SetKind
+    let onChange: (SetKind) -> Void
+
+    var body: some View {
+        Menu {
+            Picker(tr("组类型"), selection: Binding { kind } set: { onChange($0) }) { ForEach(SetKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Text(kind.title).font(.subheadline.weight(.semibold))
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Color.ink2)
+            }
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
+            .background { KeyCap(radius: 12) }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .accessibilityLabel(kind.title)
+        .accessibilityHint(tr("更改组类型"))
+        .accessibilityIdentifier("setKind")
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+}
+
 /// 训练页和休息页之间交接。改它不用重画
 final class Rested {
     /// 刚做完、正在休息的是哪一组。休息完回来，蓝色那块从它滑到下一组；用过就清掉
@@ -319,16 +353,25 @@ struct SetCells: View {
                     }
                 }
             }
-            .background { HStack(spacing: Self.gap) { ForEach(sets) { RoundedRectangle(cornerRadius: 14).fill($0.isCompleted ? Color.donePale : .well).frame(width: width) } } }
+            .background { HStack(spacing: Self.gap) { ForEach(sets) { ground($0).frame(width: width) } } }
+    }
+
+    /// 热身组暗一点，描一圈边，和模板里的一样
+    private func ground(_ set: SetEntry) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14), isWarmup = set.kind == .warmup
+        return shape.fill((set.isCompleted ? Color.donePale : .well).opacity(isWarmup ? 0.5 : 1)).overlay { if isWarmup { shape.strokeBorder(Color.ghost, lineWidth: 1.5) } }
     }
 
     private func cell(_ set: SetEntry, isCurrent: Bool) -> some View {
-        let n = "\(TrainingFlow.index(set, in: entry))"
-        return Button { onPick(set) } label: {
+        Button { onPick(set) } label: {
             VStack(spacing: 1) {
-                if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).frame(height: 20).transition(DrawnIn()) } else {
-                    Text(set.kind == .warmup ? tr("热\(n)") : set.kind == .normal ? n : "\(n)\(set.kind.badge ?? "")").font(.din(18, relativeTo: .body)).frame(height: 20)
+                HStack(spacing: 3) {
+                    if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).transition(DrawnIn()) } else {
+                        Text("\(TrainingFlow.index(set, in: entry))").font(.din(18, relativeTo: .body))
+                    }
+                    if let badge = set.kind.badge { Text(badge).font(.caption.weight(.semibold)) }
                 }
+                .frame(height: 20)
                 Text(isCurrent ? isFixing ? tr("在改") : tr("现在") : set.values.text(entry.mode, unit: unit)).font(isCurrent ? .caption.weight(.semibold) : .din(13, relativeTo: .caption))
             }
             .lineLimit(1)
@@ -339,18 +382,18 @@ struct SetCells: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(TrainingFlow.title(set, in: entry))\(tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
+        .accessibilityLabel("\(TrainingFlow.title(set, in: entry))\(tr("，"))\(set.kind == .normal ? "" : set.kind.title + tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
         .accessibilityAddTraits(set === current ? .isSelected : [])
     }
 }
 
-/// 「− 5 组 +」：加一组、减一组。只减没做的，没有可减的就变灰
+/// 「− 5 组 +」：加一组、减一组，数的是全部组，热身也算。只减没做的，没有可减的就变灰
 struct SetCountKey: View {
     let entry: WorkoutEntry
     let onChange: (Bool) -> Void
 
     var body: some View {
-        let count = TrainingFlow.workingSets(entry).count
+        let count = (entry.sets ?? []).count
         Stepper2(step: tr("\(count) 组"), count: count, downLabel: tr("减一组"), upLabel: tr("加一组"), canGoDown: TrainingFlow.removable(entry) != nil, repeats: false, action: onChange)
             .frame(width: 152)
             .dynamicTypeSize(...DynamicTypeSize.xLarge)

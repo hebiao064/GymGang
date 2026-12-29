@@ -123,6 +123,24 @@ enum WorkoutService {
         try? context.save()
     }
 
+    /// 加几组热身，放在还没做的正式组前面，按那组的重量推算。返回加的这几组
+    @discardableResult
+    static func addWarmups(_ count: Int, to entry: WorkoutEntry, in context: ModelContext) -> [SetEntry] {
+        let all = entry.sortedSets, at = all.firstIndex { !$0.isCompleted && $0.kind != .warmup } ?? all.count
+        let work = at < all.count ? all[at] : all.last { $0.kind != .warmup }, unit = WeightUnit.saved, isBarbell = entry.exercise?.equipment == .barbell
+        for (i, set) in all.enumerated() { set.order = i < at ? i : i + count }
+        let added = (0..<count).map { i in
+            let kg = entry.mode == .weightReps ? WarmupPlan.weight(workKg: work?.weightKg ?? 0, index: i, count: count, stepKg: WarmupPlan.stepKg(unit), minKg: isBarbell ? BarWeight.current(for: .barbell, unit: unit) : 0) : 0
+            let set = SetEntry(order: at + i, weightKg: kg, reps: work?.reps ?? (entry.mode.usesReps ? 10 : 0), kind: .warmup)
+            (set.durationSeconds, set.distanceMeters) = (work?.durationSeconds ?? 0, work?.distanceMeters ?? 0)
+            context.insert(set)
+            set.entry = entry
+            return set
+        }
+        try? context.save()
+        return added
+    }
+
     /// 减掉最后一组没做的。做完的不动，没有可减的就什么都不做
     static func removeLastSet(from entry: WorkoutEntry, in context: ModelContext) {
         guard let set = TrainingFlow.removable(entry) else { return }
@@ -241,8 +259,8 @@ enum WorkoutService {
         let sets = entry.sortedSets
         let pending = sets.filter { !$0.isCompleted }
         TemplateStart.replaced(entry, by: exercise, in: workout)
-        // 原动作的热身重量对新动作没有意义
-        let planned = pending.filter { $0.kind != .warmup }.map {
+        // 原动作的热身重量对新动作没有意义，留 0，按新动作的正式重量推算
+        let planned = pending.map {
             PlannedSet(reps: exercise.mode.usesReps ? ($0.reps > 0 ? $0.reps : 10) : 0, kind: $0.kind,
                        durationSeconds: exercise.mode == entry.mode ? $0.durationSeconds : 0)
         }

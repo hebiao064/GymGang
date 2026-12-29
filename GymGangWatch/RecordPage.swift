@@ -188,6 +188,9 @@ private struct SetPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if isFixing { Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.done).accessibilityLabel(tr("已完成")) }
                 Text(position.title).font(.title3.bold())
+                if let kind = set.values.kindTitle {
+                    Text(kind).font(.caption2.bold()).foregroundStyle(Color.onPale).padding(.horizontal, 5).padding(.vertical, 1).background(Color.pale, in: .capsule).layoutPriority(1)
+                }
                 Text(position.total).font(.caption2).foregroundStyle(Color.ink2)
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
@@ -330,7 +333,7 @@ private struct RestPanel: View {
             if let entry = training.entry, let set = training.set {
                 let position = entry.position(of: set)
                 VStack(spacing: 0) {
-                    Text(tr("接下来\(position.title)，\(position.total)")).font(.caption.weight(.semibold))
+                    Text(tr("接下来\(entry.title(of: set))，\(position.total)")).font(.caption.weight(.semibold))
                     Text(verbatim: "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))").font(.caption2).foregroundStyle(Color.ink2)
                 }
                 .lineLimit(1)
@@ -453,6 +456,14 @@ private struct EntrySetsView: View {
                 List {
                     // 官方计划自带的说明；用户自己写的备注手机不会发过来
                     if !entry.note.isEmpty { Text(entry.note).font(.footnote).foregroundStyle(.secondary) }
+                    // 正在做的，或者正在改的这一组
+                    if let id = training.fixing ?? training.set?.id, let set = entry.sets.first(where: { $0.id == id }) {
+                        Picker(tr("\(entry.position(of: set).title)的类型"), selection: Binding { set.values.kind } set: { kind in
+                            var values = set.values
+                            values.kind = kind
+                            training.setValues(values, forSet: id)
+                        }) { ForEach(WatchValues.kinds, id: \.self) { Text(WatchValues.title(ofKind: $0)).tag($0) } }
+                    }
                     Section {
                         ForEach(entry.sets) { set in row(set, in: entry) }
                         Button(tr("加一组"), systemImage: "plus") { training.addSet(to: entryID) }

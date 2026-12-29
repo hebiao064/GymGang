@@ -34,31 +34,21 @@ enum TrainingFlow {
         return isAllDone(workout) ? (tr("都做完了"), tr("点开加动作或结束")) : nil
     }
 
-    /// 热身以外的组，「减一组」和组数都只看这些
-    static func workingSets(_ entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { $0.kind != .warmup } }
     /// 「减一组」会减掉哪一组：最后一组没做的。做完的不减，正在计时的不减，至少留一组
     static func removable(_ entry: WorkoutEntry) -> SetEntry? {
-        let sets = workingSets(entry)
+        let sets = entry.sortedSets
         guard sets.count > 1 else { return nil }
         return sets.last { !$0.isCompleted && $0 !== SetStopwatch.shared.set }
     }
 
-    /// 「第 3 组」；热身组单独数
-    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String {
-        let n = index(set, in: entry)
-        return set.kind == .warmup ? tr("热身 \(n)") : tr("第 \(n) 组")
-    }
-    /// 「共 4 组」；递减组、力竭组写在后面
-    static func total(_ set: SetEntry, in entry: WorkoutEntry) -> String {
-        let n = same(set, in: entry).count
-        switch set.kind {
-        case .warmup: return tr("共 \(n) 组热身")
-        case .normal: return tr("共 \(n) 组")
-        case .drop, .failure: return tr("共 \(n) 组 · \(set.kind.title)")
-        }
-    }
-    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int { same(set, in: entry).firstIndex { $0 === set }.map { $0 + 1 } ?? 1 }
-    private static func same(_ set: SetEntry, in entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { ($0.kind == .warmup) == (set.kind == .warmup) } }
+    /// 「第 3 组」。热身组也算在里面，和加减组的数、上面一排小块是同一个数法
+    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String { tr("第 \(index(set, in: entry)) 组") }
+    /// 「共 5 组」；不是正式组的，类型写在后面
+    static func total(_ set: SetEntry, in entry: WorkoutEntry) -> String { set.kind == .normal ? total(entry) : tr("共 \((entry.sets ?? []).count) 组 · \(set.kind.title)") }
+    static func total(_ entry: WorkoutEntry) -> String { tr("共 \((entry.sets ?? []).count) 组") }
+    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int { entry.sortedSets.firstIndex { $0 === set }.map { $0 + 1 } ?? 1 }
+    /// 第几个正式组，从 0 数，和上次比时用。热身组不比，没有这个数
+    static func workIndex(_ set: SetEntry, in entry: WorkoutEntry) -> Int? { entry.sortedSets.filter { $0.kind != .warmup }.firstIndex { $0 === set } }
 
     /// 「第 3 组，共 4 组」
     static func position(_ step: Step) -> String { tr("\(title(step.set, in: step.entry))，\(total(step.set, in: step.entry))") }
