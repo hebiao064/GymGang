@@ -158,14 +158,24 @@ final class PhoneStore {
 
     private static func file(_ id: UUID) -> String { "outbox/\(id.uuidString).json" }
 
-    /// 把没确认的都交给系统；系统会在能连上手机时送达，重复的由手机去重
+    /// 把没确认的都送给手机；手机不在旁边就交给系统排队，连上时送达。重复的由手机去重
     func resend() {
         let wc = WCSession.default
         guard wc.activationState == .activated else { return }
         let queued = Set(wc.outstandingUserInfoTransfers.compactMap { $0.userInfo[WatchWire.Key.workoutID] as? String })
         for workout in outbox where !holding.contains(workout.id) && !queued.contains(workout.id.uuidString) {
             guard let data = WatchWire.pack(workout) else { continue }
-            wc.transferUserInfo([WatchWire.Key.version: WatchWire.version, WatchWire.Key.workout: data, WatchWire.Key.workoutID: workout.id.uuidString])
+            let message: [String: Any] = [WatchWire.Key.version: WatchWire.version, WatchWire.Key.workout: data, WatchWire.Key.workoutID: workout.id.uuidString]
+            guard wc.isReachable else {
+                wc.transferUserInfo(message)
+                continue
+            }
+            // 手机就在旁边：直接送，练完马上能在手机上看到
+            wc.sendMessage(message) { reply in
+                Task { @MainActor in self.receive(reply) }
+            } errorHandler: { _ in
+                WCSession.default.transferUserInfo(message)
+            }
         }
         flushEdits()
     }
