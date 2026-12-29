@@ -173,6 +173,9 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(done.count, before)
         microphone.tap()
         XCTAssertTrue(rest.waitForExistence(timeout: 12), "说了做完了才开始休息")
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 20))
+        rest.tap()   // 休息页盖着各组的格子，跳过了才数得到
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
         XCTAssertEqual(done.count, before + 1)
     }
 

@@ -3,7 +3,6 @@ import SwiftUI
 /// 我的 → 语音 → 由谁听懂：Apple 本机，或者用自己的 key 接 Claude、GPT
 struct VoiceProviderView: View {
     @AppStorage(Pref.voiceProvider) private var provider = VoiceProvider.onDevice
-    @AppStorage(Pref.voiceProblem) private var problem = ""
     @AppStorage(Pref.voiceFailure) private var failure: Data?
     @State private var asking: VoiceProvider?
     @State private var sendsHome = false
@@ -22,8 +21,8 @@ struct VoiceProviderView: View {
                 Text(tr("把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个，做完了」这种简单的话都在本机直接处理，不用等，也不花钱。"))
             }
             if provider != .onDevice {
-                VoiceKeySection(provider: provider, problem: problem).id(provider)
-                if failure != nil, let last = CloudFailure.last, last.provider == provider.rawValue { FailureSection(failure: last, provider: provider, isOver: problem.isEmpty) }
+                VoiceKeySection(provider: provider).id(provider)
+                if failure != nil, let last = CloudFailure.last, last.provider == provider.rawValue { FailureSection(failure: last, provider: provider) }
                 VoiceModelSection(provider: provider).id(provider)
                 Section(tr("会发送什么")) {
                     Text(VoiceProvider.sentContent(to: provider)).font(.subheadline)
@@ -70,7 +69,6 @@ extension VoiceProvider {
 private struct FailureSection: View {
     let failure: CloudFailure
     let provider: VoiceProvider
-    let isOver: Bool
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 3) {
@@ -81,9 +79,9 @@ private struct FailureSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("voiceFailure")
         } header: {
-            Text(isOver ? tr("之前没成功的一次") : tr("上一次没成功"))
+            Text(failure.isOver ? tr("之前没成功的一次") : tr("上一次没成功"))
         } footer: {
-            Text(isOver ? tr("之后已经连上了。只记原因，不记说了什么，也不上传。") : tr("只记原因，不记说了什么，也不上传。"))
+            Text(failure.isOver ? tr("之后已经连上了。只记原因，不记说了什么，也不上传。") : tr("只记原因，不记说了什么，也不上传。"))
         }
     }
 }
@@ -151,7 +149,6 @@ private struct VoiceModelSection: View {
 /// 填 key、测试、删除
 private struct VoiceKeySection: View {
     let provider: VoiceProvider
-    let problem: String
     private enum Check: Equatable { case none, running, passed, failed(String) }
     @State private var isSaved = false
     @State private var draft = ""
@@ -173,6 +170,8 @@ private struct VoiceKeySection: View {
                     }
                 }
                 .disabled(check == .running)
+                .accessibilityLabel(tr("测试"))
+                .accessibilityHint(costText)
                 Button(tr("删除 key"), role: .destructive) { isDeleting = true }
                     .confirmationDialog(tr("删除这台手机上的 \(provider.title) key？"), isPresented: $isDeleting, titleVisibility: .visible) {
                         Button(tr("删除 key"), role: .destructive, action: delete)
@@ -190,6 +189,8 @@ private struct VoiceKeySection: View {
                     }
                 }
                 .disabled(cleaned.isEmpty)
+                .accessibilityLabel(tr("保存并测试"))
+                .accessibilityHint(costText)
             }
             if let page = provider.keyPage { Link(tr("到 \(provider.company) 网站申请 key"), destination: page) }
         } header: {
@@ -208,7 +209,8 @@ private struct VoiceKeySection: View {
         .onAppear { isSaved = provider.key.read() != nil }
     }
 
-    private var cost: some View { Text(tr("会真的问一句很短的话，花不到 1 美分")).font(.caption).foregroundStyle(.secondary) }
+    private var costText: String { tr("会真的问一句很短的话，花不到 1 美分") }
+    private var cost: some View { Text(costText).font(.caption).foregroundStyle(.secondary) }
 
     private var cleaned: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 

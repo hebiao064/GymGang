@@ -62,6 +62,8 @@ struct CloudFailure: Codable, Equatable {
     /// 第几次尝试时失败的
     var attempt: Int
     var date: Date
+    /// 之后真的问成过，不只是关掉了提示
+    var isOver = false
 
     static var last: CloudFailure? {
         get { UserDefaults.standard.data(forKey: Pref.voiceFailure).flatMap { try? JSONDecoder().decode(CloudFailure.self, from: $0) } }

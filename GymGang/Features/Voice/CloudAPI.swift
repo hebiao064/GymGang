@@ -162,6 +162,7 @@ struct CloudAPI: CloudVoice {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(status) else { throw failed(Self.problem(status, data), status: status) }
             guard let text = Self.text(data, provider), let answer = read(text) else { throw failed(.badAnswer, status: status) }
+            if CloudFailure.last?.provider == provider.rawValue { CloudFailure.last?.isOver = true }
             return answer
         }
     }

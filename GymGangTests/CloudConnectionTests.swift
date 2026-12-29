@@ -140,10 +140,14 @@ final class CloudConnectionTests: XCTestCase {
         let kept = String(decoding: try XCTUnwrap(UserDefaults.standard.data(forKey: Pref.voiceFailure)), as: UTF8.self)
         XCTAssertFalse(kept.contains("每边") || kept.contains("relay"), "不记原话和 key")
         // 之后测试通过：原因留着，但不再当成现在的问题
+        VoiceProvider.current = .gpt   // 在设置里再点一次 GPT，不算连上了
+        XCTAssertEqual(CloudFailure.last?.isOver, false)
         server.then(.reply(200, FakeServer.rest(75)))
         let problem = await check()
         XCTAssertNil(problem)
-        XCTAssertEqual(CloudFailure.last, failure)
+        var past = failure
+        past.isOver = true
+        XCTAssertEqual(CloudFailure.last, past)
     }
 
     /// 测试走的是真正说话的那条路，没余额、key 不对、型号用不了、答不出来都看得出来
