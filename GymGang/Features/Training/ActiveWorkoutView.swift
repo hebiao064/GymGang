@@ -11,7 +11,6 @@ struct ActiveWorkoutView: View {
             WorkoutSummaryView(workout: workout) { session.presented = nil }
         } else {
             NextFrame(color: .page) { TrainingView(workout: workout) }
-                .background { AlwaysDark().frame(width: 0, height: 0) }
         }
     }
 }
