@@ -490,7 +490,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
-    /// 从模板弹窗里直接开始：训练页盖在弹窗上面。最小化要回到首页，不露出弹窗；还有一场没练完时先问；放弃以后不留下东西
+    /// 从模板弹窗里直接开始：训练页盖在弹窗上面。最小化和放弃都要回到首页，不露出弹窗；还有一场没练完时先问；放弃以后不留下东西
     @MainActor
     func testStartOverTemplateSheet() {
         let app = launch()
@@ -515,6 +515,12 @@ final class GymGangUITests: XCTestCase {
         let title = app.staticTexts["setTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: wait))
         snap("over-sheet")
+        // 不最小化，直接放弃：两层一起收走，下次能照常开始，不会说还有一场没结束
+        discard(app, "拉日")
+        XCTAssertFalse(app.buttons["开始拉日"].exists)
+        openTemplate()
+        app.buttons["开始拉日"].firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
         app.buttons["最小化"].tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         XCTAssertFalse(app.buttons["开始拉日"].exists)
