@@ -67,6 +67,7 @@ final class TemplateUpdateUITests: XCTestCase {
         for _ in 0..<4 where first.isSelected { first.tap() }
         XCTAssertFalse(first.isSelected)
         XCTAssertEqual(update.label, "更新 2 处")
+        XCTAssertTrue(update.isHittable)
         snap("ask-two")
         tap(update, until: notice)
         XCTAssertTrue(app.buttons["undoTemplate"].isHittable)
@@ -129,6 +130,8 @@ final class TemplateUpdateUITests: XCTestCase {
     func testAsksOnHomeAfterEndingElsewhere() {
         let app = launch("elsewhere")
         let update = app.buttons["updateTemplate"], home = app.staticTexts["todayTitle"]
+        // 刚装完第一次打开偶尔会丢启动参数，首页没有演示数据，再开一次
+        if !update.waitForExistence(timeout: wait / 2), app.buttons["官方"].isSelected { app.terminate(); app.launch() }
         XCTAssertTrue(update.waitForExistence(timeout: wait))
         XCTAssertFalse(app.buttons["finishWorkout"].exists)
         snap("ask-home")

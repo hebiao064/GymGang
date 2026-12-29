@@ -11,6 +11,8 @@ struct ActiveWorkoutView: View {
         if workout.endedAt != nil || FinishFlow.shared.isFinishing(workout) {
             // 存好以后，和模板不一样就先问一句再收起来
             WorkoutSummaryView(workout: workout) { if !TemplateAsk.shared.ask(in: context) { session.presented = nil } }
+                // 问的时候底下这页对读屏藏起来，不然字最大时读屏按不到问题里的按钮
+                .accessibilityHidden(TemplateAsk.shared.asking != nil)
                 .overlay { TemplateAskLayer { session.presented = nil } }
         } else {
             NextFrame(color: .page) { TrainingView(workout: workout) }
