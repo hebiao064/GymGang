@@ -100,7 +100,7 @@ final class AppearanceUITests: XCTestCase {
         XCUIDevice.shared.appearance = .dark
         check(isDay: false, "workout-night-typing")
         XCTAssertEqual(weight.value as? String, "62.5")
-        app.buttons["收起键盘"].tap()
+        app.hideKeyboard()
         XCTAssertEqual(title.label, before)
         XCUIDevice.shared.appearance = .light
         check(isDay: true, "workout-day-again")

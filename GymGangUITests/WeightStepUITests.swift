@@ -97,7 +97,7 @@ final class WeightStepUITests: XCTestCase {
         // 减不到负数
         tap(weight, until: ten)
         weight.typeText("3")
-        app.buttons["收起键盘"].tap()
+        app.hideKeyboard()
         XCTAssertTrue(ten.waitForNonExistence(timeout: wait))
         app.buttons["减少 5 lb"].tap()
         XCTAssertEqual(number(), 0)
