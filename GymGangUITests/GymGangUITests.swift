@@ -710,6 +710,7 @@ final class GymGangUITests: XCTestCase {
             XCTAssertEqual(sure.label, "确认", "每一格都是")
             XCTAssertLessThan(cell.frame.maxY, app.keyboards.firstMatch.frame.minY, "键盘不挡住正在改的那一行")
             if i == 4 {
+                app.keyboardKey()
                 snap("typing")
                 // 卧推两边加片，一下 5 kg，和训练中一样
                 app.buttons["加 5"].tap()

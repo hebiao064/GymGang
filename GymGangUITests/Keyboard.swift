@@ -6,6 +6,12 @@ extension XCUIApplication {
     /// 所以等键盘升到位、按钮停住再点。屏幕上一直没有键盘（连着硬件键盘）就不多等
     @MainActor
     func hideKeyboard() {
+        keyboardKey().tap()
+    }
+
+    /// 等键盘升到位，返回它上面的「确认」
+    @MainActor @discardableResult
+    func keyboardKey() -> XCUIElement {
         let button = buttons["hideKeyboard"].firstMatch, keyboard = keyboards.firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 40))
         let deadline = Date().addingTimeInterval(6)
@@ -16,6 +22,6 @@ extension XCUIApplication {
             last = now
             usleep(150_000)
         }
-        button.tap()
+        return button
     }
 }
