@@ -66,12 +66,13 @@ final class SpeedTests: XCTestCase {
         }
     }
 
-    /// 滚动页面里的按钮一碰就有按下的样子；列表和多行文字框照系统的来
-    func testButtonsInScrollViewsReactAtOnce() throws {
-        try show(ScrollView { Text("一") })
-        XCTAssertTrue(all(UIScrollView.self, in: window).allSatisfy { !$0.delaysContentTouches })
-        try show(List { Text("一") })
-        XCTAssertTrue(all(UICollectionView.self, in: window).allSatisfy(\.delaysContentTouches))
+    /// 以按钮为主的页面，按钮一碰就有按下的样子。有输入框的页面不能这样：手指从输入框上开始滑会滚不动
+    func testButtonsReactAtOnceOnlyWhereNothingIsTyped() async throws {
+        try show(ScrollView { Text("一").answersTouchesAtOnce() })
+        XCTAssertEqual(all(UIScrollView.self, in: window).map(\.delaysContentTouches), [false])
+        try show(RoutineEditorView(routine: makeRoutine()))
+        try await wait("输入框排好") { all(UITextField.self, in: window).count >= 10 }
+        XCTAssertTrue(all(UIScrollView.self, in: window).allSatisfy(\.delaysContentTouches))
     }
 
     /// 连着点几下赞：先点的回音晚到，也不会把后点的盖掉；没点到最后的那几下不用传
