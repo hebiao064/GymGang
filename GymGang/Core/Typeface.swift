@@ -101,11 +101,10 @@ final class TypeSettings: @unchecked Sendable {
     }
 
     /// 分享出去的图不跟着换：画图时用 `asShared` 包起来
-    @TaskLocal private static var isSharing = false
-    @MainActor static func asShared<T>(_ draw: () -> T) -> T { $isSharing.withValue(true, operation: draw) }
+    @MainActor static func asShared<T>(_ draw: () -> T) -> T { Sharing.$isOn.withValue(true, operation: draw) }
 
-    static var face: Typeface { isSharing ? .standard : shared.face }
-    static var scale: CGFloat { isSharing ? 1 : shared.size.scale }
+    static var face: Typeface { Sharing.isOn ? .standard : shared.face }
+    static var scale: CGFloat { Sharing.isOn ? 1 : shared.size.scale }
 }
 
 // MARK: - 字体

@@ -59,7 +59,7 @@ final class MotionTests: XCTestCase {
     /// 真的画出来，画面里要有人，也不能顶到边
     func testRendersEveryMotion() throws {
         let resources = try XCTUnwrap(MotionResources.shared, "着色器或人体模型没有加载")
-        let colors = MotionColors(accent: SIMD4(0, 0.5, 1, 1), dark: false)
+        let colors = MotionColors(accent: SIMD4(0, 0.5, 1, 1), look: .day)
         for (key, motion) in motions {
             let renderer = MotionRenderer(motion, resources: resources, still: motion.time(ofKey: motion.cover)) { _ in .zero }
             let image = try XCTUnwrap(renderer.image(width: 64, height: 64, time: motion.time(ofKey: motion.cover), yaw: motion.yaw, pitch: motion.pitch, colors: colors), key)

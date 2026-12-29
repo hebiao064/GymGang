@@ -202,7 +202,7 @@ private struct NameCardView: View {
                     }
                     .buttonStyle(.pill)
                 }
-                TextField(tr("昵称"), text: $name).font(.title3).submitLabel(.done).onSubmit(save).padding(.horizontal, 18).frame(minHeight: 56).background(Color.fill2, in: .rect(cornerRadius: 16)).padding(.top, 10).accessibilityIdentifier("nickname")
+                TextField(tr("昵称"), text: $name).font(.title3).submitLabel(.done).onSubmit(save).padding(.horizontal, 18).frame(minHeight: 56).background(Color.row, in: .rect(cornerRadius: 16)).padding(.top, 10).accessibilityIdentifier("nickname")
                 if store.isSignedIn { Text(tr("名字和头像会显示在朋友圈里。")).font(.footnote).foregroundStyle(Color.ink2) }
             }
             .padding(20)

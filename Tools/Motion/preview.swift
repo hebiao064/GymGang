@@ -31,7 +31,7 @@ let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, byt
 let background: CGFloat = dark ? 0.11 : 1
 context.setFillColor(CGColor(srgbRed: background, green: background, blue: background, alpha: 1))
 context.fill(CGRect(x: 0, y: 0, width: w, height: h))
-let colors = MotionColors(accent: dark ? SIMD4(0.04, 0.52, 1, 1) : SIMD4(0, 0.48, 1, 1), dark: dark)
+let colors = MotionColors(accent: dark ? SIMD4(0.04, 0.52, 1, 1) : SIMD4(0, 0.48, 1, 1), look: dark ? .night : .day)
 NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
 for (i, key) in keys.enumerated() {
     let item = items[key]!, motion = MotionLibrary.motion(for: key)!

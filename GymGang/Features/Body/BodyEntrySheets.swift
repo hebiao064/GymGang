@@ -15,7 +15,7 @@ private struct BodyValueRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.title)
                 if invalid {
-                    Text(tr("数值超出合理范围")).font(.caption).foregroundStyle(.red)
+                    Text(tr("数值超出合理范围")).font(.caption).foregroundStyle(Color.bad)
                 } else if !hint.isEmpty {
                     Text(hint).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 }
@@ -191,7 +191,7 @@ struct BodyProfileSheet: View {
                     if heightIsValid {
                         Text(tr("用于计算 BMI 和选择围度项目。切换性别不会删除已有数据。"))
                     } else {
-                        Text(tr("身高请填 80–250 cm")).foregroundStyle(.red)
+                        Text(tr("身高请填 80–250 cm")).foregroundStyle(Color.bad)
                     }
                 }
             }

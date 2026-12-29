@@ -68,7 +68,7 @@ struct MomentMovesCard: View {
             Surface(color: .fill2, radius: 18)
                 .overlay(alignment: .topTrailing) { BigPlate().frame(width: 150, height: 150).offset(x: 34, y: -52) }
                 .clipShape(.rect(cornerRadius: 18))
-                .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
+                .shadow(color: .cardShadow, radius: 8, y: 5)
         }
         // 露在外面的半片杠铃片不算
         .contentShape([.interaction, .accessibility], .rect)

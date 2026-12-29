@@ -47,7 +47,7 @@ struct StepPanel: View {
             let shape = UnevenRoundedRectangle(topLeadingRadius: 24, topTrailingRadius: 24)
             shape.fill(Color.fill2)
                 .overlay { shape.strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.2))) }
-                .shadow(color: .black.opacity(0.45), radius: 14, y: -6)
+                .shadow(color: .panelShadow, radius: 14, y: -6)
                 .ignoresSafeArea(edges: .bottom)
         }
     }

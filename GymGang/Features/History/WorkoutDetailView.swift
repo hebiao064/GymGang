@@ -250,7 +250,7 @@ struct WorkoutDetailView: View {
                     .font(.body.monospacedDigit())
                     .foregroundStyle(set.isCompleted ? .primary : .secondary)
                 if !marks.isEmpty {
-                    Label(marks.joined(separator: tr("、")), systemImage: "trophy.fill").font(.caption.weight(.medium)).foregroundStyle(.orange)
+                    Label(marks.joined(separator: tr("、")), systemImage: "trophy.fill").font(.caption.weight(.medium)).foregroundStyle(Color.trophy)
                         .accessibilityLabel(tr("个人纪录：\(marks.joined(separator: tr("、")))"))
                 }
             }

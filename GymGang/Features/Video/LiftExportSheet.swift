@@ -125,7 +125,7 @@ struct LiftExportSheet: View {
 
     private func done(_ url: URL) -> some View {
         VStack(spacing: 20) {
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(.green).accessibilityHidden(true)
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(Color.good).accessibilityHidden(true)
             Text(tr("导出完成")).font(.title2.bold())
             VStack(spacing: 12) {
                 Button { save(url) } label: {

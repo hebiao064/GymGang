@@ -73,19 +73,31 @@ final class MotionResources: @unchecked Sendable {
     }
 }
 
-/// 颜色，随深浅色和主题色变化
+/// 颜色，随外观和主题色变化
 struct MotionColors {
+    /// paper 是分享图，灰得更浅
+    enum Look { case day, night, paper }
     var skin: SIMD4<Float>, shorts: SIMD4<Float>, accent: SIMD4<Float>, shadow: SIMD4<Float>
+    /// 轮廓上的一圈亮边。浅底上会变成白边，所以日间不要
+    var rim: Float
     /// 顺序同 Prop.Tint
     var tints: [SIMD4<Float>]
 
     static func gray(_ v: Float) -> SIMD4<Float> { SIMD4(v, v, v * 1.02, 1) }
-    init(accent: SIMD4<Float>, dark: Bool) {
+    init(accent: SIMD4<Float>, look: Look) {
         self.accent = accent
-        skin = dark ? Self.gray(0.70) : Self.gray(0.86)
-        shorts = dark ? Self.gray(0.46) : Self.gray(0.60)
-        shadow = SIMD4(0, 0, 0, dark ? 0.35 : 0.10)
-        tints = (dark ? [0.42, 0.30, 0.80, 0.27, 0.62, 0.36] : [0.52, 0.34, 0.80, 0.27, 0.42, 0.74]).map(Self.gray)
+        rim = look == .day ? 0 : 1
+        switch look {
+        case .night:
+            (skin, shorts, shadow) = (Self.gray(0.70), Self.gray(0.46), SIMD4(0, 0, 0, 0.35))
+            tints = [0.42, 0.30, 0.80, 0.27, 0.62, 0.36].map(Self.gray)
+        case .day:
+            (skin, shorts, shadow) = (Self.gray(0.74), Self.gray(0.34), SIMD4(0, 0, 0, 0.13))
+            tints = [0.44, 0.28, 0.62, 0.20, 0.36, 0.72].map(Self.gray)
+        case .paper:
+            (skin, shorts, shadow) = (Self.gray(0.86), Self.gray(0.60), SIMD4(0, 0, 0, 0.10))
+            tints = [0.52, 0.34, 0.80, 0.27, 0.42, 0.74].map(Self.gray)
+        }
     }
 }
 
@@ -180,7 +192,7 @@ final class MotionRenderer: @unchecked Sendable {
         palette += motion.props.map { $0.matrix(s, at: moment) }
         let cam = camera(yaw: yaw, pitch: pitch, aspect: aspect)
         uniforms.viewProjection = cam.matrix
-        uniforms.eye = SIMD4(cam.eye, 1)
+        uniforms.eye = SIMD4(cam.eye, colors.rim)
         // 光从镜头左上方来，转到哪边都亮
         uniforms.light = SIMD4(simd_normalize(Quat.y(yaw).act(V3(-0.30, 1, 0.42))), 0)
         (uniforms.skin, uniforms.shorts, uniforms.accent, uniforms.shadow) = (colors.skin, colors.shorts, colors.accent, colors.shadow)

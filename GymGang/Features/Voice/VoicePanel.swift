@@ -15,7 +15,7 @@ struct FloatingKey: View {
             .font(.system(size: 21, weight: .medium))
             .foregroundStyle(color)
             .frame(width: 52, height: 52)
-            .background { KeyCap(radius: 17).shadow(color: .black.opacity(0.22), radius: 8, y: 6) }
+            .background { KeyCap(radius: 17).shadow(color: .floatShadow, radius: 8, y: 6) }
             .contentShape(.rect(cornerRadius: 17))
     }
 }
@@ -139,7 +139,7 @@ struct VoicePanel: View {
                     .padding(.bottom, 14)
                     .frame(maxWidth: 520)
                     // 影子只给底板，不然里面的气泡和按钮也会各自投影，看着发灰
-                    .background { RoundedRectangle(cornerRadius: 28).fill(Color.tray).shadow(color: .black.opacity(0.2), radius: 22, y: 12) }
+                    .background { RoundedRectangle(cornerRadius: 28).fill(Color.tray).shadow(color: .popShadow, radius: 22, y: 12) }
                     .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Color.hairline) }
                     .padding(.horizontal, 12)
                     .padding(.bottom, 8)

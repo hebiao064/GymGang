@@ -77,18 +77,3 @@ struct ExerciseStrip: View {
         .accessibilityIdentifier("entryChip")
     }
 }
-
-/// 训练中的页面一直是深色。设在这一页自己的控制器上，状态栏也跟着变
-struct AlwaysDark: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Holder { Holder() }
-    func updateUIViewController(_ controller: Holder, context: Context) {}
-
-    final class Holder: UIViewController {
-        private weak var page: UIViewController?
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            if let parent { page = parent }
-            page?.overrideUserInterfaceStyle = parent == nil ? .unspecified : .dark
-        }
-    }
-}

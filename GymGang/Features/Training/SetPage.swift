@@ -49,7 +49,7 @@ struct SetPage: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
             // 托盘盖住人偶的脚，看着在前面
-            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.tray).shadow(color: .black.opacity(0.45), radius: 16, y: -8).overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.1))) } }
+            .background { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).fill(Color.tray).shadow(color: .panelShadow, radius: 16, y: -8).overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .init(x: 0.5, y: 0.1))) } }
         }
         // 屏幕矮时字再大，动作名就要折行，把加减组的按钮挤到下面去
         .dynamicTypeSize(...(isShort ? DynamicTypeSize.xxxLarge : .accessibility1))

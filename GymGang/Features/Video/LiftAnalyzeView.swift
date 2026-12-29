@@ -90,7 +90,7 @@ struct LiftAnalyzeView: View {
         let at = partial.lostAt ?? 0
         return ScrollView {
             VStack(spacing: 20) {
-                Image(systemName: "viewfinder.trianglebadge.exclamationmark").font(.system(size: 52)).foregroundStyle(.orange).accessibilityHidden(true)
+                Image(systemName: "viewfinder.trianglebadge.exclamationmark").font(.system(size: 52)).foregroundStyle(Color.warn).accessibilityHidden(true)
                 Text(tr("在 \(LiftFormat.clock(at)) 之后找不到杠铃片了")).font(.title3.bold()).multilineTextAlignment(.center)
                 Text(tr("可能是被挡住、出了画面，或者移动太快变模糊。\(partial.summary.reps > 0 ? tr("在这之前识别到 \(partial.summary.reps) 次动作。") : tr("在这之前还没有识别到完整的动作。"))"))
                     .font(.subheadline)

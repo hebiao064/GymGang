@@ -15,7 +15,7 @@ struct ShareImageSource: Equatable {
         let link = AccountConfig.server.map { server in publicPostID.map { server.appending(path: "w/\($0)") } ?? server }
         var light = EnvironmentValues()
         (light.colorScheme, light.displayScale) = (.light, 3)
-        let figure = await ExerciseFigure.image(MotionSubject(key: card.liftKey), width: 220, height: 190, environment: light)
+        let figure = await Sharing.$isOn.withValue(true) { await ExerciseFigure.image(MotionSubject(key: card.liftKey), width: 220, height: 190, environment: light) }
         return ImageExport.render(MomentPoster(card: card, person: me, date: date, avatar: avatar, link: link, unit: unit, figure: figure), dark: false)
     }
 }

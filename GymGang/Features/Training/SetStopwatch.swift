@@ -97,7 +97,7 @@ struct StopwatchButton: View {
                 .foregroundStyle(running ? Color.white : .onPale)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
-                .background(running ? Color(hex: 0xB3261E) : .pale, in: .rect(cornerRadius: 12))
+                .background(running ? Color.stop : .pale, in: .rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(running ? tr("停止计时") : tr("开始计时"))

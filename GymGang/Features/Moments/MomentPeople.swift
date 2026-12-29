@@ -362,7 +362,7 @@ struct MomentNoticesView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
-            .background(notice.isRead ? Color.clear : Color.fill2)
+            .background(notice.isRead ? Color.clear : Color.row)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

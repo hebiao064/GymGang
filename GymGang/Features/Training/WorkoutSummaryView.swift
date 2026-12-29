@@ -193,7 +193,7 @@ struct WorkoutSummaryView: View {
             }
             .padding(.leading, 16)
             .padding(.trailing, 4)
-            .background(Color.fill2, in: .rect(cornerRadius: 18))
+            .background(Color.row, in: .rect(cornerRadius: 18))
             // 训练里写的心得只给自己看，想发要自己点
             if draft.text.isEmpty, !workout.note.isEmpty { Button(tr("用上训练里写的心得")) { flow.draft?.text = String(workout.note.prefix(500)) }.buttonStyle(.pill) }
             if !draft.photos.isEmpty {

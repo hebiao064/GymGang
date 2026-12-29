@@ -116,7 +116,7 @@ struct ActiveProgramView: View {
         if count > 0 {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label(tr("有 \(count) 次训练过期未练"), systemImage: "calendar.badge.exclamationmark").font(.headline).foregroundStyle(.orange)
+                    Label(tr("有 \(count) 次训练过期未练"), systemImage: "calendar.badge.exclamationmark").font(.headline).foregroundStyle(Color.warn)
                     Text(tr("可以把没练的训练整体顺延到今天，或在单日里跳过。")).font(.subheadline).foregroundStyle(.secondary)
                     Button(tr("顺延到今天")) {
                         ProgramService.postpone(program)
@@ -182,7 +182,7 @@ struct ProgramDayRow: View {
                     if isNext { Text(tr("下一次")).font(.caption2.bold()).fixedSize().foregroundStyle(Color.onBrand).padding(.horizontal, 6).padding(.vertical, 2).background(Color.brand, in: .rect(cornerRadius: 6)) }
                 }
                 Text(tr("\(day.date.relativePlanText) · \(items.count) 个动作 · 约 \(PlanMath.minutes(items)) 分钟")).font(.subheadline).foregroundStyle(.secondary)
-                if day.isOverdue { Text(tr("已过期")).font(.caption).foregroundStyle(.orange) }
+                if day.isOverdue { Text(tr("已过期")).font(.caption).foregroundStyle(Color.warn) }
             }
         }
         .frame(minHeight: 48)

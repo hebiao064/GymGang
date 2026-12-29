@@ -247,7 +247,7 @@ struct LiftCalibrationView: View {
             }
             Text(isPlateValid ? tr("标准 20 kg 片和彩色胶片都是 450 mm，小片请量一下外径。") : tr("请填 100 到 1000 mm 之间的数值。"))
                 .font(.caption)
-                .foregroundStyle(isPlateValid ? Color.secondary : Color.red)
+                .foregroundStyle(isPlateValid ? Color.secondary : Color.bad)
         }
     }
 

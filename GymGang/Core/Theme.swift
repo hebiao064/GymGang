@@ -17,7 +17,7 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Color.hairline.opacity(0.6)) }
     }
     /// 往下凹的格子
-    func well(radius: CGFloat = 20) -> some View { background(Color.well.shadow(.inner(color: .black.opacity(0.28), radius: 3, y: 2)), in: .rect(cornerRadius: radius)) }
+    func well(radius: CGFloat = 20) -> some View { background(Color.well.shadow(.inner(color: .wellShadow, radius: 3, y: 2)), in: .rect(cornerRadius: radius)) }
     /// 页面底色，底部给话筒留空
     func pageBackground() -> some View { modifier(AboveMic()).background(Color.page.ignoresSafeArea()) }
 }
@@ -27,7 +27,8 @@ struct Surface: View {
     var body: some View {
         RoundedRectangle(cornerRadius: radius).fill(color)
             .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .center)) }
-            .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.cardLine) }
+            .shadow(color: .cardShadow, radius: 8, y: 5)
     }
 }
 
@@ -40,7 +41,8 @@ struct KeyCap: View {
         RoundedRectangle(cornerRadius: radius).fill(edge).offset(y: isPressed ? 0 : 3)
             .overlay {
                 RoundedRectangle(cornerRadius: radius).fill(fill)
-                    .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0)], startPoint: .top, endPoint: .center)) }
+                    .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.shine, .shine.opacity(0)], startPoint: .top, endPoint: .center)) }
+                    .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.keyline) }
             }
     }
 }
@@ -174,7 +176,7 @@ struct SegmentPicker<Value: Hashable>: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity, minHeight: 40)
-                        .background { if on { RoundedRectangle(cornerRadius: 11).fill(Color.segment).shadow(color: .black.opacity(0.2), radius: 3, y: 2).matchedGeometryEffect(id: "on", in: space) } }
+                        .background { if on { RoundedRectangle(cornerRadius: 11).fill(Color.segment).shadow(color: .popShadow, radius: 3, y: 2).matchedGeometryEffect(id: "on", in: space) } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -387,9 +389,9 @@ struct RowGroup<Content: View>: View {
 /// 设置和表单页：底色、行的颜色和别的页面一致
 struct PageForm<Content: View>: View {
     @ViewBuilder let content: Content
-    var body: some View { Form { Group { content }.listRowBackground(Color.fill2) }.scrollContentBackground(.hidden).pageBackground() }
+    var body: some View { Form { Group { content }.listRowBackground(Color.row) }.scrollContentBackground(.hidden).pageBackground() }
 }
 struct PageList<Content: View>: View {
     @ViewBuilder let content: Content
-    var body: some View { List { Group { content }.listRowBackground(Color.fill2) }.scrollContentBackground(.hidden).pageBackground() }
+    var body: some View { List { Group { content }.listRowBackground(Color.row) }.scrollContentBackground(.hidden).pageBackground() }
 }

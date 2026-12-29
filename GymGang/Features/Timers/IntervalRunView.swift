@@ -6,10 +6,10 @@ extension IntervalEngine: Identifiable {}
 private extension IntervalPhase.Kind {
     var color: Color {
         switch self {
-        case .prepare: .orange
-        case .work: .green
-        case .rest: .blue
-        case .setRest: .purple
+        case .prepare: .phasePrepare
+        case .work: .phaseWork
+        case .rest: .phaseRest
+        case .setRest: .phaseSetRest
         }
     }
     var symbol: String {
@@ -185,7 +185,7 @@ private struct IntervalResultView: View {
             VStack(spacing: 24) {
                 Image(systemName: isComplete ? "checkmark.circle.fill" : "flag.checkered")
                     .font(.system(size: 64))
-                    .foregroundStyle(isComplete ? Color.green : Color.secondary)
+                    .foregroundStyle(isComplete ? Color.good : Color.secondary)
                     .accessibilityHidden(true)
                 Text(isComplete ? tr("全部完成") : tr("训练结束")).font(.title.bold())
                 HStack {

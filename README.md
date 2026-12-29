@@ -6,7 +6,7 @@ GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side for 8”
 
 ![Today’s push workout, the third set of bench press, the public feed and the training calendar in Profile](Design/Screenshots/screens-en.png)
 
-You can train offline without an account. The app is in English and Simplified Chinese. It’s **not on the App Store yet**. [Build it in Xcode](#build).
+You can train offline without an account. The app is in English and Simplified Chinese, with day and night colors that follow your phone. It’s **not on the App Store yet**. [Build it in Xcode](#build).
 
 ## At the bench
 

@@ -7,8 +7,8 @@ struct SetDots: View {
             switch self {
             case .done: .done
             case .now: .brand
-            case .past: .trained
-            case .warmup: .trained.opacity(0.45)
+            case .past: .trainedDot
+            case .warmup: .warmup
             case .record: .gold
             case .left: .ghost
             }

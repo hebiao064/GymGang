@@ -13,7 +13,7 @@ extension MotionResources {
 extension MotionColors {
     init(_ environment: EnvironmentValues) {
         let c = Color.brand.resolve(in: environment)
-        self.init(accent: SIMD4(c.red, c.green, c.blue, 1), dark: environment.colorScheme == .dark)
+        self.init(accent: SIMD4(c.red, c.green, c.blue, 1), look: environment.colorScheme == .dark ? .night : Sharing.isOn ? .paper : .day)
     }
 }
 

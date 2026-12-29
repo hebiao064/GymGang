@@ -170,7 +170,7 @@ struct HistoryRecordList: View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(isExpanded ? groups : Array(groups.prefix(limit)), id: \.first?.key) { group in
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "trophy.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                    Image(systemName: "trophy.fill").foregroundStyle(Color.trophy).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(group.first?.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(2)

@@ -384,7 +384,7 @@ private struct ReplyBar: ViewModifier {
 
     private func bar(_ reply: MomentReply) -> some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(prompt(reply), text: $text, axis: .vertical).lineLimit(1...4).focused($isFocused).padding(.horizontal, 16).padding(.vertical, 11).background(Color.fill2, in: .rect(cornerRadius: 16)).accessibilityIdentifier("commentField")
+            TextField(prompt(reply), text: $text, axis: .vertical).lineLimit(1...4).focused($isFocused).padding(.horizontal, 16).padding(.vertical, 11).background(Color.row, in: .rect(cornerRadius: 16)).accessibilityIdentifier("commentField")
             Button(tr("发送")) { send(reply) }.buttonStyle(MainButtonStyle(height: 44)).frame(width: 78).disabled(isSending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal, 12)

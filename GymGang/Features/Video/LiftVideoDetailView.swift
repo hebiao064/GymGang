@@ -116,7 +116,7 @@ struct LiftVideoDetailView: View {
         if let lostAt = overlay.analysis.lostAt {
             Label(tr("\(LiftFormat.clock(lostAt)) 之后没有追踪到杠铃片，以下数据只包含之前的部分。"), systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warn)
                 .card(padding: 12)
         }
         if let player {

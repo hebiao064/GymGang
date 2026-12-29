@@ -156,8 +156,8 @@ private struct VoiceKeySection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 switch check {
-                case .passed: Label(tr("可以用"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                case .failed(let reason): Label(reason, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red)
+                case .passed: Label(tr("可以用"), systemImage: "checkmark.circle.fill").foregroundStyle(Color.good)
+                case .failed(let reason): Label(reason, systemImage: "exclamationmark.circle.fill").foregroundStyle(Color.bad)
                 default:
                     if !isSaved { Text(tr("还没填 key，现在仍由本机判断。")) } else if !problem.isEmpty { Text(tr("上一次：\(problem)")) }
                 }

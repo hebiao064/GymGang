@@ -171,8 +171,8 @@ struct HealthSettingsView: View {
     @ViewBuilder
     private func accessLabel(_ a: HealthService.Access) -> some View {
         switch a {
-        case .allowed: Label(tr("已允许"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .partial: Label(tr("部分允许"), systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+        case .allowed: Label(tr("已允许"), systemImage: "checkmark.circle.fill").foregroundStyle(Color.good)
+        case .partial: Label(tr("部分允许"), systemImage: "exclamationmark.circle").foregroundStyle(Color.warn)
         case .denied: Label(tr("未允许"), systemImage: "xmark.circle").foregroundStyle(.secondary)
         case .notAsked: Text(tr("未授权")).foregroundStyle(.secondary)
         }

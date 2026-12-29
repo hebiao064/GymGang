@@ -6,7 +6,7 @@ struct SettingsView: View {
     @State private var language = AppLanguage.current
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @AppStorage(Pref.gender) private var gender = Gender.male
-    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.dark
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
     @AppStorage(Pref.autoRest) private var autoRest = true
     @AppStorage(Pref.defaultRest) private var defaultRest = 0
     @AppStorage(Pref.restCountUp) private var restCountUp = false

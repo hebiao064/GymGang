@@ -77,7 +77,7 @@ private enum MotionThumbs {
     private static let queue = DispatchQueue(label: "motion-thumbs", qos: .userInitiated)
 
     static func key(_ subject: MotionSubject, size: CGSize, environment: EnvironmentValues) -> String {
-        "\(subject.key)-\(size.width)x\(size.height)-\(environment.displayScale)-\(environment.colorScheme)"
+        "\(subject.key)-\(size.width)x\(size.height)-\(environment.displayScale)-\(environment.colorScheme)\(Sharing.isOn ? "-share" : "")"
     }
     static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 

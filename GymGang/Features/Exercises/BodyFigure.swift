@@ -215,13 +215,12 @@ enum BodyFigure {
     }
 
     struct Colors {
-        /// backing 垫在强调色下面，让浅色是干净的浅蓝而不是发灰
         let skin, muscle, backing, accent: CGColor
         init(_ environment: EnvironmentValues) {
-            let dark = environment.colorScheme == .dark
-            skin = CGColor(red: dark ? 0.23 : 0.85, green: dark ? 0.20 : 0.84, blue: dark ? 0.31 : 0.89, alpha: 1)
-            muscle = CGColor(red: dark ? 0.30 : 0.775, green: dark ? 0.275 : 0.76, blue: dark ? 0.39 : 0.835, alpha: 1)
-            backing = CGColor(red: dark ? 0.15 : 1, green: dark ? 0.13 : 1, blue: dark ? 0.2 : 1, alpha: 1)
+            // 直接取原来的颜色，不先换算一次；换算过的画出来边缘会差一级
+            let traits = UITraitCollection(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light)
+            func color(_ c: Color) -> CGColor { UIColor(c).resolvedColor(with: traits).cgColor }
+            (skin, muscle, backing) = (color(.bodySkin), color(.bodyMuscle), color(.bodyBacking))
             accent = Color.brand.resolve(in: environment).cgColor
         }
     }

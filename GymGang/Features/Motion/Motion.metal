@@ -6,7 +6,7 @@ using namespace metal;
 struct Uniforms {
     float4x4 viewProjection;
     float4 light;        // 指向光源
-    float4 eye;
+    float4 eye;          // w 是亮边的强弱
     float4 skin, shorts, accent, shadow;
     float4 tints[6];
     float4 muscles[24];  // x 主要肌群、y 辅助肌群
@@ -78,7 +78,7 @@ fragment float4 motionFragment(VertexOut in [[stage_in]], constant Uniforms &u [
     float shade = 0.50 + 0.44 * key * key + 0.16 * sky;
     shade *= mix(0.62, 1.0, in.ao);
     float rim = pow(1 - saturate(dot(n, view)), 3.0);
-    float3 color = base * shade + rim * (body ? 0.10 : 0.05);
+    float3 color = base * shade + rim * u.eye.w * (body ? 0.10 : 0.05);
     // 地面标线和墙
     float alpha = in.tint > 4.5 ? edgeFade(in.clip) : 1;
     return float4(saturate(color), 1) * alpha;

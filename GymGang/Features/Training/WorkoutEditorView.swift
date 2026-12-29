@@ -105,7 +105,7 @@ struct WorkoutEditorView: View {
                     withAnimation { draft.entries.removeAll { $0.id == entry.id } }
                 }
                 .labelStyle(.iconOnly)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.bad)
                 .buttonStyle(.borderless)
                 .frame(width: 44, height: 44)
             }

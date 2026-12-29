@@ -170,7 +170,7 @@ struct PlanPreviewView: View {
                         Text(draft.name).font(.title2.bold())
                         Text(tr("\(draft.summary)。\(progressionText)")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         ForEach(PlanBuilder.warnings(request, days: days), id: \.self) { text in
-                            Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.orange)
+                            Label(text, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(Color.warn)
                         }
                         MuscleSetsView(sets: PlanMath.muscleSets(days.flatMap { $0.items.shares(byKey) }))
                     }

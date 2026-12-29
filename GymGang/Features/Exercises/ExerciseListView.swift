@@ -267,7 +267,7 @@ private struct ExerciseCard: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.fill2, in: .rect(cornerRadius: 16))
+        .background(Color.row, in: .rect(cornerRadius: 16))
         .overlay(alignment: .topTrailing) {
             if exercise.isFavorite {
                 Image(systemName: "star.fill")

@@ -26,7 +26,7 @@ struct StageCard<Content: View, Action: View>: View {
             Surface(color: .fill2, radius: 18)
                 .overlay(alignment: .topTrailing) { BigPlate().frame(width: figure * 1.12, height: figure * 1.12).offset(x: figure * 0.2, y: -figure * 0.1) }
                 .clipShape(.rect(cornerRadius: 18))
-                .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
+                .shadow(color: .cardShadow, radius: 8, y: 5)
         }
     }
 }

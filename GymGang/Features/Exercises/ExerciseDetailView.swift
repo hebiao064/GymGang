@@ -220,7 +220,7 @@ private struct ExerciseGuideSection: View {
                     SectionTitle(tr("常见错误"))
                     ForEach(guide.mistakes, id: \.self) { mistake in
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange).accessibilityHidden(true)
+                            Image(systemName: "exclamationmark.circle").foregroundStyle(Color.warn).accessibilityHidden(true)
                             Text(trName(mistake)).fixedSize(horizontal: false, vertical: true)
                         }
                     }

@@ -88,7 +88,6 @@ private struct TrainingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(page) }
         .overlay(alignment: .bottom) { VoicePanel() }
         .pageBackground()
-        .background { AlwaysDark().frame(width: 0, height: 0) }
         .onAppear { VoiceLogger.shared.openWorkout = workout }
         .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
         .onChange(of: VoiceLogger.shared.logCount) { (fixing, picksStep) = (nil, false) }
