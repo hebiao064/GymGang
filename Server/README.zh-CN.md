@@ -123,7 +123,7 @@ npm run backup -- /另一块磁盘/备份
 
 运行时也能执行。每次在 `db` 里多存一份数据库；图片在 `blobs` 里只存一份，备份和数据在同一块磁盘时不多占空间。超过 `BACKUP_DAYS` 天的数据库会删掉，剩下的数据库都用不到的图片也一起删。
 
-自己加的屏蔽词（见下）不在备份里。建议每天定时跑，并把整个文件夹同步到别的机器。用户数据只有这一份，丢了只能靠每个人手机上的那份补回来。
+自己加的屏蔽词和放行的词（见下）不在备份里。建议每天定时跑，并把整个文件夹同步到别的机器。用户数据只有这一份，丢了只能靠每个人手机上的那份补回来。
 
 恢复时先停掉服务器，从 `db` 里挑一份复制到空的数据目录，改名为 `gymgang.db`，再把 `blobs` 复制到旁边，然后启动。那份数据库用不到的图片会在启动时清掉。每份备份都带新的编号，各台手机下次同步时会发现云端恢复过，自动把备份之后的内容补传上来，不会用旧内容盖掉手机上的。
 
@@ -149,22 +149,33 @@ npm run backup -- /另一块磁盘/备份
 
 ## 管理朋友圈
 
-- **屏蔽词**：公开动态和里面的动作名、公开动态下的评论、名字，以及分享的模板名和动作名里有屏蔽词时不能发出。自带一小份，更多的写进数据目录里的 `blocked-words.txt`，一行一个，`#` 开头的是说明，改完马上生效。
-- **举报**：同一条公开动态被 3 个不同的人举报后自动隐藏，等你处理。服务器不会通知你，请经常看一下：
+- **屏蔽词**：别人看得到的文字，发布前都会查一遍：动态、动作名、评论、名字、分享的模板名和动作名。色情、仇恨、威胁、赌博和违禁品买卖，在朋友之间也不能发；骂人和广告只在广场、广场上的评论和名字里管。只有自己看得到的不查。全部在这台服务器上比对，不发给别人。照片不检查，靠举报。
+- **改词表**：自带的词表是自己写的，存在 `src/words.dat` 里，编码过，免得照着绕。`node src/words.ts > words.txt` 解出来，改好后用 `node src/words.ts words.txt` 存回去，再跑 `npm test`，会检查有没有误伤 App 里的文字。只想在自己的服务器上加，就用下面的 `block` 和 `allow`，它们写进数据目录里的 `blocked-words.txt` 和 `allowed-words.txt`，一行一个，也可以直接改，马上生效。
+- **举报**：同一条公开动态被 3 个不同的人举报后自动隐藏，等你处理。**服务器不会通知你，请每天看一次**，超过一天没处理的会标出来：
 
 ```sh
-node src/moderate.ts                      # 列出还没处理的举报
+node src/moderate.ts                      # 列出还没处理的举报，等得最久的在前
+node src/moderate.ts show 编号            # 动态、评论或用户的全文和举报，有图片时给一个网址
 node src/moderate.ts hide 动态编号        # 隐藏；restore 恢复
 node src/moderate.ts delete 编号          # 删除动态或评论
-node src/moderate.ts ban 用户编号         # 不能再发动态和评论、分享模板，公开的动态一起隐藏；unban 解除
-node src/moderate.ts done 举报编号        # 看过了，不用处理
+node src/moderate.ts ban 用户编号         # 不能再发东西、改名字、加朋友，发过的别人都看不到；unban 解除后都回来
+node src/moderate.ts clear-name 用户编号  # 把名字换成编号；clear-avatar 去掉头像
+node src/moderate.ts done 编号            # 看过了，不用处理
+node src/moderate.ts block 词             # 加一个屏蔽词；allow 加一个不该拦的
+node src/moderate.ts try 一句话           # 看看这句话能不能发
 ```
 
-服务器运行时也能执行，数据目录同样看 `DATA_DIR`。用 Docker 时在前面加 `docker exec 容器名`；用部署脚本装的在 `/opt/gymgang/Server` 里加 `sudo -u gymgang DATA_DIR=/var/lib/gymgang`。
+服务器运行时也能执行，数据目录同样看 `DATA_DIR`。用 Docker 时在前面加 `docker exec 容器名`；用部署脚本装的在 `/opt/gymgang/Server` 里加 `sudo -u gymgang DATA_DIR=/var/lib/gymgang`。用 `deploy/azure.sh` 装的可以在自己的电脑上直接执行，`名称` 和安装时一样：
+
+```sh
+deploy/moderate.sh 名称 show 编号
+```
+
+看照片的网址是随机的，一小时后失效，只能看到那条动态的照片或那个人的头像，不要发给别人。在自己的电脑上执行时会给出完整网址，其他时候自己在前面加上服务器的网址。
 
 ## 接口
 
-除登录和网页外都要带 `Authorization: Bearer 令牌`。出错时返回 `{"error":{"code":"…"}}`。
+除登录和网页外都要带 `Authorization: Bearer 令牌`。出错时返回 `{"error":{"code":"…"}}`；文字没通过检查时 `code` 是 `blocked_words`，`kind` 是原因（`sexual`、`hate`、`threat`、`illegal`、`abuse`、`ads`，自己加的词是 `other`）。
 
 | 接口 | 作用 |
 |---|---|

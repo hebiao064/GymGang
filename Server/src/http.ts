@@ -4,14 +4,16 @@ import { gzip } from "node:zlib";
 
 const compress = promisify(gzip);
 
-/** 会原样告诉客户端的错误。code 给程序判断，界面文案由 App 决定 */
+/** 会原样告诉客户端的错误。code 给程序判断，kind 是更细的原因，界面文案由 App 决定 */
 export class HttpError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message = code) {
+  kind: string | undefined;
+  constructor(status: number, code: string, message = code, kind?: string) {
     super(message);
     this.status = status;
     this.code = code;
+    this.kind = kind;
   }
 }
 

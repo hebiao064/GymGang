@@ -123,7 +123,7 @@ npm run backup -- /another/disk/backups
 
 This also works while the server is running. Each run adds one database file under `db`. Each image is stored only once under `blobs`, and takes no extra space if the backup is on the same disk as the data. Database files older than `BACKUP_DAYS` are deleted, together with images that no remaining database uses.
 
-Blocked words you added yourself (see below) are not in the backup. Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
+Words you added yourself, blocked or allowed (see below), are not in the backup. Schedule it daily and sync the whole folder to another machine. This is the only server copy of your users' data. If it is lost, all that remains is what each person has on their phone.
 
 To restore, stop the server, copy one file from `db` into an empty data folder and name it `gymgang.db`, copy `blobs` next to it, and start the server again. Images that database does not use are removed at startup. Every backup carries a new ID, so at the next sync each phone notices that the cloud was restored. It uploads whatever is newer than the backup and does not overwrite the phone with older content.
 
@@ -149,22 +149,33 @@ To restore, stop the server, copy one file from `db` into an empty data folder a
 
 ## Moderating Moments
 
-- **Blocked words**: public posts, the exercise names in them, comments on public posts, names, and the names of shared templates and their exercises cannot be sent if they contain a blocked word. A short list is built in. Add more to `blocked-words.txt` in the data folder, one per line, with `#` for comments. Changes apply immediately.
-- **Reports**: a public post is hidden automatically once 3 different people have reported it, until you deal with it. The server does not notify you, so check regularly:
+- **Blocked words**: all text that others can see is checked before it is posted: posts, exercise names, comments, names, and the names of shared templates and their exercises. Sexual content, hate, threats, gambling and the sale of illegal goods are refused even between friends. Insults and advertising are refused only in public posts, the comments under them, and names. Text only its author can see is not checked. Everything is compared on this server and sent to nobody. Photos are not checked and rely on reports.
+- **Changing the list**: the built-in list was written for this project. It is stored encoded in `src/words.dat`, so that it does not double as a guide to getting around it. Run `node src/words.ts > words.txt` to unpack it and `node src/words.ts words.txt` to save your changes, then `npm test`, which also checks that nothing the app itself says is refused. To add words on your own server only, use `block` and `allow` below. They write to `blocked-words.txt` and `allowed-words.txt` in the data folder, one per line; you can also edit those files directly. Changes apply immediately.
+- **Reports**: a public post is hidden automatically once 3 different people have reported it, until you deal with it. **The server does not notify you, so check every day.** Reports that have waited for more than a day are marked. The output is in Chinese:
 
 ```sh
-node src/moderate.ts                      # list open reports
+node src/moderate.ts                      # list open reports, longest waiting first
+node src/moderate.ts show <id>            # full text and reports of a post, comment or user, with a link to any pictures
 node src/moderate.ts hide <post>          # hide a post; restore brings it back
 node src/moderate.ts delete <id>          # delete a post or comment
-node src/moderate.ts ban <user>           # no more posts, comments or shared templates, and hide their public posts; unban lifts it
-node src/moderate.ts done <report>        # reviewed, nothing to do
+node src/moderate.ts ban <user>           # no more posting, renaming or adding friends, and nobody sees what they posted; unban brings it all back
+node src/moderate.ts clear-name <user>    # replace the name with an ID; clear-avatar removes the picture
+node src/moderate.ts done <id>            # reviewed, nothing to do
+node src/moderate.ts block <word>         # add a blocked word; allow adds one that should not be blocked
+node src/moderate.ts try <text>           # see whether a text could be posted
 ```
 
-You can run it while the server is running. It uses the same `DATA_DIR`. With Docker, put `docker exec <container>` in front. On a server set up by the deploy script, run it in `/opt/gymgang/Server` with `sudo -u gymgang DATA_DIR=/var/lib/gymgang` in front.
+You can run it while the server is running. It uses the same `DATA_DIR`. With Docker, put `docker exec <container>` in front. On a server set up by the deploy script, run it in `/opt/gymgang/Server` with `sudo -u gymgang DATA_DIR=/var/lib/gymgang` in front. If you used `deploy/azure.sh`, you can run it from your own computer, with the same `NAME` as when you installed it:
+
+```sh
+deploy/moderate.sh NAME show <id>
+```
+
+The link to pictures is random, stops working after an hour, and shows only the photos of that post or the picture of that person. Do not pass it on. From your own computer you get the full address; otherwise put your server's address in front.
 
 ## API
 
-Everything except sign-in and the web pages needs `Authorization: Bearer <token>`. Errors are returned as `{"error":{"code":"…"}}`.
+Everything except sign-in and the web pages needs `Authorization: Bearer <token>`. Errors are returned as `{"error":{"code":"…"}}`. When text is refused, `code` is `blocked_words` and `kind` says why: `sexual`, `hate`, `threat`, `illegal`, `abuse`, `ads`, or `other` for words you added.
 
 | Endpoint | Purpose |
 |---|---|
