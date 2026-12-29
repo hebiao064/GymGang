@@ -33,10 +33,12 @@ struct MotionSubject: Hashable, Sendable {
         (self.key, muscle, focus, secondary) = (key, item.muscle, item.sub, item.secondary)
     }
 
-    func renderer(still: Bool = false) -> MotionRenderer? {
+    func renderer(_ framing: MotionRenderer.Framing = .page, isSmall: Bool = false) -> MotionRenderer? {
         guard let resources = MotionResources.shared, let motion = MotionLibrary.motion(for: key) else { return nil }
-        return MotionRenderer(motion, resources: resources, still: still ? motion.time(ofKey: motion.cover) : nil) { $0.highlight(muscle, focus: focus, secondary: secondary) }
+        return MotionRenderer(motion, resources: resources, framing: framing, isSmall: isSmall) { $0.highlight(muscle, focus: focus, secondary: secondary) }
     }
+    /// 宽不到 400 像素的格子用简化的身体
+    static func isSmall(_ width: Int) -> Bool { width < 400 }
 }
 
 /// 会动的动作示范。点按暂停，左右拖动转角度，双击转回默认角度

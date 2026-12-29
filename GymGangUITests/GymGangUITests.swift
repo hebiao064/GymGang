@@ -632,6 +632,56 @@ final class GymGangUITests: XCTestCase {
     @MainActor
     private func card(_ app: XCUIApplication, _ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
 
+    /// 动作图自己在动：打开就动，从详情回来、搜索出来的也动；点开、长按照常
+    @MainActor
+    func testLibraryFiguresMove() {
+        let app = launch("-tab", "1"), bench = card(app, "杠铃卧推")
+        XCTAssertTrue(bench.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(bench), "打开就动")
+        tap(bench, until: app.buttons["图表"])
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(bench.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(bench), "从详情回来接着动")
+        let search = app.textFields["librarySearch"]
+        search.tap()
+        search.typeText("shendun")
+        let squat = card(app, "杠铃深蹲")
+        XCTAssertTrue(squat.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(squat), "搜索结果也动")
+        squat.press(forDuration: 1.2)
+        XCTAssertTrue(app.collectionViews.buttons["收藏"].firstMatch.waitForExistence(timeout: wait), "动着也能长按")
+        snap("library-menu")
+    }
+
+    /// 训练中「加动作」的列表也动，打开搜索框以后也动
+    @MainActor
+    func testPickerFiguresMove() {
+        let app = launch("-openWorkout", "YES", "-free", "YES"), search = app.searchFields.firstMatch, bench = card(app, "杠铃卧推"), squat = card(app, "杠铃深蹲")
+        tap(app.buttons["添加动作"], until: search)
+        XCTAssertTrue(bench.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(bench))
+        snap("picker")
+        search.tap()
+        search.typeText("杠铃深蹲")
+        XCTAssertTrue(bench.waitForNonExistence(timeout: wait))
+        XCTAssertTrue(squat.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(squat), "搜索结果也动")
+        snap("picker-search")
+        squat.tap()
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+    }
+
+    /// 几秒之内看到三个不同的画面：封面图刚贴上那一下不算动
+    @MainActor
+    private func moves(_ element: XCUIElement) -> Bool {
+        var seen: Set<Data> = []
+        for _ in 0..<16 where seen.count < 3 {
+            seen.insert(element.screenshot().pngRepresentation)
+            usleep(300_000)
+        }
+        return seen.count == 3
+    }
+
     /// 滚到最后一个动作，不被话筒和标签栏挡住；右边的索引能跳
     @MainActor
     func testLibraryScrollsToTheEnd() {

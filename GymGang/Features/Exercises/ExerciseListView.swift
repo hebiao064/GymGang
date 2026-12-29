@@ -254,7 +254,7 @@ private struct ExerciseCard: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ExerciseThumb(exercise: exercise, size: 84)
+            ExerciseThumb(exercise: exercise, size: 84, moves: true)
             Text(exercise.displayName)
                 .font(.subheadline.weight(.medium))
                 .multilineTextAlignment(.center)
