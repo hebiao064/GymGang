@@ -35,7 +35,7 @@ struct RoutineEditorView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button(tr("完成")) { dismiss() }.fontWeight(.semibold) }
                     SetKeyboard(focus: $cell, editing: editing(items), unit: unit)
                 }
-                .sheet(isPresented: $picking) { NavigationStack { ExerciseListView(onPick: add) } }
+                .sheet(isPresented: $picking) { NextFrame(color: .page) { NavigationStack { ExerciseListView(onPick: add) } } }
                 .sheet(item: $replacing) { item in
                     if let exercise = item.exercise {
                         NavigationStack {

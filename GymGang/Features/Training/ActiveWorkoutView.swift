@@ -10,7 +10,8 @@ struct ActiveWorkoutView: View {
         if workout.endedAt != nil || FinishFlow.shared.isFinishing(workout) {
             WorkoutSummaryView(workout: workout) { session.presented = nil }
         } else {
-            TrainingView(workout: workout)
+            NextFrame(color: .page) { TrainingView(workout: workout) }
+                .background { AlwaysDark().frame(width: 0, height: 0) }
         }
     }
 }
@@ -30,6 +31,8 @@ private struct TrainingView: View {
     @State private var sheet: Sheet?
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
+    /// 整页放得下，不用滚动
+    @State private var fits = false
     @State private var editing = false
     /// 正在直接输入重量、打开了选刻度的面板、正在自己填刻度
     @State private var typesWeight = false
@@ -73,8 +76,10 @@ private struct TrainingView: View {
                     content(page, isShort: geo.size.height < 500, width: geo.size.width)
                         .padding(.horizontal, isSetPage(page) ? 0 : 20)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
+                        .answersTouchesAtOnce(fits)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height <= $0.containerSize.height + 1 } action: { fits = $1 }
                 .scrollDismissesKeyboard(.interactively)
             }
         }
@@ -105,19 +110,9 @@ private struct TrainingView: View {
         .sheet(item: $sheet, onDismiss: runAfterClose) { sheet in
             switch sheet {
             case .all:
-                WorkoutEntriesView(workout: workout) { action in
-                    switch action {
-                    case .choose(let entry):
-                        go(to: entry)
-                        self.sheet = nil
-                    case .settings(let entry): self.sheet = .settings(entry)
-                    case .add: self.sheet = .pick
-                    case .more: self.sheet = .more
-                    case .discard: closeSheet(then: discard)
-                    }
-                }
+                NextFrame(color: .page) { WorkoutEntriesView(workout: workout, onAction: pick) }
             case .pick:
-                NavigationStack { ExerciseListView { add($0) } }
+                NextFrame(color: .page) { NavigationStack { ExerciseListView { add($0) } } }
             case .more:
                 WorkoutMoreView(workout: workout) { closeSheet(then: discard) }
             case .settings(let entry):
@@ -386,6 +381,19 @@ private struct TrainingView: View {
     }
 
     // MARK: - 操作
+
+    /// 在「全部动作」里点了什么。去设置、加动作时在原地换内容，不关掉再开
+    private func pick(_ action: WorkoutEntriesView.Action) {
+        switch action {
+        case .choose(let entry):
+            go(to: entry)
+            sheet = nil
+        case .settings(let entry): sheet = .settings(entry)
+        case .add: sheet = .pick
+        case .more: sheet = .more
+        case .discard: closeSheet(then: discard)
+        }
+    }
 
     private func closeSheet(then action: @escaping () -> Void) {
         afterClose = action

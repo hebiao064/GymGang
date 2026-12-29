@@ -273,7 +273,7 @@ struct SetCells: View {
             if sets.count <= 5 { HStack(spacing: 6) { ForEach(sets) { cell($0) } } } else {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
-                        HStack(spacing: 6) { ForEach(sets) { cell($0).frame(width: 66).id($0.persistentModelID) } }.padding(.horizontal, 14).padding(.bottom, 3)
+                        HStack(spacing: 6) { ForEach(sets) { cell($0).frame(width: 66).id($0.persistentModelID) } }.padding(.horizontal, 14).padding(.bottom, 3).answersTouchesAtOnce()
                     }
                     .scrollIndicators(.hidden)
                     .padding(.horizontal, -14)

@@ -3,24 +3,45 @@ import SwiftUI
 // 全 App 共用的界面零件。配色见 Shared/Palette.swift，字体见 Typeface.swift。每页最多一个彩色按钮，其他按钮用灰底。
 
 /// 滚动页面里的按钮一碰就有按下的样子。系统默认先等 150 毫秒，看手指是不是要滚动，点得快就像没点到。
-/// 真的滚起来时系统会取消按下。列表和多行文字框照系统的来
-@MainActor enum ScrollTouches {
-    static func respondAtOnce() {
-        UIScrollView.appearance().delaysContentTouches = false
-        for list in [UICollectionView.self, UITableView.self, UITextView.self] as [UIScrollView.Type] { list.appearance().delaysContentTouches = true }
+/// 真的滚起来时系统会取消按下。加在滚动内容上，只用在以按钮为主的页面：输入框和开关上会变得滚不动
+private struct AnswersTouches: UIViewRepresentable {
+    let isOn: Bool
+    final class Finder: UIView {
+        var isOn = true { didSet { apply() } }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+        private func apply() {
+            guard window != nil else { return }
+            var view = superview
+            while let v = view, !(v is UIScrollView) { view = v.superview }
+            (view as? UIScrollView)?.delaysContentTouches = !isOn
+        }
     }
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: Finder, context: Context) { if view.isOn != isOn { view.isOn = isOn } }
+}
+extension View {
+    func answersTouchesAtOnce(_ isOn: Bool = true) -> some View { background { AnswersTouches(isOn: isOn).accessibilityHidden(true) } }
 }
 
 /// 让刚才的改动先显示出来，再做下面的重活
 @MainActor func nextFrame() async { try? await Task.sleep(for: .milliseconds(20)) }
 
-/// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了标签要等整页排完才切过去
+/// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了要等整页排完，画面才开始动。
+/// 弹窗和全屏页的底色还没有，用 color 先铺上
 struct NextFrame<Content: View>: View {
+    var color = Color.clear
     @State private var isReady = false
     @ViewBuilder let content: () -> Content
     var body: some View {
         if isReady { content() } else {
-            Color.clear.task {
+            color.ignoresSafeArea().task {
                 await nextFrame()
                 isReady = true
             }
@@ -176,6 +197,7 @@ struct TextTabs<Value: Hashable>: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -344,6 +366,7 @@ struct ChipPicker<Value: Hashable>: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
     }

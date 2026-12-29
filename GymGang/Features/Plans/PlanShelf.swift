@@ -14,7 +14,7 @@ struct RoutinesHomeView: View {
             .navigationTitle(tr("我的模板", "list"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
-            .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { RoutineEditorView(routine: $0) }
+            .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { routine in NextFrame(color: .page) { RoutineEditorView(routine: routine) } }
             .routineImporter(isPresented: $importing) {}
     }
 

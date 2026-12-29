@@ -12,7 +12,6 @@ struct GymGangApp: App {
 
     init() {
         AppLanguage.applyToSystem()
-        ScrollTouches.respondAtOnce()
         Database.activate()
         do {
             #if DEBUG
@@ -111,10 +110,10 @@ struct RootView: View {
         @Bindable var session = session
         return TabView(selection: $session.tab) {
             Tab(tr("训练", "tab"), image: "TabTraining", value: .training) { NavigationStack { TrainingHomeView() }.rebuildsAfterRestore().talks() }
-            Tab(tr("动作库"), systemImage: "dumbbell.fill", value: .library) { NavigationStack { LibraryView() }.rebuildsAfterRestore().talks() }
+            Tab(tr("动作库"), systemImage: "dumbbell.fill", value: .library) { NextFrame(color: .page) { NavigationStack { LibraryView() } }.rebuildsAfterRestore().talks() }
             Tab(tr("朋友圈"), systemImage: "camera.aperture", value: .moments) { MomentsView().talks(!session.isCommenting) }.badge(MomentStore.shared.unread)
             Tab(tr("朋友"), systemImage: "person.2.fill", value: .friends) { FriendsView().talks(!session.isCommenting) }.badge(MomentStore.shared.me?.requests ?? 0)
-            Tab(tr("我的"), systemImage: "person.crop.square.fill", value: .profile) { ProfileView().talks() }
+            Tab(tr("我的"), systemImage: "person.crop.square.fill", value: .profile) { NextFrame(color: .page) { ProfileView() }.talks() }
         }
         .tint(Color.link)
         .id(language)

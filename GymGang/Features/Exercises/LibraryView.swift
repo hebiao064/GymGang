@@ -222,6 +222,7 @@ private struct LibrarySidebar: View {
             .padding(.leading, 8)
             .padding(.top, 4)
             .padding(.bottom, 20)
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
         .frame(width: min(88 * scale, 132))

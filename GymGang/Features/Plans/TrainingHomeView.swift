@@ -115,6 +115,7 @@ private struct TrainingHome: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
+            .answersTouchesAtOnce()
         }
         .pageBackground()
         // 和右下角的话筒对称，同一条底线
@@ -132,7 +133,7 @@ private struct TrainingHome: View {
                 previewing = nil
             } onEdit: { afterPreview = { RoutineService.removeEmptyDrafts(in: context) } }
         }
-        .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { RoutineEditorView(routine: $0) }
+        .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { routine in NextFrame(color: .page) { RoutineEditorView(routine: routine) } }
         .alert(tr("跳过「\(skipping?.displayTitle ?? "")」？"), isPresented: Binding(get: { skipping != nil }, set: { if !$0 { skipping = nil } }), presenting: skipping) { day in
             Button(tr("取消"), role: .cancel) {}
             Button(tr("跳过")) { ProgramService.setStatus(.skipped, for: day, in: context) }
