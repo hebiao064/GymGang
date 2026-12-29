@@ -94,7 +94,7 @@ struct RoutineEditorView: View {
                         ShareRoutineSection(routine: routine)
                         if !items.isEmpty {
                             SmallHeader(tr("涉及肌群"))
-                            MuscleSetsView(sets: PlanMath.muscleSets(routine.shares)).card().tray()
+                            MusclesAfter(sets: PlanMath.muscleSets(routine.shares)).card().tray()
                         }
                     }
                 }
@@ -183,6 +183,23 @@ struct RoutineEditorView: View {
         let items = routine.sortedItems
         guard let i = items.firstIndex(where: { $0 === item }) else { return }
         withAnimation { RoutineService.apply(change(items.map(\.supersetID), i), to: routine) }
+    }
+}
+
+/// 人体图和图表重画一次不便宜。加减组时让那一组先动，滑完了这里再跟上，连着点只画最后一次；收起、展开动作时不重画
+private struct MusclesAfter: View {
+    let sets: [Muscle: Double]
+    @State private var shown: [Muscle: Double]?
+
+    var body: some View {
+        MuscleSetsView(sets: shown ?? sets)
+            .task(id: sets) {
+                if shown != nil {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if Task.isCancelled { return }
+                }
+                withAnimation(.snappy(duration: 0.2)) { shown = sets }
+            }
     }
 }
 
