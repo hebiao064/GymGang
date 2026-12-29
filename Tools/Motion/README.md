@@ -12,6 +12,9 @@ The exercise animations in the app are not videos. They show a 3D figure drawn i
 | `Skeleton.swift` | Skeleton dimensions, pose parameters (`Pose / Arm / Leg`), hands and feet reaching for targets automatically |
 | `Tools/Motion/bake.swift` + `bake.sh` | Generate the body model `body.mesh`. Use these to change the body shape |
 | `Tools/Motion/preview.sh` | Draw exercises as a contact sheet on your Mac, in a few seconds |
+| `Tools/Motion/covers.sh` | Regenerate the cover pictures bundled in the app, `covers.pack` (about 6 MB). They show until the live drawing is ready, so a picture is never blank |
+
+**Run `Tools/Motion/covers.sh` before you commit any change to an exercise, equipment, the body model, the camera, the shaders or the figure's colors.** It takes about a minute. If you forget, the `CoverTests` unit tests fail.
 
 ## Coordinates and units
 
@@ -52,6 +55,7 @@ There are three ways to describe a leg:
 
 1. Add a line to `Core/ExerciseCatalog.swift` and the instructions to `ExerciseGuideText+*.swift`.
 2. Add a `case` to the matching `Library/*Motions.swift`. Check it with `preview.sh` and fix every problem it reports.
-3. The `MotionTests` unit tests check that every exercise has a demo, that hands and feet can reach, that nothing goes through the floor, that no frames jump, and that it renders.
+3. Run `Tools/Motion/covers.sh` to make its cover.
+4. The `MotionTests` unit tests check that every exercise has a demo, that hands and feet can reach, that nothing goes through the floor, that no frames jump, and that it renders.
 
 Exercises created by users have no demo. The app shows a muscle map or the image the user added instead.

@@ -114,7 +114,7 @@ final class MotionPress: @unchecked Sendable {
     struct Job { let renderer: MotionRenderer, time: Float, colors: MotionColors, target: MotionSurface }
     let queue = DispatchQueue(label: "motion-stage", qos: .userInitiated)
     private var buffers: [SIMD2<Int>: (color: MTLTexture, depth: MTLTexture)] = [:]
-    private let lock = NSLock()
+    private let lock = NSLock(), gate: MotionGate
     private var state: Bool? = true
     /// 上一拍画好了没有；还在画时为空
     private(set) var result: Bool? {
@@ -122,10 +122,12 @@ final class MotionPress: @unchecked Sendable {
         set { lock.withLock { state = newValue } }
     }
 
+    @MainActor init(gate: MotionGate? = nil) { self.gate = gate ?? .shared }
+
     func draw(_ jobs: [Job]) {
         result = nil
         queue.async { [self] in
-            guard let resources = MotionResources.shared, let commands = resources.queue.makeCommandBuffer() else { return result = false }
+            guard gate.isOpen, let resources = MotionResources.shared, let commands = resources.queue.makeCommandBuffer() else { return result = false }
             for job in jobs {
                 let size = SIMD2(job.target.texture.width, job.target.texture.height)
                 guard let buffer = buffers[size] ?? makeBuffer(size, resources.device) else { continue }
@@ -183,6 +185,8 @@ final class MotionStage: NSObject {
     private var link: CADisplayLink?
     private var observer: CFRunLoopObserver?
     private var last: CFTimeInterval?
+    /// 没画成，歇到这时再试
+    private var restsUntil: CFTimeInterval = 0
     /// 每个滚动区上一拍滚到哪、是不是滑得很快
     private var scrolls: [ObjectIdentifier: (y: CGFloat, isFast: Bool)] = [:]
 
@@ -282,7 +286,7 @@ final class MotionStage: NSObject {
             tile.beat?.advance(seconds, mayStart: moving < budget.limit)
             if !wasMoving, tile.beat?.isMoving == true { moving += 1 }
         }
-        guard pending.isEmpty, press.result != nil else { return }   // 上一拍还没画完就跳过，不排队
+        guard pending.isEmpty, press.result != nil, now >= restsUntil else { return }   // 上一拍还没画完就跳过，不排队
         var jobs: [MotionPress.Job] = []
         for tile in ready {
             guard let renderer = tile.renderer, let frame = tile.wanted, frame != tile.shown, let surface = surface(tile.pixels, now, renderer.resources.device) else { continue }
@@ -296,6 +300,7 @@ final class MotionStage: NSObject {
     /// 上一拍画好的，这一拍换上去
     private func present(_ now: CFTimeInterval) {
         guard !pending.isEmpty, let isDone = press.result else { return }
+        if !isDone { restsUntil = now + 1 }
         for (tile, turn, frame, surface) in pending {
             // 画的时候格子滑走了、换了动作，就不要了
             let unused = isDone && tile.turn == turn && tile.isOnScreen ? tile.show(surface, frame) : surface
@@ -325,12 +330,12 @@ final class MotionStage: NSObject {
             tile.start(renderer)
             return true
         }
-        guard !tile.isLoading else { return false }
+        guard !tile.isLoading, CACurrentMediaTime() >= restsUntil else { return false }
         tile.isLoading = true
         press.queue.async { [weak self, weak tile] in
             let renderer = subject.renderer(.tile, isSmall: isSmall)
             DispatchQueue.main.async {
-                if let renderer { self?.renderers.setObject(renderer, forKey: key as NSString) }
+                if let renderer { self?.renderers.setObject(renderer, forKey: key as NSString) } else { self?.restsUntil = CACurrentMediaTime() + 1 }
                 tile?.isLoading = false
                 if let renderer, tile?.subject == subject { tile?.start(renderer) }
             }
