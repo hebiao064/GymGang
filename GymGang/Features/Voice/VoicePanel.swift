@@ -120,6 +120,8 @@ private struct TalkingPage: ViewModifier {
 }
 
 extension VoiceLogger {
+    /// 从屏幕底边的安全区往上，让开标签栏、底部按钮和话筒
+    var roomForTabs: CGFloat { 50 + FloatingKey.room + MicSpot.shared.lift }
     var isQuiet: Bool { if case .idle = phase { true } else { false } }
 }
 
@@ -129,11 +131,13 @@ struct VoicePanel: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @State private var isEditing = false
+    /// 问要不要更新模板时，对话框在那一页上面，下面那一页的不显示
+    var isOverTemplate = false
     private var logger: VoiceLogger { .shared }
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            if !logger.isQuiet {
+            if !logger.isQuiet, isOverTemplate == (TemplateAsk.shared.asking != nil) {
                 VStack(alignment: .leading, spacing: 8) { content }
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
@@ -326,6 +330,7 @@ struct VoicePanel: View {
     private var examples: [String] {
         if logger.change != nil { return [tr("可以", "spoken"), tr("不用了", "spoken")] }
         if logger.question != nil { return [] }
+        if !logger.pageExamples.isEmpty { return logger.pageExamples }
         guard logger.isTraining else { return VoiceHome.examples(in: context) }
         guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else {
             return (context.activeWorkout.flatMap(TrainingFlow.next) == nil ? [] : [tr("做完了", "spoken")]) + [tr("加深蹲，4 组 8 个")] + (context.activeWorkout.map(TrainingFlow.isAllDone) == true ? [tr("结束训练")] : [])

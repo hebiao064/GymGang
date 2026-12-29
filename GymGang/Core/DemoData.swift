@@ -3,6 +3,7 @@ import Foundation
 import SwiftData
 
 /// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-free YES] [-left 还剩几组没做] [-idle YES 没在训练，模板叫练胸日、练背日] [-screen 名称]`，数据只在内存里。
+/// `-fromTemplate changed`：从写了重量的模板「练胸日」开始，加了一个动作、多做一组、加了重量，都做完了；`same` 是照着模板练完的；`elsewhere` 和 changed 一样，但已经在手表上结束了。
 @MainActor
 enum DemoData {
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -43,6 +44,7 @@ enum DemoData {
             WorkoutService.finish(workout, in: context, at: start.addingTimeInterval(3600 + Double(n % 5) * 240))
         }
         try fillPlans(context)
+        if let mode = UserDefaults.standard.string(forKey: "fromTemplate") { return try trainFromTemplate(mode, in: context) }
         if isIdle { return }
         // `-free YES`：正在自由训练，还没有动作
         if UserDefaults.standard.bool(forKey: "free") { return _ = WorkoutService.start(routine: nil, in: context) }
@@ -51,6 +53,25 @@ enum DemoData {
         // `-left 2`：只剩最后两组没做
         let sets = current.sortedEntries.flatMap(\.sortedSets), left = UserDefaults.standard.string(forKey: "left").flatMap(Int.init)
         sets.prefix(left.map { max(0, sets.count - $0) } ?? 2).forEach { $0.isCompleted = true; $0.completedAt = Date() }
+        try context.save()
+    }
+
+    private static func trainFromTemplate(_ mode: String, in context: ModelContext) throws {
+        let byKey = context.exercisesByKey()
+        guard let routine = try context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)])).first, let bench = byKey["bench_press"], let incline = byKey["incline_db_bench"], let raise = byKey["lateral_raise"], let cable = byKey["triceps_pushdown"] else { return }
+        func plan(_ exercise: Exercise, _ sets: Int, _ reps: Int, _ kg: Double) -> (item: RoutineItem?, exercise: Exercise?, plan: PlannedExercise) {
+            (nil, exercise, PlannedExercise(exercise.refKey, sets: Array(repeating: PlannedSet(reps: reps, weightKg: kg), count: sets)))
+        }
+        RoutineService.rewrite(routine, name: "练胸日", [plan(bench, 4, 8, 60), plan(incline, 3, 10, 24), plan(raise, 3, 15, 8)], in: context)
+        let workout = WorkoutService.start(routine: routine, in: context)
+        workout.startedAt = Date().addingTimeInterval(-3000)
+        if mode != "same" {
+            WorkoutService.addSet(to: workout.sortedEntries[0], in: context)
+            TrainingFlow.setWeight(26, of: workout.sortedEntries[1].sortedSets[0])
+            for set in WorkoutService.add(cable, to: workout, sets: 3, in: context).sortedSets { (set.weightKg, set.reps) = (25, 12) }
+        }
+        for (i, set) in workout.sortedEntries.flatMap(\.sortedSets).enumerated() { (set.isCompleted, set.completedAt) = (true, workout.startedAt.addingTimeInterval(Double(i + 1) * 150)) }
+        if mode == "elsewhere" { WorkoutService.finish(workout, in: context) }
         try context.save()
     }
 }

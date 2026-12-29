@@ -191,7 +191,7 @@ enum BackupService {
             let w = Workout(name: row.name, startedAt: row.startedAt)
             (w.id, w.endedAt, w.note, w.feeling, w.bodyWeightKg) = (row.id, row.endedAt, row.note, row.feeling, row.bodyWeightKg)
             (w.calories, w.averageHeartRate, w.dayOrder, w.source) = (row.calories, row.averageHeartRate, row.dayOrder, row.source)
-            (w.healthKitID, w.programDayID, w.isBodyWeightFromHealth) = (row.healthKitID, row.programDayID, row.isBodyWeightFromHealth ?? false)
+            (w.healthKitID, w.programDayID, w.routineID, w.isBodyWeightFromHealth) = (row.healthKitID, row.programDayID, row.routineID, row.isBodyWeightFromHealth ?? false)
             context.insert(w)
             for r in row.entries {
                 let e = WorkoutEntry(order: r.order, name: r.exerciseName, exercise: r.exercise.flatMap { exercises[$0] })
@@ -398,7 +398,7 @@ extension BackupFile.WorkoutRow {
     init(_ w: Workout, entries: [BackupFile.EntryRow]) {
         self.init(id: w.id, name: w.name, startedAt: w.startedAt, endedAt: w.endedAt ?? w.startedAt, note: w.note, feeling: w.feeling, bodyWeightKg: w.bodyWeightKg,
                   calories: w.calories, averageHeartRate: w.averageHeartRate, dayOrder: w.dayOrder, source: w.source, healthKitID: w.healthKitID,
-                  programDayID: w.programDayID, entries: entries, isBodyWeightFromHealth: w.isBodyWeightFromHealth ? true : nil)
+                  programDayID: w.programDayID, entries: entries, isBodyWeightFromHealth: w.isBodyWeightFromHealth ? true : nil, routineID: w.routineID)
     }
 }
 

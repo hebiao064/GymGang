@@ -11,6 +11,10 @@ enum WorkoutService {
             guard let exercise = item.exercise else { continue }
             append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: PlanNote.official(item.note), supersetID: item.supersetID, last: history.sets(exercise), to: workout, in: context)
         }
+        if let routine {
+            workout.routineID = routine.id
+            TemplateStart(workout, routine).save()
+        }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
         return workout
@@ -41,6 +45,8 @@ enum WorkoutService {
 
     private static func begin(_ name: String, isFree: Bool, in context: ModelContext) -> Workout {
         let workout = Workout(name: name)
+        // 开始下一次了，上一次的模板就不再问
+        TemplateAsk.shared.drop()
         FreeTraining.remember(workout, isFree)
         context.setBodyWeight(of: workout)
         context.insert(workout)
@@ -149,6 +155,8 @@ enum WorkoutService {
         guard !FinishFlow.shared.isDiscarding(workout) else { return }
         // 训练也可能在手表上结束，秒表不能再指着会被删除的组
         if let running = SetStopwatch.shared.set, running.entry?.workout === workout { SetStopwatch.shared.cancel() }
+        // 没做的组丢掉以后，就分不清是没做完还是自己减的了
+        let facts = TemplateFacts(workout, at: max(date, workout.startedAt), in: context)
         for entry in workout.sortedEntries {
             let all = entry.sets ?? []
             let done = all.filter(\.isCompleted)
@@ -169,6 +177,7 @@ enum WorkoutService {
             day.workoutID = workout.id
         }
         try? context.save()
+        if let facts { TemplateAsk.shared.finished(facts) }
         AppEvents.workoutFinished(workout, in: context)
     }
 
@@ -231,6 +240,7 @@ enum WorkoutService {
     static func replace(_ entry: WorkoutEntry, with exercise: Exercise, in workout: Workout, context: ModelContext) -> WorkoutEntry {
         let sets = entry.sortedSets
         let pending = sets.filter { !$0.isCompleted }
+        TemplateStart.replaced(entry, by: exercise, in: workout)
         // 原动作的热身重量对新动作没有意义
         let planned = pending.filter { $0.kind != .warmup }.map {
             PlannedSet(reps: exercise.mode.usesReps ? ($0.reps > 0 ? $0.reps : 10) : 0, kind: $0.kind,
