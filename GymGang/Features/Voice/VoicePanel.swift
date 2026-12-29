@@ -128,6 +128,7 @@ struct VoicePanel: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.modelContext) private var context
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @State private var isEditing = false
     private var logger: VoiceLogger { .shared }
 
     var body: some View {
@@ -151,12 +152,17 @@ struct VoicePanel: View {
         .frame(maxWidth: .infinity)
         .animation(.snappy, value: logger.isQuiet)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .sheet(isPresented: $isEditing) {
+            if let draft = logger.draft { TemplateDraftEditor(draft: draft) { new in logger.edit { $0 = new } } }
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch logger.phase {
         case .idle: EmptyView()
         case .question where logger.consent != nil: askingConsent
+        case .template: if let draft = logger.draft { template(draft, isListening: false) }
+        case .starting where logger.draft != nil, .listening where logger.draft != nil, .working where logger.draft != nil: if let draft = logger.draft { template(draft, isListening: true) }
         case .question where logger.homeQuestion != nil: asking(isListening: false)
         case .starting where logger.homeQuestion != nil, .listening where logger.homeQuestion != nil, .working where logger.homeQuestion != nil: asking(isListening: true)
         case .starting: listening("", isWorking: false)
@@ -229,6 +235,31 @@ struct VoicePanel: View {
             }
             .buttonStyle(MainButtonStyle(isQuiet: true, height: 48))
         }
+    }
+
+    /// 新建或修改模板：一边说一边列，看过再存
+    @ViewBuilder private func template(_ draft: TemplateDraft, isListening: Bool) -> some View {
+        mine
+        if let note = logger.homeNote { reply(note) }
+        if let text = logger.draftProblem ?? draft.reply { reply(text) }
+        TemplateDraftCard(draft: draft) {
+            if isListening { logger.cancel() }
+            isEditing = true
+        }
+        HStack(spacing: 10) {
+            button(draft.isNew ? tr("不建了") : tr("不改了")) { logger.dismiss() }
+            if draft.isBuilding {
+                Button(tr("好了", "building")) { logger.edit { $0.isBuilding = false } }.buttonStyle(MainButtonStyle(height: 48)).disabled(draft.rows.isEmpty)
+            } else {
+                Button(tr("存好")) { logger.saveDraft() }.buttonStyle(MainButtonStyle(height: 48)).disabled(!draft.isReady).accessibilityIdentifier("saveDraft")
+            }
+            Button { if isListening { Task { await logger.finish() } } else { record() } } label: {
+                Image(systemName: isListening ? "waveform" : "mic.fill").symbolEffect(.variableColor.iterative, isActive: isListening).frame(width: 48, height: 48).background(Color.fill, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isListening ? tr("说完了") : tr("说话"))
+        }
+        .padding(.top, 6)
     }
 
     private var choiceButtons: some View {

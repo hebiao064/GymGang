@@ -73,6 +73,6 @@ enum VoiceHome {
     static func examples(in context: ModelContext) -> [String] {
         let day = ProgramService.active(in: context)?.nextDay?.displayTitle
         let routine = day == nil ? (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)])))?.first { !$0.sortedItems.isEmpty }?.displayName : nil
-        return [(day ?? routine).map { tr("开始\($0)") } ?? tr("自由训练"), tr("上次卧推多少"), tr("打开朋友圈")]
+        return [(day ?? routine).map { tr("开始\($0)") } ?? tr("自由训练"), tr("上次卧推多少"), tr("打开朋友圈"), tr("新建练腿模板")]
     }
 }

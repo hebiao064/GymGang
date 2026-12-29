@@ -452,6 +452,9 @@ struct VoiceInterpreter {
     /// 动作库里常见的排在前面
     private static let order = Dictionary(uniqueKeysWithValues: ExerciseCatalog.items.enumerated().map { ($1.key, $0) })
 
+    /// 在动作库里排第几，越小越常见
+    func order(_ exercise: Exercise) -> Int { Self.order[exercise.seedKey] ?? 999 }
+
     /// 同样匹配时：最近练过的 > 收藏的 > 不用辅助的 > 杠铃、哑铃…… > 动作库里靠前的
     private func preferred(_ candidates: [Exercise]) -> Exercise? {
         guard candidates.count > 1 else { return candidates.first }

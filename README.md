@@ -18,7 +18,7 @@ You choose how much − and + change the weight. Tap the weight, or the number b
 
 Add or drop a set right under the weight. In a free workout, each strength exercise starts with five sets, and sets you don’t do aren’t counted. When everything is done, GymGang waits for you to add another exercise or end the workout.
 
-Start with a built-in plan, make one for the equipment you have or write your own template. Each set in a template can have its own weight and reps, like 135×10, 155×8, 175×5. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
+Start with a built-in plan, make one for the equipment you have or write your own template. You can also say it: “new push day template, bench press 5 sets of 8 at 135 pounds, then lateral raises.” Nothing is saved until you check the list and tap Save. Each set in a template can have its own weight and reps, like 135×10, 155×8, 175×5. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
 
 You can also log sets from Siri, the Action button or Apple Watch. Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
 

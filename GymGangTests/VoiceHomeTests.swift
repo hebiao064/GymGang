@@ -436,6 +436,117 @@ final class VoiceHomeFlowTests: XCTestCase {
         }
     }
 
+    // MARK: - 新建模板
+
+    private var routines: [Routine] { (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)]))) ?? [] }
+    private var isListed: Bool { if case .template = logger.phase { true } else { false } }
+
+    /// 说一句 → 列出来 → 存好 → 撤销
+    func testCreatesTemplateAfterSaving() async throws {
+        try await say("新建推日模版，卧推 5 组 60 公斤 8 次，再加上斜哑铃和侧平举")
+        XCTAssertTrue(isListed)
+        XCTAssertEqual(logger.draft?.rows.count, 3)
+        XCTAssertEqual(logger.draft?.isBuilding, false)
+        XCTAssertEqual(routines.count, 2, "没点存好就没写进去")
+        XCTAssertEqual(speech.starts, 1, "要确认时不自己接着听")
+        try await say("卧推改成4组")
+        XCTAssertEqual(logger.draft?.rows.first?.plan.workSets, 4)
+        logger.saveDraft()
+        XCTAssertNil(logger.draft)
+        XCTAssertEqual(routines.map(\.name), ["练胸日", "练背日", "推日"])
+        guard case .logged(let note) = logger.phase else { return XCTFail("\(logger.phase)") }
+        XCTAssertEqual(note.text, "推日 · 存好了，3 个动作")
+        XCTAssertEqual(started, ["其他"], "换到训练页")
+        logger.undo()
+        XCTAssertEqual(routines.count, 2)
+        XCTAssertTrue(isIdle)
+    }
+
+    /// 先建空的，一个一个加，说「好了」到确认，再说「存好」
+    func testCreatesTemplateStepByStep() async throws {
+        try await say("新建练腿模版")
+        XCTAssertEqual(logger.draft?.isBuilding, true)
+        for (n, said) in ["加深蹲", "加腿举 4 组"].enumerated() {
+            await waitUntil { isListening }
+            speech.results = [said]
+            speech.onEvent?(.text(said))
+            await waitUntil { logger.draft?.rows.count == n + 1 && isListed }
+        }
+        XCTAssertEqual(logger.draft?.rows.map(\.plan.workSets), [5, 4])
+        await waitUntil { isListening }
+        // 没出声：列好的还在，也不会一直听下去
+        await waitUntil { isListed }
+        XCTAssertEqual(logger.draft?.rows.count, 2)
+        try await say("好了")
+        XCTAssertEqual(logger.draft?.isBuilding, false)
+        XCTAssertEqual(routines.count, 2)
+        try await say("存好")
+        XCTAssertEqual(routines.last?.name, "练腿")
+        XCTAssertEqual(routines.last?.sortedItems.count, 2)
+        // 撤销的时间过了，说「撤销」也行
+        logger.dismiss()
+        try await say("撤销")
+        XCTAssertEqual(routines.count, 2)
+    }
+
+    func testDiscardsDraft() async throws {
+        try await say("新建推日模板，卧推")
+        logger.cancel()
+        XCTAssertNotNil(logger.draft, "只是不说了，列好的还在")
+        try await say("不建了")
+        XCTAssertNil(logger.draft)
+        XCTAssertTrue(isIdle)
+        XCTAssertEqual(routines.count, 2)
+    }
+
+    /// 名字撞了：选好之前存不了，原来的不动
+    func testSameNameNeedsAnswer() async throws {
+        try await say("新建练背日模板，高位下拉")
+        XCTAssertEqual(logger.draft?.otherName, "练背日 2")
+        logger.saveDraft()
+        XCTAssertEqual(routines.count, 2)
+        logger.edit { $0.givenName = $0.otherName ?? "" }
+        logger.saveDraft()
+        XCTAssertEqual(routines.map(\.name), ["练胸日", "练背日", "练背日 2"])
+        XCTAssertEqual(routines[1].sortedItems.compactMap { $0.exercise?.seedKey }, ["pull_up"])
+    }
+
+    func testEditsTemplateByVoice() async throws {
+        try await say("练胸日模版加上侧平举")
+        XCTAssertEqual(logger.draft?.changes.count, 1)
+        XCTAssertEqual(routines[0].sortedItems.count, 1)
+        logger.saveDraft()
+        XCTAssertEqual(routines[0].sortedItems.compactMap { $0.exercise?.seedKey }, ["bench_press", "lateral_raise"])
+        logger.undo()
+        XCTAssertEqual(routines[0].sortedItems.compactMap { $0.exercise?.seedKey }, ["bench_press"])
+        // 只说了模板，没说改什么
+        try await say("练胸日模板改一下")
+        XCTAssertNil(logger.draft)
+    }
+
+    /// 长句让云端拆；没同意先问；连不上由本机拆，要说一声
+    func testCloudSplitsLongSentences() async throws {
+        logger.cloud = { [cloud] in cloud }
+        let said = "新建推日模板，卧推5组60公斤8次，侧平举4组"
+        let row = #""weight":-1,"unit":"none","perSide":false,"reps":-1,"seconds":-1,"meters":-1"#
+        cloud.reply = .success(#"{"name":"","steps":[{"do":"add","exercise":"杠铃卧推","to":"","sets":[{"count":5,"weight":60,"unit":"kg","perSide":false,"reps":8,"seconds":-1,"meters":-1}],"warmups":-1,"rest":-1,"said":"卧推"},{"do":"add","exercise":"哑铃侧平举","to":"","sets":[{"count":4,\#(row)}],"warmups":-1,"rest":-1,"said":"侧平举"}],"unknown":[]}"#)
+        try await say(said)
+        XCTAssertEqual(logger.consent, .gpt)
+        XCTAssertTrue(cloud.requests.isEmpty)
+        await logger.allowHome(true)
+        XCTAssertEqual(cloud.requests.first?.name, "template")
+        XCTAssertEqual(logger.draft?.rows.map(\.plan.workSets), [5, 4])
+        XCTAssertEqual(logger.draft?.name, "推日")
+        XCTAssertNil(logger.homeNote)
+        try await say("加飞鸟")
+        XCTAssertEqual(cloud.requests.count, 1, "说一个动作不用联网")
+        logger.dismiss()
+        cloud.reply = .failure(.offline)
+        try await say(said)
+        XCTAssertEqual(logger.draft?.rows.map(\.plan.workSets), [5, 4])
+        XCTAssertTrue(logger.homeNote?.hasSuffix("这次由本机判断") == true)
+    }
+
     // MARK: - 训练中的读音
 
     private func workout(_ keys: String...) throws -> Workout {

@@ -43,6 +43,8 @@ final class VoiceLogger {
         case question(String)
         /// 长期计划改前改后，等用户确认
         case confirm(PlanChange)
+        /// 列出新建或要改的模板，等用户看过再存
+        case template
         case failed(VoiceError)
     }
 
@@ -62,6 +64,10 @@ final class VoiceLogger {
     private(set) var homeNote: String?
     /// 要先问能不能把模板名也发给这一家
     private(set) var consent: VoiceProvider?
+    /// 正在新建或修改的模板。存好或者不要了才清掉
+    private(set) var draft: TemplateDraft?
+    /// 没录上音之类的
+    private(set) var draftProblem: String?
     /// 正开着的训练页
     @ObservationIgnored weak var openWorkout: Workout?
     /// 没在训练时说的话由界面来做：开始训练、打开哪一页
@@ -113,6 +119,8 @@ final class VoiceLogger {
     @ObservationIgnored private var round = 0
     /// 麦克风正在打开，这时不能再开一次
     @ObservationIgnored private var isOpening = false
+    /// 这一轮已经放宽了最多听多久
+    @ObservationIgnored private var isLong = false
 
     init(source: SpeechSource, timer: RestTimer) {
         self.source = source
@@ -159,6 +167,7 @@ final class VoiceLogger {
         isOpening = true
         defer { isOpening = false }
         round += 1
+        isLong = false
         let round = round
         // 还没真的结束训练就又开口，说明还要接着练
         let isAnswering = if case .confirm = phase { true } else { false }
@@ -175,16 +184,13 @@ final class VoiceLogger {
             // 必须先有实时活动，系统才允许在后台录音
             show(.init(phase: .listening, text: ""))
             await LiveActivityController.flush()
-            try await source.start(hints: Self.hints(interpreter, menu)) { [weak self] in self?.receive($0, round) }
+            try await source.start(hints: Self.hints(interpreter, menu, isDrafting: draft != nil)) { [weak self] in self?.receive($0, round) }
             // 麦克风还没打开完就点了取消，要马上关掉，不能在背后继续录
             guard round == self.round else { return source.close(nil) }
             if case .starting = phase { phase = .listening("") }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             wait(pauses.silence, round)
-            limitTask = Task { [weak self, pauses] in
-                try? await Task.sleep(for: .seconds(pauses.longest))
-                if !Task.isCancelled, round == self?.round { await self?.finish() }
-            }
+            limit(pauses.longest, round)
         } catch {
             guard round == self.round else { return }
             let error = error as? VoiceError ?? .microphone
@@ -197,6 +203,7 @@ final class VoiceLogger {
 
     private func receive(_ event: SpeechEvent, _ round: Int) {
         guard round == self.round else { return }
+        if case .stopped(let error) = event, draft != nil { return showDraft(error?.message) }
         if case .stopped = event, homeQuestion != nil { return askAgain() }
         switch event {
         case .text(let text): heard(text, round)
@@ -215,11 +222,26 @@ final class VoiceLogger {
         if Date().timeIntervalSince(lastShown) > 0.4 { show(.init(phase: .listening, text: text)) }
         guard let interpreter else { return }
         if page != nil { return wait(pauses.phrase, round) }
+        if menu != nil, draft != nil || TemplateTalk.mentionsTemplate(text) {
+            // 一长串动作，25 秒说不完
+            if !isLong { limit(pauses.longest * 2.4, round) }
+            isLong = true
+            return wait(draft == nil ? pauses.partial : TemplateTalk.isCommand(text) ? pauses.complete : pauses.phrase, round)
+        }
         if let menu { return wait(isSettled(text, menu) ? pauses.complete : pauses.phrase, round) }
         let action = interpreter.rules(text)
         // 「下一个动作」后面可能还要说是哪个
         if case .next? = action { return wait(pauses.phrase, round) }
         wait(action.map { $0.isUnsure ? pauses.partial : pauses.complete } ?? (SpokenSetParser.hasNumber(text) ? pauses.partial : pauses.phrase), round)
+    }
+
+    /// 最多听多久
+    private func limit(_ seconds: Double, _ round: Int) {
+        limitTask?.cancel()
+        limitTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled, round == self?.round { await self?.finish() }
+        }
     }
 
     private func wait(_ seconds: Double, _ round: Int) {
@@ -292,6 +314,7 @@ final class VoiceLogger {
     private func settleHome(_ texts: [String], _ interpreter: VoiceInterpreter, _ round: Int) async throws {
         guard var text = texts.first else { throw VoiceError.silence }
         guard let menu = menu ?? HomeMenu(interpreter) else { throw VoiceError.notUnderstood(text) }
+        if draft != nil { return await settleDraft(texts, interpreter, menu, round) }
         let isAnswer = homeQuestion != nil
         if isAnswer {
             switch menu.answer(text, to: choices) {
@@ -302,6 +325,9 @@ final class VoiceLogger {
             case .other(let rest): text = rest
             }
         }
+        // 刚存好的模板，过了几秒也能说「撤销」
+        if case .undo? = interpreter.plain(text), undoable != nil { return undo() }
+        if let opening = TemplateTalk(interpreter: interpreter).opening(text, menu.allRoutines) { return try await openDraft(opening, texts, interpreter, menu, round) }
         // 长期计划要照着正在练的训练来听，没在训练时先不改，免得「以后卧推做 6 组」变成开始练卧推
         if VoiceHome.isAboutLater(text) { throw VoiceError.message(tr("用语音改长期计划，要在训练时说。现在可以到计划页修改")) }
         let texts = [text] + texts.dropFirst()
@@ -375,18 +401,27 @@ final class VoiceLogger {
         let question = found.count == 1 ? tr("开始「\(found[0].name)」？") : tr("听着都像，是哪个？")
         (choices, homeQuestion, phase) = (found, question, .question(question))
         UIAccessibility.post(notification: .announcement, argument: question)
-        guard listens, listensForAnswer, !UIAccessibility.isVoiceOverRunning else { return }
+        if listens { listenAgain() }
+    }
+
+    /// 自己再听一次，不用再点话筒
+    private func listenAgain() {
+        guard listensForAnswer, !UIAccessibility.isVoiceOverRunning else { return }
         let round = round
         Task { [weak self] in
             // 等提示音放完再开麦克风
             try? await Task.sleep(for: .seconds(CuePlayer.Tone.ask.duration + 0.3))
-            guard let self, round == self.round, homeQuestion != nil, case .question = phase, UIApplication.shared.applicationState == .active else { return }
-            try? await record(isAnswer: true)
+            guard let self, round == self.round, UIApplication.shared.applicationState == .active else { return }
+            switch phase {
+            case .question where homeQuestion != nil, .template: try? await record(isAnswer: true)
+            default: break
+            }
         }
     }
 
     /// 没等到能用的回答，问题和选项留在屏幕上
     private func askAgain() {
+        if draft != nil { return showDraft() }
         guard let homeQuestion else { return dismiss() }
         round += 1
         stopWaiting()
@@ -404,6 +439,122 @@ final class VoiceLogger {
         guard let consent else { return }
         consent.sendsHome = isAllowed
         await submit(said)
+    }
+
+    // MARK: - 新建和修改模板
+
+    private func openDraft(_ opening: TemplateTalk.Opening, _ texts: [String], _ interpreter: VoiceInterpreter, _ menu: HomeMenu, _ round: Int) async throws {
+        guard opening.routines.count < 2 else { throw VoiceError.message(tr("有几个模板听着差不多，说全名再试一次")) }
+        guard let steps = await split(texts, opening.rest, interpreter, menu, round) else { return }
+        var new = opening.routines.first.map { TemplateDraft($0, among: menu.allRoutines) } ?? TemplateDraft(name: opening.name, among: menu.allRoutines)
+        new.apply(steps)
+        if !new.isNew, !new.isChanged, new.doubts.isEmpty, new.missed.isEmpty, new.notes.isEmpty { throw VoiceError.message(tr("要改「\(trName(new.name))」的什么？可以说「\(trName(new.name))模板加上侧平举」")) }
+        // 一个动作都没说，就一个一个加
+        new.isBuilding = new.isNew && new.rows.isEmpty && new.doubts.isEmpty
+        draft = new
+        listDraft()
+    }
+
+    private func settleDraft(_ texts: [String], _ interpreter: VoiceInterpreter, _ menu: HomeMenu, _ round: Int) async {
+        guard var draft, let text = texts.first else { return showDraft() }
+        // 还没加动作就重新说了一遍
+        if draft.isNew, draft.rows.isEmpty, let opening = TemplateTalk(interpreter: interpreter).opening(text, menu.allRoutines), opening.isNew {
+            self.draft = nil
+            do { return try await openDraft(opening, texts, interpreter, menu, round) } catch { return fail(error as? VoiceError ?? .changed) }
+        }
+        guard let steps = await split(texts, nil, interpreter, menu, round) else { return }
+        let isDone = steps.contains { if case .done = $0 { true } else { false } }
+        if steps.contains(where: { if case .cancel = $0 { true } else { false } }) || !draft.isBuilding && interpreter.answer(text) == false {
+            source.close(nil)
+            return dismiss()
+        }
+        if !draft.isBuilding, isDone && steps.count == 1 || interpreter.answer(text) == true { return saveDraft() }
+        draft.apply(steps)
+        if isDone, !draft.rows.isEmpty { draft.isBuilding = false }
+        self.draft = draft
+        listDraft()
+    }
+
+    /// 把一句话拆成几步：选了 Claude 或 GPT、又不是一两个词就能说清的，让它拆；连不上就由本机来。返回 nil：在问能不能发，或者已经不是这一轮了
+    private func split(_ texts: [String], _ rest: String?, _ interpreter: VoiceInterpreter, _ menu: HomeMenu, _ round: Int) async -> [TemplateStep]? {
+        let talk = TemplateTalk(interpreter: interpreter)
+        homeNote = nil
+        // 识别给了几种写法时，用听不懂的地方最少的
+        let ways = (rest.map { [$0] } ?? []) + (rest == nil ? Array(texts.prefix(3)) : texts.dropFirst().prefix(2).compactMap { talk.opening($0, menu.allRoutines)?.rest })
+        let all = ways.map { (text: $0, steps: talk.steps($0)) }
+        guard let best = all.enumerated().min(by: { (TemplatePrompt.problems($0.element.steps), $0.offset) < (TemplatePrompt.problems($1.element.steps), $1.offset) })?.element else { return [] }
+        guard TemplatePrompt.isWorthAsking(best.steps), let cloud = cloud() else { return best.steps }
+        guard let isAllowed = cloud.provider.sendsHome else {
+            askConsent(cloud.provider)
+            return nil
+        }
+        guard isAllowed else { return best.steps }
+        do {
+            var steps = try TemplatePrompt.steps(try await cloud.answer(TemplatePrompt.request(best.text, menu)), said: best.text, talk)
+            guard round == self.round else { return nil }
+            UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
+            // 改到一半提到的模板名不是要改名
+            if rest == nil, !TemplateTalk.mentionsName(best.text) { steps.removeAll { if case .name = $0 { true } else { false } } }
+            // 「加深蹲和腿举，好了」：「好了」不归它拆
+            return steps.isEmpty ? best.steps : steps + best.steps.filter { switch $0 { case .done, .keepName: true; default: false } }
+        } catch {
+            guard round == self.round else { return nil }
+            let problem = (error as? CloudError ?? .offline).message(cloud.provider)
+            UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
+            homeNote = tr("\(problem)，这次由本机判断")
+            return best.steps
+        }
+    }
+
+    /// 听完一句，把现在的样子列出来。一个一个加的时候自己接着听
+    private func listDraft() {
+        guard let draft else { return }
+        let isMissed = !draft.missed.isEmpty || !draft.doubts.isEmpty
+        stopWaiting()
+        source.close(isMissed ? .ask : .go)
+        misses = 0
+        logCount += 1
+        draftProblem = nil
+        phase = .template
+        UIAccessibility.post(notification: .announcement, argument: ([draft.reply].compactMap { $0 } + [draft.summary]).joined(separator: tr("，")))
+        if draft.isBuilding { listenAgain() }
+    }
+
+    private func showDraft(_ problem: String? = nil) {
+        round += 1
+        stopWaiting()
+        source.close(nil)
+        draftProblem = problem
+        phase = .template
+    }
+
+    /// 在屏幕上改的：选动作、换名字、编辑页
+    func edit(_ change: (inout TemplateDraft) -> Void) {
+        guard var draft else { return }
+        change(&draft)
+        self.draft = draft
+        if case .template = phase { return }
+        showDraft()
+    }
+
+    /// 看过列表，点了「存好」
+    func saveDraft() {
+        guard let draft, draft.isReady, let context = container?.mainContext else { return showDraft() }
+        closeUndoWindow()
+        round += 1
+        stopWaiting()
+        guard let undo = draft.save(in: context) else {
+            self.draft = nil
+            return fail(.message(tr("模板已经变了，再说一次")))
+        }
+        source.close(.go)
+        undoable = undo
+        (self.draft, draftProblem) = (nil, nil)
+        forgetHome()
+        if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        logCount += 1
+        home?(.open(.training))
+        finish(Note(exercise: trName(draft.name), detail: draft.isNew ? tr("存好了，\(draft.rows.count) 个动作") : tr("模板改好了")), canUndo: true)
     }
 
     private func forgetHome() { (choices, homeQuestion, homeNote, consent) = ([], nil, nil, nil) }
@@ -679,6 +830,8 @@ final class VoiceLogger {
     /// 停止听
     func cancel() {
         if case .idle = phase { return }
+        // 只是不说了，列好的模板还在
+        if draft != nil { return showDraft() }
         // 不改计划，今天已经改好的留着
         if case .confirm = phase { return decline() }
         stop()
@@ -697,12 +850,14 @@ final class VoiceLogger {
         stopWaiting()
         closeUndoWindow()
         (change, doneToday, asked) = (nil, nil, nil)
+        (draft, draftProblem) = (nil, nil)
         forgetHome()
         phase = .idle
         show(nil)
     }
 
     private func fail(_ error: VoiceError) {
+        if draft != nil { return showDraft(error == .silence ? nil : error.message) }
         round += 1
         stopWaiting()
         source.close(.ask)
@@ -744,7 +899,7 @@ final class VoiceLogger {
     }
 
     /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错。最多 100 个：训练中训练里的动作排前面，没在训练时模板和训练日的名字排前面。
-    static func hints(_ interpreter: VoiceInterpreter, _ menu: HomeMenu?) -> [String] {
+    static func hints(_ interpreter: VoiceInterpreter, _ menu: HomeMenu?, isDrafting: Bool = false) -> [String] {
         let phrases = ["公斤", "每边", "组", "八个", "十个", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "加一个动作", "kg", "reps", "each side", "same again"]   // l10n: 要听懂的说法
         let isChinese = SpeechLanguage.current.locale.language.languageCode == .chinese
         func names(_ all: [String]) -> [String] { all.filter { ($0.first?.isASCII == true) != isChinese } }
@@ -756,7 +911,9 @@ final class VoiceLogger {
             let planned = menu.planned
             func rank(_ exercise: Exercise) -> Int { planned.contains(exercise.refKey) ? 0 : exercise.isFavorite ? 1 : 2 }
             let library = interpreter.library.map { ($0, rank($0)) }.sorted { $0.1 < $1.1 }.flatMap { names($0.0.spokenNames) }
-            return Array((unique(menu.hints).prefix(70) + unique([isChinese ? "自由训练" : "free workout"] + library)).prefix(100))   // l10n: 要听懂的说法
+            // 正在列模板的动作时，最可能说的是动作名
+            if isDrafting { return Array(unique((isChinese ? ["好了", "存好", "去掉", "换成", "组", "公斤", "次"] : ["done", "save", "remove", "sets", "reps"]) + library).prefix(100)) }   // l10n: 要听懂的说法
+            return Array((unique(menu.hints).prefix(68) + unique((isChinese ? ["自由训练", "新建模板", "模板加上"] : ["free workout", "new template"]) + library)).prefix(100))   // l10n: 要听懂的说法
         }
         return Array((phrases + (interpreter.workout?.sortedEntries ?? []).flatMap { names($0.spokenNames) } + library).prefix(100))
     }

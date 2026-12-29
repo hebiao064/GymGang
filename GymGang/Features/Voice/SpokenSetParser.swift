@@ -34,6 +34,18 @@ enum SpokenSetParser {
         return result
     }
 
+    /// 模板里的一段话只说到了什么，没说的留空。重量已经换成公斤，「每边 20」也加上了杠
+    struct Said: Equatable { var sets: Int?, weightKg: Double?, changeKg: Double?, reps: Int?, seconds: Int?, meters: Double? }
+
+    /// 「4 组 60 公斤 8 次」是一段，「60 10 个，70 8 个」是两段
+    static func said(_ text: String, in context: Context) -> [Said] {
+        var builder = Builder(context: context)
+        builder.collect(quantities(collapsePerSide(tokens(written(text, context.mode)), context).tokens, context))
+        // 只说了几组
+        if builder.current.count != nil { builder.items.append(builder.current) }
+        return builder.items.map { .init(sets: $0.count, weightKg: $0.weight, changeKg: $0.change, reps: $0.reps, seconds: $0.duration, meters: $0.distance) }
+    }
+
     /// 有没有提到重量或次数
     static func saysLoadOrReps(_ text: String) -> Bool {
         tokens(text).contains { [.word(.kg), .word(.jin), .word(.lb), .word(.reps), .word(.perSide), .word(.perSideAfter)].contains($0) }
@@ -488,6 +500,11 @@ enum SpokenSetParser {
         init(context: Context) { self.context = context }
 
         mutating func run(_ list: [Quantity]) -> Result? {
+            collect(list)
+            return finish()
+        }
+
+        mutating func collect(_ list: [Quantity]) {
             var list = list, afterPause = false
             var i = 0
             while i < list.count {
@@ -520,7 +537,6 @@ enum SpokenSetParser {
             startIfNeeded(!current.isEmpty)
             // 三组 60 公斤，10、10、8：开头的「三组」已经逐个说了
             if items.count > 1, items[0].count == items.count, items.dropFirst().allSatisfy({ $0.count == nil }) { items[0].count = 1 }
-            return finish()
         }
 
         private mutating func startIfNeeded(_ needed: Bool, keepingWeight: Bool = false) {

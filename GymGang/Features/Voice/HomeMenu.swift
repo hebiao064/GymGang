@@ -48,6 +48,8 @@ final class HomeMenu {
     let interpreter: VoiceInterpreter
     let today: HomeChoice
     private let routines: [Routine]
+    /// 全部模板，和计划里同名的、还没有动作的也在内
+    let allRoutines: [Routine]
     private let days: [ProgramDay]
     private let items: [Item]
     /// 主要练哪里，用到才算
@@ -62,7 +64,8 @@ final class HomeMenu {
         // 每周重复的只留最近一次；和计划里同名的模板，说名字时指计划里那次
         var seen: Set<String> = []
         days = (program?.sortedDays ?? []).filter { $0.status == .pending && seen.insert($0.title).inserted }
-        routines = ((try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)]))) ?? []).filter { !$0.sortedItems.isEmpty && seen.insert($0.name).inserted }
+        allRoutines = (try? context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)]))) ?? []
+        routines = allRoutines.filter { !$0.sortedItems.isEmpty && seen.insert($0.name).inserted }
         let free = HomeChoice(name: tr("自由训练"), command: .start(.free))
         today = next.map { HomeChoice(name: $0.displayTitle, command: .start(.day($0))) } ?? free
         items = days.map { Self.item(.init(name: $0.displayTitle, command: .start(.day($0))), [$0.title, $0.displayTitle]) } + routines.map { Self.item(.init(name: $0.displayName, command: .start(.routine($0))), [$0.name, $0.displayName]) }
@@ -316,6 +319,30 @@ final class HomeMenu {
     private static func position(of part: [Word], in all: [Word]) -> (start: Int, sound: Sound)? {
         guard !part.isEmpty, part.count <= all.count else { return nil }
         return (0...(all.count - part.count)).compactMap { i in compare(part, all[i..<(i + part.count)]).map { (i, $0) } }.min { $0.1 < $1.1 }
+    }
+
+    /// 话里提到了哪个模板。叫法最长的优先，一样长的先比字再比音；还分不出来就都给
+    static func routines(in text: String, _ routines: [Routine]) -> (routines: [Routine], range: Range<String.Index>)? {
+        let said = words(text)
+        var best: (length: Int, sound: Sound, range: Range<String.Index>, routines: [Routine])?
+        for routine in routines {
+            let forms = item(.init(name: routine.displayName, command: .start(.routine(routine))), [routine.name, routine.displayName]).forms
+            for form in forms {
+                guard let hit = position(of: form, in: said) else { continue }
+                let end = hit.start + form.count
+                // 一个字的「背」，和只是音相近的，后面要紧跟着「模板」
+                if form.count == 1 || hit.sound == .near { guard said.count > end + 1, said[end].key == "mo", said[end + 1].key == "ban" else { continue } }
+                if let old = best {
+                    if (old.length, -old.sound.rawValue) > (form.count, -hit.sound.rawValue) { continue }
+                    if old.length == form.count, old.sound == hit.sound {
+                        if !old.routines.contains(where: { $0 === routine }) { best!.routines.append(routine) }
+                        continue
+                    }
+                }
+                best = (form.count, hit.sound, said[hit.start].range.lowerBound..<said[end - 1].range.upperBound, [routine])
+            }
+        }
+        return best.map { ($0.routines, $0.range) }
     }
 
     // MARK: - 部位

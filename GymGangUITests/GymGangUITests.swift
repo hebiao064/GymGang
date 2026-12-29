@@ -429,6 +429,42 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '练背日，训练时长'")).firstMatch.waitForExistence(timeout: wait))
     }
 
+    /// 说一句新建模板 → 看列表 → 存好 → 训练页能看到。没点存好之前不写进去
+    @MainActor
+    func testVoiceCreatesTemplate() {
+        let app = launch("-idle", "YES", "-undoSeconds", "12", "-say", "新建推日模版，卧推5组60公斤8次，再加上斜哑铃和侧平举|卧推改成4组")
+        let microphone = app.buttons["mic"].firstMatch
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        microphone.tap()
+        let save = app.buttons["saveDraft"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: wait))
+        let bench = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '5 组' AND label CONTAINS '60 kg'")).firstMatch
+        XCTAssertTrue(bench.waitForExistence(timeout: 10))
+        for name in ["上斜哑铃卧推", "哑铃侧平举"] { XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists, name) }
+        usleep(800_000)
+        snap("template-list")
+        // 接着说一句改
+        app.buttons["说话"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '4 组'")).firstMatch.waitForExistence(timeout: wait))
+        // 也能点进编辑页，回来还没有存
+        app.buttons["editDraft"].firstMatch.tap()
+        let back = app.buttons["改好了"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: wait))
+        snap("template-editor")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: wait))
+        XCTAssertTrue(save.waitForExistence(timeout: wait))
+        save.tap()
+        XCTAssertTrue(app.buttons["撤销"].waitForExistence(timeout: wait))
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS '推日' AND label CONTAINS '3 个动作'")).firstMatch
+        XCTAssertTrue(app.buttons["撤销"].waitForNonExistence(timeout: 30))
+        for _ in 0..<4 where !(tile.waitForExistence(timeout: 5) && tile.isHittable) { app.swipeUp() }
+        tile.tap()
+        XCTAssertTrue(app.buttons["开始推日"].waitForExistence(timeout: wait))
+        usleep(800_000)
+        snap("template-saved")
+    }
+
     @MainActor
     func testEditRoutine() {
         let app = launch()
