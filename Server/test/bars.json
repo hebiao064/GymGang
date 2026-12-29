@@ -1,0 +1,36 @@
+[
+  {
+    "name": "越重越高，整张卡片一起比，轻的动作不贴地；热身排在前面",
+    "exercises": [
+      { "mode": "weightReps", "sets": [{ "weightKg": 20, "reps": 12, "isWarmup": true }, { "weightKg": 40, "reps": 8, "isWarmup": true }, { "weightKg": 60, "reps": 10 }, { "weightKg": 70, "reps": 8 }, { "weightKg": 80, "reps": 5 }] },
+      { "mode": "weightReps", "sets": [{ "weightKg": 26, "reps": 10 }, { "weightKg": 10, "reps": 12, "isWarmup": true }, { "weightKg": 26, "reps": 9 }] },
+      { "mode": "weightReps", "sets": [{ "weightKg": 6, "reps": 15 }, { "weightKg": 8, "reps": 12 }, { "weightKg": 10, "reps": 10 }] }
+    ],
+    "bars": [[58, 75, 89, 95, 100], [45, 63, 63], [38, 42, 45]]
+  },
+  {
+    "name": "没有重量的看次数，计时的看时长，有氧没有时长的看距离，都取中间",
+    "exercises": [
+      { "mode": "weightReps", "sets": [{ "weightKg": 100, "reps": 5 }, { "weightKg": 0, "reps": 5 }] },
+      { "mode": "bodyweight", "sets": [{ "reps": 12 }, { "reps": 9 }, { "reps": 6 }] },
+      { "mode": "assisted", "sets": [{ "weightKg": 30, "reps": 8 }, { "weightKg": 20, "reps": 8 }] },
+      { "mode": "duration", "sets": [{ "weightKg": 10, "durationSeconds": 60 }, { "durationSeconds": 45 }] },
+      { "mode": "cardio", "sets": [{ "durationSeconds": 1200, "distanceMeters": 3200 }] },
+      { "mode": "cardio", "sets": [{ "distanceMeters": 400 }, { "distanceMeters": 800 }] }
+    ],
+    "bars": [[100, 65], [65, 58, 50], [65, 65], [65, 58], [65], [50, 65]]
+  },
+  {
+    "name": "自重动作加了重量的，按加的重量比，也取中间；什么数都没有的正中间",
+    "exercises": [
+      { "mode": "bodyweight", "sets": [{ "reps": 10 }, { "weightKg": 5, "reps": 8 }, { "weightKg": 10, "reps": 6 }] },
+      { "mode": "weightReps", "sets": [{}, {}] }
+    ],
+    "bars": [[35, 50, 65], [50, 50]]
+  },
+  {
+    "name": "所有动作一样重",
+    "exercises": [{ "mode": "weightReps", "sets": [{ "weightKg": 63.50293180000001, "reps": 5 }, { "weightKg": 63.50293180000001, "reps": 5 }] }],
+    "bars": [[100, 100]]
+  }
+]

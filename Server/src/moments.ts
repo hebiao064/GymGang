@@ -22,8 +22,8 @@ type Relation = "self" | "friend" | "sent" | "received" | "none";
 type CardSet = { weightKg: number; reps: number; durationSeconds: number; distanceMeters: number; isWarmup: boolean };
 /** superset：同一个数字的是一个超级组，轮着做的；没有就不是，旧版 App 发的都没有 */
 type CardExercise = { key: string; name: string; equipment: string; mode: string; superset?: number; sets: CardSet[] };
-/** 列表里的一个动作：做了什么、正式几组、热身几组。每组多重、几次不在这里 */
-type CardMove = { key: string; name: string; equipment: string; mode: string; superset?: number; sets: number; warmupSets: number };
+/** 列表里的一个动作：做了什么、正式几组、热身几组。每组多重、几次不在这里；bars 是卡片上每组一根柱子的高度 */
+type CardMove = { key: string; name: string; equipment: string; mode: string; superset?: number; sets: number; warmupSets: number; bars?: number[] };
 /** exercises 是明细，按训练顺序，旧版 App 发的没有。通知和网页不带它，只用 hasExercises 说有；信息流和个人页再带上 moves，moveCount 是一共几个动作。后三个都是读的时候从明细算的，不存 */
 export type Card = { name: string; sets: number; seconds: number; volumeKg: number; lift: string; liftKey: string; equipment: string; mode: string; weightKg: number; reps: number; isPounds: boolean; exercises?: CardExercise[]; hasExercises?: true; moves?: CardMove[]; moveCount?: number };
 export type Photo = { sha: string; thumb: string; w: number; h: number };
@@ -74,14 +74,32 @@ function toSummary(json: string | null): Card | null {
   const { exercises: _, ...summary } = card;
   return { ...summary, hasExercises: true };
 }
+/**
+ * 卡片上每组一根柱子的高度，1 到 100，每个动作一排，热身在前。只有高低，看不出真实的重量和次数。
+ * 重量按整张卡片最重的一组比，开方压缩差距，轻的动作也看得出高低。没有重量的在自己这个动作里比：看次数，计时的看时长，高度取中间；自重看另外加的重量。
+ * App 的 SetBars.swift 用同一套算法，两边的测试共用 test/bars.json，要一起改。有不对的数就都不给
+ */
+export function setBars(exercises: Pick<CardExercise, "mode" | "sets">[]): number[][] | null {
+  if (!exercises.every((e) => e.sets.length <= MAX_SETS && e.sets.every((s) => [s.weightKg, s.reps, s.durationSeconds, s.distanceMeters].every((n) => Number.isFinite(n) && n >= 0)))) return null;
+  const heaviest = exercises.reduce((top, e) => e.mode === "weightReps" ? e.sets.reduce((kg, s) => Math.max(kg, s.weightKg), top) : top, 0);
+  return exercises.map(({ mode, sets }) => {
+    const measure = ([...(mode === "bodyweight" ? ["weightKg"] as const : []), "reps", "durationSeconds", "distanceMeters"] as const).find((key) => sets.some((s) => s[key] > 0));
+    const most = measure ? Math.max(...sets.map((s) => s[measure])) : 0;
+    return [...sets.filter((s) => s.isWarmup), ...sets.filter((s) => !s.isWarmup)].map((s) =>
+      Math.round(mode === "weightReps" && s.weightKg > 0 ? 15 + 85 * Math.sqrt(s.weightKg / heaviest) : measure ? 35 + 30 * s[measure] / most : 50));
+  });
+}
 /** 信息流和个人页用这个：摘要，加上练了哪些动作、各做了几组 */
 function toListed(json: string | null): Card | null {
   const card = toCard(json);
   if (!card?.exercises) return card;
   const { exercises, ...summary } = card;
-  const moves = exercises.slice(0, LISTED_MOVES).map(({ key, name, equipment, mode, superset, sets }): CardMove => {
+  // 存下来的都检查过；万一坏了，只有这一条少了清单，不能让整页读不出来
+  if (!Array.isArray(exercises) || !exercises.every((e) => Array.isArray(e?.sets) && e.sets.every((s) => s))) return { ...summary, hasExercises: true };
+  const bars = setBars(exercises);
+  const moves = exercises.slice(0, LISTED_MOVES).map(({ key, name, equipment, mode, superset, sets }, i): CardMove => {
     const warmupSets = sets.filter((s) => s.isWarmup).length;
-    return { key, name, equipment, mode, ...(superset ? { superset } : {}), sets: sets.length - warmupSets, warmupSets };
+    return { key, name, equipment, mode, ...(superset ? { superset } : {}), sets: sets.length - warmupSets, warmupSets, ...(bars ? { bars: bars[i]! } : {}) };
   });
   return { ...summary, hasExercises: true, moves, moveCount: exercises.length };
 }

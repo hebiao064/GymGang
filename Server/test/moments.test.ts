@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +9,7 @@ import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { openDB } from "../src/db.ts";
 import { WordFilter } from "../src/filter.ts";
+import { setBars } from "../src/moments.ts";
 import { sha, startApp } from "./helpers.ts";
 
 const DAY = 86_400_000, wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -118,9 +119,9 @@ const DETAILED = { ...SUMMARY, exercises: EXERCISES };
 /** 信息流和个人页里的样子 */
 const LISTED = {
   ...SUMMARY, hasExercises: true, moveCount: 3, moves: [
-    { key: "bench_press", name: "杠铃卧推", equipment: "barbell", mode: "weightReps", sets: 3, warmupSets: 1 },
-    { key: "", name: "我的秘密划船", equipment: "other", mode: "bodyweight", sets: 1, warmupSets: 0 },
-    { key: "treadmill", name: "跑步机", equipment: "machine", mode: "cardio", sets: 1, warmupSets: 0 },
+    { key: "bench_press", name: "杠铃卧推", equipment: "barbell", mode: "weightReps", sets: 3, warmupSets: 1, bars: [58, 89, 95, 100] },
+    { key: "", name: "我的秘密划船", equipment: "other", mode: "bodyweight", sets: 1, warmupSets: 0, bars: [65] },
+    { key: "treadmill", name: "跑步机", equipment: "machine", mode: "cardio", sets: 1, warmupSets: 0, bars: [65] },
   ],
 };
 
@@ -149,7 +150,8 @@ test("动作清单：动作多时只列前 12 个，组数和总数对得上，�
   const { card } = (await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0];
   assert.deepEqual([card.moveCount, card.moves.length, card.exercises], [20, 12, undefined]);
   for (const [i, move] of card.moves.entries()) {
-    assert.deepEqual(Object.keys(move).sort(), ["equipment", "key", "mode", "name", "sets", "warmupSets"]);
+    assert.deepEqual(Object.keys(move).sort(), ["bars", "equipment", "key", "mode", "name", "sets", "warmupSets"]);
+    assert.equal(move.bars.length, exercises[i]!.sets.length, "一组一根");
     assert.deepEqual([move.key, move.name, move.warmupSets, move.sets + move.warmupSets], [`move_${i}`, `动作 ${i}`, i % 3, exercises[i]!.sets.length]);
   }
   assert.ok(!JSON.stringify(card.moves).includes("37.5"));
@@ -170,7 +172,7 @@ test("超级组：编号跟着明细和动作清单走，只剩一个动作的�
   assert.deepEqual(groups((await reader.ok("GET", `posts/${id}`)).card.exercises), [undefined, 1, 1, 2, 2, 2, undefined]);
   const listed = (await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card;
   assert.deepEqual(groups(listed.moves), [undefined, 1, 1, 2, 2, 2, undefined]);
-  assert.deepEqual([Object.keys(listed.moves[0]).includes("superset"), Object.keys(listed.moves[1]).sort()], [false, ["equipment", "key", "mode", "name", "sets", "superset", "warmupSets"]], "不是的不带这个字段");
+  assert.deepEqual([Object.keys(listed.moves[0]).includes("superset"), Object.keys(listed.moves[1]).sort()], [false, ["bars", "equipment", "key", "mode", "name", "sets", "superset", "warmupSets"]], "不是的不带这个字段");
   // 用信息流里的卡片改文字，编号还在
   assert.deepEqual(groups((await me.ok("PUT", `posts/${id}`, { text: "改了", card: listed, scope: "public" })).card.exercises), [undefined, 1, 1, 2, 2, 2, undefined]);
   // 一组被「前 12 个」截断的，清单里剩下的那个还带着编号
@@ -180,6 +182,54 @@ test("超级组：编号跟着明细和动作清单走，只剩一个动作的�
   for (const superset of [-1, 51, 1.5, "1", null, true, [1]]) {
     const other = await person("别人");   // 每分钟最多发 10 条，换着人发
     assert.equal((await other.call("PUT", `posts/${randomUUID()}`, { card: { ...SUMMARY, exercises: [{ ...e, superset }, { ...e, superset }] }, scope: "public" })).status, 400, JSON.stringify(superset));
+  }
+});
+
+test("柱子：高低按整张卡片比，和 App 用同一组例子", () => {
+  for (const { name, exercises, bars } of JSON.parse(readFileSync(new URL("bars.json", import.meta.url), "utf8")) as { name: string; exercises: { mode: string; sets: object[] }[]; bars: number[][] }[]) {
+    assert.deepEqual(setBars(exercises.map((e) => ({ mode: e.mode, sets: e.sets.map((s) => set(0, 0, s)) }))), bars, name);
+  }
+  // 不对的数、组数超过上限的，整张都不给
+  for (const sets of [[set(NaN, 5)], [set(Infinity, 5)], [set(-5, 5), set(5, 5)], [{ ...set(5, 5), weightKg: "x" as unknown as number }], Array(101).fill(set(60, 8))]) assert.equal(setBars([{ mode: "weightReps", sets: [set(60, 8)] }, { mode: "weightReps", sets }]), null, JSON.stringify(sets).slice(0, 80));
+});
+
+test("柱子：只给本来就能打开明细的人；没有明细的没有；明细坏了也不影响整页", async () => {
+  const [me, friend, stranger] = [await person("我"), await person("友"), await person("路人")];
+  await befriend(me, friend);
+  const post = async (card: object, scope: string, people: string[] = []) => { const id = randomUUID(); await me.ok("PUT", `posts/${id}`, { card, scope, people }); return id; };
+  const ids = { public: await post(DETAILED, "public"), friends: await post(DETAILED, "friends"), only: await post(DETAILED, "only", [friend.id]), except: await post(DETAILED, "except", [friend.id]), self: await post(DETAILED, "self"), old: await post(SUMMARY, "public") };
+  /** 列表里带柱子的那几条 */
+  const barred = async (u: User) => {
+    const lists = await Promise.all(["feed?tab=plaza", "feed?tab=friends", `people/${me.id}/posts`].map((path) => u.call("GET", path)));
+    const found = new Set<string>();
+    for (const { id, card, author } of lists.flatMap((page) => page.status === 200 ? page.body.posts : [])) {
+      if (author.id !== me.id) continue;   // 广场上还有别的测试发的
+      if (!card.moves) { assert.ok(!JSON.stringify(card).includes("bars")); continue; }
+      const open = await u.call("GET", `posts/${id}`);
+      assert.deepEqual([open.status, open.body.card.exercises.length], [200, card.moves.length], "看得到柱子的，都打得开明细");
+      assert.ok(!JSON.stringify(open.body.card).includes("bars"), "明细里已经有重量，不用再带");
+      found.add(Object.entries(ids).find(([, x]) => x === id)![0]);
+    }
+    return [...found].sort();
+  };
+  assert.deepEqual([await barred(me), await barred(friend), await barred(stranger)], [["except", "friends", "only", "public", "self"], ["friends", "only", "public"], ["public"]]);
+  await friend.ok("PUT", `posts/${ids.public}/like`);
+  assert.ok(!JSON.stringify(await me.ok("GET", "notices")).includes("bars"), "通知里没有");
+  await me.ok("PUT", `people/${stranger.id}/settings`, { blocked: true });
+  await me.ok("DELETE", `friends/${friend.id}`);
+  assert.deepEqual([await barred(friend), await barred(stranger)], [["public"], []], "删好友、拉黑后跟着变");
+
+  // 自己带来的 bars 不收
+  const fake = randomUUID();
+  assert.deepEqual((await me.ok("PUT", `posts/${fake}`, { card: { ...DETAILED, bars: [1], exercises: EXERCISES.map((e) => ({ ...e, bars: [1] })) }, scope: "self" })).card, DETAILED);
+  await me.ok("DELETE", `posts/${fake}`);
+
+  const broken = [{ exercises: "x" }, { exercises: [null] }, { exercises: [{ ...EXERCISES[0], sets: null }] }, { exercises: [{ ...EXERCISES[0], sets: [null] }] }, { exercises: [{ ...EXERCISES[0], sets: [{ ...set(60, 8), weightKg: "x" }] }, EXERCISES[1]] }];
+  for (const change of broken) {
+    db((d) => d.prepare("UPDATE posts SET card = ? WHERE id = ?").run(JSON.stringify({ ...SUMMARY, ...change }), ids.friends));
+    const { posts } = await me.ok("GET", `people/${me.id}/posts`);
+    assert.equal(posts.length, 6, "别的动态照常");
+    assert.ok(!JSON.stringify(posts.find((p: { id: string }) => p.id === ids.friends)).includes("bars"), JSON.stringify(change).slice(0, 80));
   }
 });
 
