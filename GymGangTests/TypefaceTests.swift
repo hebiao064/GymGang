@@ -83,16 +83,27 @@ final class TypefaceTests: XCTestCase {
         XCTAssertEqual(changed, ImageExport.render(SampleText(), dark: true)?.pngData())
     }
 
-    /// 高度不是整数的内容，图的上下边缘不能多出一条黑线
+    /// 图的上下边缘不能多出一条黑线。真的成绩图有好几行字，高度不是整数
     func testSharedImagesHaveNoBlackEdge() throws {
-        for height in [100.0, 100.1, 100.5, 100.9] {
-            let image = try XCTUnwrap(ImageExport.render(Color.white.frame(width: 60, height: height), dark: false)?.cgImage)
-            XCTAssertEqual([image.width, image.height], [180, 300])
-            var pixels = [UInt8](repeating: 0, count: image.width * image.height)
-            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            XCTAssertGreaterThan(pixels.min() ?? 0, 250, "高 \(height)")
+        let card = MomentCard(name: "推日", sets: 17, seconds: 759, volumeKg: 9260, lift: "杠铃卧推", liftKey: "bench_press", equipment: "barbell", mode: "weightReps", weightKg: 77.5, reps: 8, isPounds: false)
+        func edges(_ view: some View, _ name: String, line: UInt = #line) throws {
+            let image = try XCTUnwrap(ImageExport.render(view, dark: false)?.cgImage), width = image.width, height = image.height
+            var pixels = [UInt8](repeating: 0, count: width * height)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            // 四条边上的每一点都得是底色
+            func dark(_ points: some Sequence<(Int, Int)>) -> Int { points.count { pixels[$0.1 * width + $0.0] < 200 } }
+            let sides = [dark((0..<width).map { ($0, 0) }), dark((0..<width).map { ($0, height - 1) }), dark((0..<height).map { (0, $0) }), dark((0..<height).map { (width - 1, $0) })]
+            XCTAssertEqual(sides, [0, 0, 0, 0], "\(name)：上、下、左、右边上的黑点，图是 \(width)×\(height)", line: line)
         }
+        for unit in [WeightUnit.kg, .lb] {
+            for name in ["推日", "Push day with a very long name that needs two lines"] {
+                var card = card
+                card.name = name
+                try edges(MomentPoster(card: card, person: .init(id: "a", name: "测试员"), date: Date(timeIntervalSince1970: 0), avatar: nil, link: URL(string: "https://example.com"), unit: unit), "\(name) \(unit)")
+            }
+        }
+        for height in [100.0, 100.1, 100.5, 100.9] { try edges(Color.white.frame(width: 60, height: height), "高 \(height)") }
     }
 
     /// 中文、英文和数字都要换，不能有一半还是系统字体

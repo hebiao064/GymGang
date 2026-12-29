@@ -38,13 +38,16 @@ enum ImageExport {
             .environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.locale, .app)
             .environment(\.dynamicTypeSize, .large)
+            // 文字的高度按这个取整。不写死的话，量的时候和画的时候倍率不同，高度就对不上
+            .environment(\.displayScale, scale)
         return TypeSettings.asShared {
             var size = CGSize.zero
             ImageRenderer(content: content).render { full, _ in size = full }
             // 内容的高度常常不是整数，直接输出会在上下边缘留一条黑线，所以切掉不到一点的零头
-            let renderer = ImageRenderer(content: content.fixedSize().frame(width: size.width.rounded(.down), height: size.height.rounded(.down)))
+            let height = size.height.rounded(.down)
+            let renderer = ImageRenderer(content: content.fixedSize().frame(width: size.width.rounded(.down), height: height))
             renderer.isOpaque = true
-            renderer.scale = min(scale, 12_000 / max(1, size.height))
+            renderer.scale = min(scale, 12_000 / max(1, height))
             return renderer.uiImage
         }
     }
