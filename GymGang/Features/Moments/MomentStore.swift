@@ -15,6 +15,31 @@ enum MomentPref {
     static var scope: MomentScope { UserDefaults.standard.string(forKey: defaultScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
 }
 
+/// 同一条动态连着点几下赞：一个一个传，屏幕上只认最后一下。
+/// 不然先点的那下的回音晚到，会把后点的盖掉，看着像点了又跳回去
+@MainActor
+final class LatestWins<Value> {
+    private var turns: [String: Int] = [:], last: [String: Task<Void, Never>] = [:], saved: [String: Value] = [:]
+
+    /// fallback：第一下之前的样子，没传成时退回去
+    func run(_ id: String, fallback: Value, _ send: @escaping () async throws -> Value, show: @escaping (Value) -> Void, failed: @escaping (Error) -> Void) async {
+        let turn = (turns[id] ?? 0) + 1, before = last[id]
+        turns[id] = turn
+        if before == nil { saved[id] = fallback }
+        let task = Task {
+            await before?.value
+            // 排队时又点了，这一下不用传了
+            guard turns[id] == turn else { return }
+            do { saved[id] = try await send() } catch { if turns[id] == turn { failed(error) } }
+            guard turns[id] == turn, let now = saved[id] else { return }
+            show(now)
+            (turns[id], last[id], saved[id]) = (nil, nil, nil)
+        }
+        last[id] = task
+        await task.value
+    }
+}
+
 /// 朋友圈的内容。同一条动态只存一份，各页只记 id，赞一下处处都变。
 @MainActor @Observable
 final class MomentStore {
@@ -179,11 +204,10 @@ final class MomentStore {
         new.count += new.mine ? 1 : -1
         if new.mine { new.names.insert(me, at: 0) } else { new.names.removeAll { $0.id == me.id } }
         posts[id]?.likes = new
-        do { posts[id]?.likes = try await api.like(id, new.mine) } catch {
-            posts[id]?.likes = old
-            problem = error.localizedDescription
-        }
+        let mine = new.mine
+        await likes.run(id, fallback: old) { try await api.like(id, mine) } show: { [weak self] in self?.posts[id]?.likes = $0 } failed: { [weak self] in self?.problem = $0.localizedDescription }
     }
+    private let likes = LatestWins<MomentLikes>()
 
     func comment(_ postID: String, _ text: String, replyTo: MomentComment?) async -> Bool {
         guard let api else { return false }
