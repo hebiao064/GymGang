@@ -281,14 +281,15 @@ final class VoiceLoggerTests: XCTestCase {
         XCTAssertEqual(interpreter.spelledOut("add a bit, 8 reps"), "加 5 kg , 8 reps")
     }
 
-    /// 相信用户说的：数字少见也直接记，再问要不要撤销
-    func testLogsOddWeightRightAway() async throws {
+    /// 相信用户说的：数字少见也照填，不反问。没说做完，所以不打勾
+    func testFillsOddWeightRightAway() async throws {
         let entry = try workout("bench_press").sortedEntries[0]
         try await logger.record()
         speech.results = ["160公斤8个"]
         speech.hear("160公斤8个")
         await waitUntil { logger.logCount == 1 }
-        XCTAssertEqual(text(entry)[0], "✓160×8")
+        XCTAssertEqual(text(entry), ["160×8", "160×10", "160×10"])
+        XCTAssertNil(timer.current, "没做完就不休息")
         guard case .logged = logger.phase else { return XCTFail("\(logger.phase)") }
         logger.undo()
         XCTAssertEqual(text(entry), ["60×10", "60×10", "60×10"])
@@ -653,6 +654,11 @@ final class VoiceLoggerTests: XCTestCase {
         try await logger.record()
         speech.results = ["16公斤8个", "60公斤8个"]
         speech.hear("16公斤8个")
+        await logger.finish()
+        XCTAssertEqual(text(entry)[0], "60×8")
+        try await logger.record()
+        speech.results = ["16公斤做了8个", "60公斤做了8个"]
+        speech.hear("16公斤做了8个")
         await logger.finish()
         XCTAssertEqual(text(entry)[0], "✓60×8")
     }

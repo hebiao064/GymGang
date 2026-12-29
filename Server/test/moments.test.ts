@@ -162,6 +162,27 @@ test("动作清单：动作多时只列前 12 个，组数和总数对得上，�
   assert.deepEqual((await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card, SUMMARY);
 });
 
+test("超级组：编号跟着明细和动作清单走，只剩一个动作的不算，没带的和以前一样", async () => {
+  const [me, reader] = [await person("我"), await person("读")], [e] = EXERCISES as [typeof EXERCISES[0]], id = randomUUID();
+  const groups = (list: { superset?: number }[]) => list.map((x) => x.superset);
+  const save = async (supersets: unknown[], post = id) => (await me.ok("PUT", `posts/${post}`, { card: { ...SUMMARY, exercises: supersets.map((superset) => ({ ...e, superset })) }, scope: "public" })).card;
+  assert.deepEqual(groups((await save([0, 1, 1, 2, 2, 2, undefined])).exercises), [undefined, 1, 1, 2, 2, 2, undefined]);
+  assert.deepEqual(groups((await reader.ok("GET", `posts/${id}`)).card.exercises), [undefined, 1, 1, 2, 2, 2, undefined]);
+  const listed = (await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card;
+  assert.deepEqual(groups(listed.moves), [undefined, 1, 1, 2, 2, 2, undefined]);
+  assert.deepEqual([Object.keys(listed.moves[0]).includes("superset"), Object.keys(listed.moves[1]).sort()], [false, ["equipment", "key", "mode", "name", "sets", "superset", "warmupSets"]], "不是的不带这个字段");
+  // 用信息流里的卡片改文字，编号还在
+  assert.deepEqual(groups((await me.ok("PUT", `posts/${id}`, { text: "改了", card: listed, scope: "public" })).card.exercises), [undefined, 1, 1, 2, 2, 2, undefined]);
+  // 一组被「前 12 个」截断的，清单里剩下的那个还带着编号
+  await save([...Array<number>(11).fill(0), 3, 3]);
+  assert.equal((await reader.ok("GET", "feed?tab=plaza&limit=1")).posts[0].card.moves[11].superset, 3);
+  assert.deepEqual((await save([1, 0, 50, 50])).exercises, [e, e, { ...e, superset: 50 }, { ...e, superset: 50 }]);
+  for (const superset of [-1, 51, 1.5, "1", null, true, [1]]) {
+    const other = await person("别人");   // 每分钟最多发 10 条，换着人发
+    assert.equal((await other.call("PUT", `posts/${randomUUID()}`, { card: { ...SUMMARY, exercises: [{ ...e, superset }, { ...e, superset }] }, scope: "public" })).status, 400, JSON.stringify(superset));
+  }
+});
+
 test("训练明细：谁能看和动态本身一样，拉黑、删朋友、改范围后跟着变", async () => {
   const [me, friend, stranger] = [await person("我"), await person("友"), await person("路人")], id = randomUUID();
   await befriend(me, friend);

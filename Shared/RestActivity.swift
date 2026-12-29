@@ -38,6 +38,8 @@ struct RestActivityAttributes: ActivityAttributes {
         var exercise: String?
         /// 问到什么时候为止
         var until: Date?
+        /// 只是填好了重量和次数，还没做：不画勾
+        var isFilled: Bool?
     }
     var workoutName: String
     var startedAt: Date

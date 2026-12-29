@@ -27,6 +27,8 @@ final class VoiceLogger {
         var reply = ""
         /// 用户该知道的情况，例如没连上 Claude、这次由本机判断
         var warning: String?
+        /// 只是填好了，还没做
+        var isFilled = false
         var text: String { exercise.isEmpty ? detail : "\(exercise) · \(detail)" }
         var answer: String { reply.isEmpty ? text : reply }
     }
@@ -106,6 +108,8 @@ final class VoiceLogger {
     @ObservationIgnored private var asked: (said: String, question: String, at: Date)?
     /// 刚加的或在训练页上选中的、接下来就要做的动作。做完一组之后就能从打勾时间看出来，不用再记着。
     private var focus: (entry: WorkoutEntry, since: Date)?
+    /// 刚按说的填好、还没做的那组
+    @ObservationIgnored private var filled: (set: SetEntry, at: Date)?
     /// 这一轮用的动作名单，不用每听到几个字就重读一遍
     @ObservationIgnored private var interpreter: VoiceInterpreter?
     /// 没在训练时能选的模板、训练日，也是一轮一份
@@ -185,7 +189,8 @@ final class VoiceLogger {
             let interpreter = makeInterpreter()
             self.interpreter = interpreter
             menu = workout == nil && page == nil ? HomeMenu(interpreter) : nil
-            if workout != nil, cloud() == nil { assistant?.prepare() }
+            // 连接放久了会断，趁说话的时候先接通
+            if let cloud = cloud() { if workout != nil || page == nil && cloud.provider.sendsHome == true { cloud.warmUp() } } else if workout != nil { assistant?.prepare() }
             // 必须先有实时活动，系统才允许在后台录音
             show(.init(phase: .listening, text: ""))
             await LiveActivityController.flush()
@@ -245,7 +250,7 @@ final class VoiceLogger {
         limitTask?.cancel()
         limitTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled, round == self?.round { await self?.finish() }
+            if !Task.isCancelled, round == self?.round { self?.finishSoon() }
         }
     }
 
@@ -253,9 +258,12 @@ final class VoiceLogger {
         pauseTask?.cancel()
         pauseTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            if !Task.isCancelled, round == self?.round { await self?.finish() }
+            if !Task.isCancelled, round == self?.round { self?.finishSoon() }
         }
     }
+
+    /// 停顿够了，自己结束。要另开一个任务：finish 先停掉计时，如果就在计时的任务里，后面的请求一发出去就被取消，看着像没连上
+    private func finishSoon() { Task { await finish() } }
 
     func finish() async {
         guard case .listening(let heard) = phase else { return }
@@ -303,6 +311,7 @@ final class VoiceLogger {
             perform(heard)
         } catch {
             guard round == self.round else { return }
+            if error is CancellationError { return cancel() }
             // 等回答时没出声，问题接着留在屏幕上
             if homeQuestion != nil, error as? VoiceError == .silence { askAgain() } else { fail(error as? VoiceError ?? .changed) }
         }
@@ -338,7 +347,7 @@ final class VoiceLogger {
         let texts = [text] + texts.dropFirst()
         var reading = menu.read(texts)
         if reading == nil {
-            reading = await askModel(text, menu, round)
+            reading = try await askModel(text, menu, round)
             guard round == self.round, consent == nil else { return }
         }
         switch reading {
@@ -352,7 +361,7 @@ final class VoiceLogger {
     }
 
     /// 规则和读音都定不下来：选了 Claude 或 GPT 就问它，没选、没同意或没连上就问手机自带的
-    private func askModel(_ text: String, _ menu: HomeMenu, _ round: Int) async -> HomeReading? {
+    private func askModel(_ text: String, _ menu: HomeMenu, _ round: Int) async throws -> HomeReading? {
         if let cloud = cloud() {
             guard let isAllowed = cloud.provider.sendsHome else {
                 askConsent(cloud.provider)
@@ -366,9 +375,7 @@ final class VoiceLogger {
                     return menu.check(pick)
                 } catch {
                     guard round == self.round else { return nil }
-                    let problem = (error as? CloudError ?? .offline).message(cloud.provider)
-                    UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
-                    homeNote = tr("\(problem)，这次由本机判断")
+                    homeNote = tr("\(try problem(error, cloud))，这次由本机判断")
                 }
             }
         }
@@ -504,8 +511,10 @@ final class VoiceLogger {
             return steps.isEmpty ? best.steps : steps + best.steps.filter { switch $0 { case .done, .keepName: true; default: false } }
         } catch {
             guard round == self.round else { return nil }
-            let problem = (error as? CloudError ?? .offline).message(cloud.provider)
-            UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
+            guard let problem = try? problem(error, cloud) else {
+                cancel()
+                return nil
+            }
             homeNote = tr("\(problem)，这次由本机判断")
             return best.steps
         }
@@ -566,7 +575,12 @@ final class VoiceLogger {
 
     /// 听懂之后要做的事，按顺序
     private struct Heard {
-        enum Step { case ready(VoiceAction), command(CloudCommand) }
+        struct Step {
+            enum What { case ready(VoiceAction), command(CloudCommand) }
+            var what: What
+            /// 说了做完才打勾、开始休息，不然只填好
+            var isDone: Bool
+        }
         var text: String
         var steps: [Step]
         var warning: String?
@@ -584,22 +598,43 @@ final class VoiceLogger {
             change = nil
         }
         let question = question
+        // 问过一句时，两句话合起来看有没有说做完
+        let whole = Self.whole(question, text)
+        func isDone(_ said: String) -> Bool { interpreter.logsRightAway || SpokenDone.says(said) }
+        func here() async throws -> [Heard.Step] {
+            let action = try await understandHere(texts, interpreter)
+            return [.init(what: .ready(action), isDone: isDone(whole))]
+        }
         // 刚问过「哪个动作、多重」时，这句是回答，不一定指当前动作
-        if question == nil, let action = interpreter.plain(text) { return Heard(text: text, steps: [.ready(action)]) }
-        guard let cloud = cloud() else { return Heard(text: text, steps: [.ready(try await understandHere(texts, interpreter))]) }
+        if question == nil {
+            if !interpreter.logsRightAway, SpokenDone.saysNotYet(text) { throw VoiceError.nothingAsked(text) }
+            if let action = interpreter.plain(text) { return Heard(text: text, steps: [.init(what: .ready(action), isDone: isDone(text))]) }
+            if let both = interpreter.doneThenNext(text) { return Heard(text: text, steps: [.init(what: .ready(both.done), isDone: true), .init(what: .ready(both.next), isDone: false)]) }
+        }
+        guard let cloud = cloud() else { return Heard(text: text, steps: try await here()) }
         do {
             let commands = try await cloud.commands(prompt(interpreter.spelledOut(text), question, interpreter))
             UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
-            return Heard(text: text, steps: commands.map { .command($0) })
+            return Heard(text: text, steps: zip(commands, interpreter.areDone(commands, in: whole)).map { .init(what: .command($0), isDone: $1) })
         } catch {
             // 连不上时改用本机，要让用户看得出来
-            let problem = (error as? CloudError ?? .offline).message(cloud.provider)
-            UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
+            let problem = try problem(error, cloud)
             if question != nil { throw VoiceError.message(tr("\(problem)，请把整句话再说一次")) }
-            do { return Heard(text: text, steps: [.ready(try await understandHere(texts, interpreter))], warning: tr("\(problem)，这次由本机判断")) } catch VoiceError.notUnderstood, VoiceError.needsCloud {
+            do { return Heard(text: text, steps: try await here(), warning: tr("\(problem)，这次由本机判断")) } catch VoiceError.notUnderstood, VoiceError.needsCloud {
                 throw VoiceError.message(tr("\(problem)，本机没听懂"))
             }
         }
+    }
+
+    /// 回答一个问题时，连上一句一起看
+    private static func whole(_ earlier: CloudPrompt.Earlier?, _ text: String) -> String { [earlier?.said, text].compactMap { $0 }.joined(separator: ", ") }
+
+    /// 没问成：留下原因，返回要说的话。自己取消的不是没连上，照原样抛出去
+    private func problem(_ error: Error, _ cloud: CloudVoice) throws -> String {
+        if error is CancellationError { throw error }
+        let problem = (error as? CloudError ?? .badAnswer).message(cloud.provider)
+        UserDefaults.standard.set(problem, forKey: Pref.voiceProblem)
+        return problem
     }
 
     /// 刚问过的问题。隔太久就不是在回答它了。
@@ -630,8 +665,18 @@ final class VoiceLogger {
         throw interpreter.current == nil ? VoiceError.noExercise : .notUnderstood(text)
     }
 
-    private func makeInterpreter() -> VoiceInterpreter {
-        VoiceInterpreter(workout: workout, current: workout.flatMap(current(in:)), context: container!.mainContext)
+    private func makeInterpreter(logsRightAway: Bool = false) -> VoiceInterpreter {
+        var interpreter = VoiceInterpreter(workout: workout, current: workout.flatMap(current(in:)), context: container!.mainContext)
+        interpreter.logsRightAway = logsRightAway
+        if !logsRightAway { interpreter.justFilled = justFilled }
+        return interpreter
+    }
+
+    /// 填好之后还没做完它，也没做完别的
+    private var justFilled: SetEntry? {
+        guard let workout, let filled, filled.set.modelContext != nil, !filled.set.isDeleted, !filled.set.isCompleted, filled.set.entry?.workout === workout,
+              !workout.completedSets.contains(where: { ($0.completedAt ?? .distantPast) > filled.at }) else { return nil }
+        return filled.set
     }
 
     /// 正在做的动作。训练页显示哪个，说话就记到哪个
@@ -656,31 +701,32 @@ final class VoiceLogger {
     private func perform(_ heard: Heard) {
         if let answer = heard.answer { return answer ? confirm() : decline() }
         closeUndoWindow()
-        let earlier = question
+        let earlier = question, whole = Self.whole(question, heard.text)
         (change, doneToday, asked) = (nil, nil, nil)
         guard !heard.steps.isEmpty else { return fail(.nothingAsked(heard.text)) }
         guard let workout, let context = container?.mainContext, let runner else { return fail(.noWorkout) }
-        let shown = current(in: workout), wasBusy = shown?.sets?.contains { !$0.isCompleted } == true
+        let shown = current(in: workout), focusBefore = focus, logsRightAway = interpreter?.logsRightAway == true, wasBusy = shown?.sets?.contains { !$0.isCompleted } == true
         var outcomes: [VoiceOutcome] = [], editor: PlanEditor?, added: WorkoutEntry?, lastUndo = undoable, didUndo = false, isPartly = false
-        var resting = (rest: timer.current, at: Date())
+        var resting = (rest: timer.current, at: Date()), lastFilled: SetEntry?
         do {
             for step in heard.steps {
-                let action: VoiceAction
-                switch step {
+                var action: VoiceAction
+                switch step.what {
                 case .ready(let ready): action = ready
                 case .command(let command):
                     // 前一步可能换了动作，每一步都按最新的训练来找
-                    let resolver = CloudResolver(interpreter: makeInterpreter(), unit: unit)
+                    let resolver = CloudResolver(interpreter: makeInterpreter(logsRightAway: logsRightAway), unit: unit, said: whole)
                     if command.kind.changesPlan {
                         if editor == nil {
                             guard let program = ProgramService.active(in: context) else { throw VoiceError.noProgram }
-                            editor = PlanEditor(program, resolver: resolver, said: [earlier?.said, heard.text].compactMap { $0 }.joined(separator: ", "))
+                            editor = PlanEditor(program, resolver: resolver, said: whole)
                         }
                         try editor!.apply(command)
                         continue
                     }
                     action = command.kind == .finish ? resolver.interpreter.finishing(heard.text) : try resolver.action(command)
                 }
+                if !step.isDone { action = try filling(action, whole) }
                 if case .undo = action {
                     guard let undo = lastUndo else { throw VoiceError.nothingToUndo }
                     (lastUndo, undoable, didUndo) = (nil, nil, true)
@@ -698,6 +744,16 @@ final class VoiceLogger {
                 if let set = outcome.set, let entry = outcome.entry, case .log(let result, _) = action {
                     let place = (entry === shown ? "" : entry.title) + TrainingFlow.title(set, in: entry)
                     outcome.note.reply = result.sets.count > 1 ? tr("\(place)起，记了 \(outcome.note.detail)") : tr("\(place)，记了 \(outcome.note.detail)")
+                }
+                if let set = outcome.set, let entry = outcome.entry, case .fill(let result, _) = action {
+                    let place = TrainingFlow.title(set, in: entry)
+                    func said(_ place: String) -> String {
+                        outcome.isAdded ? tr("加了\(place)，\(outcome.note.detail)") : result.sets.count > 1 ? tr("\(place)起，改成 \(outcome.note.detail)") : tr("\(place)改成 \(outcome.note.detail)")
+                    }
+                    (outcome.note.reply, outcome.note.detail, outcome.note.isFilled) = (said((entry === shown ? "" : entry.title) + place), said(place), true)
+                    lastFilled = set
+                    // 说了别的动作的重量和次数，就是接下来要做它
+                    if entry !== shown { added = entry }
                 }
                 outcomes.append(outcome)
                 if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { added = entry }
@@ -717,24 +773,28 @@ final class VoiceLogger {
             if let set = TrainingFlow.pending(added) { timer.retitle(added.title, next: TrainingFlow.position(.init(entry: added, set: set))) }
         }
         lastEntry = outcomes.last { $0.entry != nil }?.entry
+        if let lastFilled { filled = (lastFilled, Date()) } else if outcomes.contains(where: { $0.undo != nil }) { filled = nil }
         logCount += 1
         if UIApplication.shared.applicationState == .active { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         let undos = outcomes.compactMap(\.undo)
         // 只是问成绩时，之前那次还能撤销
         if !undos.isEmpty {
             let rest = RestChange(before: resting.rest, start: resting.at, after: timer.current, workout: workout, timer: timer)
-            undoable = {
+            undoable = { [weak self] in
                 // 那一场已经练完存好了，在新的一场里说「撤销」不能改到它
                 guard workout.modelContext != nil, workout.endedAt == nil else { return .refused(.nothingToUndo) }
                 let undone = VoiceUndo(undos.reversed().map { $0() })
                 if case .refused = undone { return undone }
                 rest.undo()
+                // 换到了说的那个动作，撤销时回到原来的
+                if let self, let added, focus?.entry === added { focus = focusBefore }
                 return undone
             }
         } else if didUndo { undoable = nil }
         pending = outcomes.lazy.compactMap(\.commit).last
+        let isFilled = outcomes.allSatisfy(\.note.isFilled)
         var note = outcomes.count == 1 ? outcomes[0].note : Note(exercise: "", detail: outcomes.map(\.note.text).joined(separator: tr("；", "separator")), reply: outcomes.map(\.note.answer).joined(separator: "\n"))
-        note.warning = heard.warning
+        (note.warning, note.isFilled) = (heard.warning, isFilled && !outcomes.isEmpty)
         if let change = editor?.change {
             self.change = change
             doneToday = outcomes.isEmpty ? nil : note
@@ -745,6 +805,25 @@ final class VoiceLogger {
         finish(note, canUndo: !undos.isEmpty)
     }
 
+    /// 没说做完：只填好，不打勾，不开始休息
+    private func filling(_ action: VoiceAction, _ said: String) throws -> VoiceAction {
+        switch action {
+        case .log(let result, let entry):
+            // 没说数，也不是跟刚才一样，没有可以填的
+            guard SpokenSetParser.hasNumber(said) || interpreter?.saysAgain(said) == true else { throw VoiceError.nothingAsked(said) }
+            return .fill(result, entry)
+        case .logNew(let result, let exercise):
+            var sets = result.sets
+            if let kind = result.kind { for i in sets.indices { sets[i].kind = kind } }
+            // 没说几组，就和手动加一样多
+            if sets.count == 1, SpokenSetParser.setCount(said) == nil, let interpreter { sets = Array(repeating: sets[0], count: interpreter.defaultSets(exercise)) }
+            return .add(exercise, plan: sets, startsNow: true, isGuess: false)
+        case .add(let exercise, let plan, false, let isGuess) where interpreter?.saysAdd(said) == false:
+            return .add(exercise, plan: plan, startsNow: true, isGuess: isGuess)
+        default: return action
+        }
+    }
+
     /// 说一声做了什么，能撤销的再问几秒
     private func finish(_ note: Note, canUndo: Bool) {
         let text = [note.detail, note.warning].compactMap { $0 }.joined(separator: " · ")
@@ -753,7 +832,7 @@ final class VoiceLogger {
             return show(.init(phase: .answer, text: text, exercise: note.exercise))
         }
         phase = .logged(note)
-        show(.init(phase: .logged, text: text, exercise: note.exercise, until: Date().addingTimeInterval(undoWindow)))
+        show(.init(phase: .logged, text: text, exercise: note.exercise, until: Date().addingTimeInterval(undoWindow), isFilled: note.isFilled))
         openUndoWindow(note)
     }
 
@@ -810,7 +889,7 @@ final class VoiceLogger {
             if let workout, openWorkout === workout { showSummary(workout) } else { pending() }
         } else {
             // 休息时锁屏上还留着刚才记了什么，只是不再问
-            show(timer.current == nil ? nil : .init(phase: .answer, text: note.detail, exercise: note.exercise))
+            show(timer.current == nil ? nil : .init(phase: .answer, text: note.detail, exercise: note.exercise, isFilled: note.isFilled))
         }
     }
 
@@ -884,7 +963,8 @@ final class VoiceLogger {
     /// Siri 已经把话转成了文字。返回做了什么。
     func handle(_ text: String) async throws -> Note {
         guard workout != nil else { throw VoiceError.noWorkout }
-        interpreter = makeInterpreter()
+        // 明说了要记一组，不用再说做完
+        interpreter = makeInterpreter(logsRightAway: true)
         perform(try await understand([text]))
         switch phase {
         case .logged(let note), .answer(let note): return note
@@ -905,7 +985,7 @@ final class VoiceLogger {
 
     /// 告诉系统可能会听到哪些词，动作名和「每边」这类说法才不容易听错。最多 100 个：训练中训练里的动作排前面，没在训练时模板和训练日的名字排前面。
     static func hints(_ interpreter: VoiceInterpreter, _ menu: HomeMenu?, isDrafting: Bool = false) -> [String] {
-        let phrases = ["公斤", "每边", "组", "八个", "十个", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "加一个动作", "kg", "reps", "each side", "same again"]   // l10n: 要听懂的说法
+        let phrases = ["公斤", "每边", "组", "八个", "十个", "做完了", "完成", "再来一组", "跟刚才一样", "空杆", "热身", "力竭", "加一个动作", "kg", "reps", "done", "each side", "same again"]   // l10n: 要听懂的说法
         let isChinese = SpeechLanguage.current.locale.language.languageCode == .chinese
         func names(_ all: [String]) -> [String] { all.filter { ($0.first?.isASCII == true) != isChinese } }
         let library = interpreter.library.sorted { $0.isFavorite && !$1.isFavorite }.flatMap { names($0.spokenNames) }

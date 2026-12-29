@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-GymGang 是个在 iPhone 上记训练的 App。卧推用的是 20 公斤的杆，做完说句「每边 20 做了 8 个」，就记上了 60 公斤 × 8 次。
+GymGang 是个在 iPhone 上记训练的 App。卧推用的是 20 公斤的杆，做完说句「每边 20 做了 8 个」，就记上了 60 公斤 × 8 次。没说做完，就只填好下一组。
 
 ![从左到右是今天的推日、卧推第 3 组、朋友圈广场和「我的」里的日历](Design/Screenshots/screens-zh.png)
 

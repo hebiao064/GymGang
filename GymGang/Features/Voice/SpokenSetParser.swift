@@ -23,6 +23,8 @@ enum SpokenSetParser {
         var kind: SetKind?
         /// 数字和平时差得远，或者漏说了次数：多等一会儿，或者换一种听写结果
         var isUnsure = false
+        /// 拿不准只是因为没说次数，次数是按计划填的
+        var guessesReps = false
     }
 
     /// 听不出重量、次数，也不是「再来一组」「做完了」时返回 nil
@@ -30,7 +32,10 @@ enum SpokenSetParser {
         var builder = Builder(context: context)
         let (tokens, isOdd) = collapsePerSide(tokens(written(text, context.mode)), context)
         var result = builder.run(quantities(tokens, context))
-        if isOdd { result?.isUnsure = true }
+        if isOdd {
+            result?.isUnsure = true
+            result?.guessesReps = false
+        }
         return result
     }
 
@@ -109,20 +114,31 @@ enum SpokenSetParser {
     }
 
     /// 整句就是「80 公斤 8 个」或「8 个」，没有别的内容
-    static func saysOnlyLoadAndReps(_ text: String) -> Bool {
+    static func saysOnlyLoadAndReps(_ text: String) -> Bool { shape(text).map { ["nunr", "nun", "nr"].contains($0) } ?? false }
+
+    /// 和上面一样，标点和「做」不算，只说了重量也行。allowsBare：「不对，35」这样没说单位的也算
+    static func isOneSet(_ text: String, allowsBare: Bool = false) -> Bool {
+        shape(text, skips: [.pause, .done, .toReps]).map { ["nunr", "nun", "nr", "nu"].contains($0) || allowsBare && $0 == "n" } ?? false
+    }
+
+    /// 数字、单位、次数依次是什么；有听不懂的词就是 nil
+    private static func shape(_ text: String, skips: [Word] = []) -> String? {
         let (tokens, unknown) = scan(text)
         let rest = unknown.replacingOccurrences(of: filler, with: " ", options: [.regularExpression, .caseInsensitive])
-        guard !rest.contains(where: \.isLetter) else { return false }
-        let shape = tokens.map { token in
+        guard !rest.contains(where: \.isLetter) else { return nil }
+        return tokens.map { token in
             switch token {
             case .number: "n"
             case .word(.kg), .word(.jin), .word(.lb): "u"
             case .word(.reps): "r"
+            case .word(let word) where skips.contains(word): ""
             default: "?"
             }
         }.joined()
-        return ["nunr", "nun", "nr"].contains(shape)
     }
+
+    /// 说到的数，不管是什么单位
+    static func numbers(_ text: String) -> [Double] { tokens(written(text, .weightReps)).compactMap { if case .number(let n) = $0 { n } else { nil } } }
 
     /// 除了成绩和「我刚才做了」这类话，还有没有听不懂的词。可能是没认出来的动作名，不能装作没听见。
     static func hasUnknownWords(_ text: String) -> Bool {
@@ -590,7 +606,7 @@ enum SpokenSetParser {
                 items = [current]
             }
             let previous = context.last ?? context.planned
-            var isUnsure = false
+            var isUnsure = false, isStrange = false
             var sets: [SetValues] = []
             for item in items {
                 // 「休息两分钟」里只有时间，不是做了一组
@@ -605,11 +621,11 @@ enum SpokenSetParser {
                 guard set.isFilled(context.mode) else { return nil }
                 // 只说了重量，次数是按计划猜的
                 if context.mode.usesReps, item.reps == nil, item.hasLoad, !isSame { isUnsure = true }
-                if isUnusual(set) { isUnsure = true }
+                if isUnusual(set) { isStrange = true }
                 sets += Array(repeating: set, count: min(20, max(1, item.count ?? 1)))
             }
-            if sets.count > 10 { isUnsure = true }
-            return Result(sets: Array(sets.prefix(20)), kind: kind, isUnsure: isUnsure)
+            if sets.count > 10 { isStrange = true }
+            return Result(sets: Array(sets.prefix(20)), kind: kind, isUnsure: isUnsure || isStrange, guessesReps: isUnsure && !isStrange)
         }
 
         /// 和平时差得远，多半是听错了：18 和 80、15 和 50

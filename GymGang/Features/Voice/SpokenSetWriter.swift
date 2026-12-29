@@ -39,14 +39,16 @@ enum SpokenSetWriter {
         /// 改之前和当时写进去的
         fileprivate struct Change { let set: SetEntry, old: SetValues, new: SetValues }
         /// 说的一组，以及只是跟着它换重量、还没做的组
-        fileprivate struct Logged { let change: Change, isAdded: Bool, date: Date, followers: [Change] }
+        fileprivate struct Logged { let change: Change, isAdded: Bool, date: Date, followers: [Change], isDone: Bool }
         fileprivate let unit: LoadUnit
         fileprivate var logged: [Logged] = []
         var first: SetEntry? { logged.first?.change.set }
+        /// 没有要做的组了，第一组就是新加的
+        var addsFirst: Bool { logged.first?.isAdded == true }
     }
 
-    /// 依次填进还没做的组，不够就加组，并从最后一组开始休息
-    static func write(_ result: SpokenSetParser.Result, to entry: WorkoutEntry, in context: ModelContext, timer: RestTimer, at date: Date = Date()) -> Undo {
+    /// 依次填进还没做的组，不够就加组，并从最后一组开始休息。isDone 为 false 时只填好，不打勾，也不碰休息和秒表
+    static func write(_ result: SpokenSetParser.Result, to entry: WorkoutEntry, in context: ModelContext, timer: RestTimer, at date: Date = Date(), isDone: Bool = true) -> Undo {
         var undo = Undo(unit: LoadUnit(entry))
         var pending = entry.sortedSets.filter { !$0.isCompleted }
         // 说了「热身」就先填计划里的热身组
@@ -61,7 +63,7 @@ enum SpokenSetWriter {
             } else {
                 set = pending.removeFirst()
             }
-            if SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
+            if isDone, SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
             let old = set.values
             var values = said
             values.kind = result.kind ?? old.kind
@@ -76,7 +78,8 @@ enum SpokenSetWriter {
                     followers.append(.init(set: next, old: before, new: next.values))
                 }
             }
-            undo.logged.append(.init(change: .init(set: set, old: old, new: values), isAdded: isAdded, date: date, followers: followers))
+            undo.logged.append(.init(change: .init(set: set, old: old, new: values), isAdded: isAdded, date: date, followers: followers, isDone: isDone))
+            guard isDone else { continue }
             if i == result.sets.count - 1 {
                 WorkoutService.setCompleted(set, true, at: date, timer: timer)
             } else {
@@ -84,6 +87,7 @@ enum SpokenSetWriter {
                 set.completedAt = date
             }
         }
+        if !isDone { try? context.save() }
         return undo
     }
 
@@ -93,7 +97,21 @@ enum SpokenSetWriter {
         var isUndone = false, isKept = false
         for logged in undo.logged.reversed() {
             let set = rebuilt[logged.change.set]
-            if isAlive(set) {
+            if isAlive(set), !logged.isDone {
+                // 只是填好的：后来做完了就留着，自己改过的那几项也留着
+                if set.isCompleted {
+                    isKept = true
+                    continue
+                }
+                if logged.isAdded, let entry = set.entry {
+                    WorkoutService.remove(set, from: entry, in: context)
+                    isUndone = true
+                } else {
+                    let before = set.values, isIntact = restore(set, logged.change, undo.unit)
+                    if isIntact || set.values != before { isUndone = true }
+                    if !isIntact { isKept = true }
+                }
+            } else if isAlive(set) {
                 let isDone = set.isCompleted
                 // 改过数值，或者取消后又重新打了勾。跟着它换的重量也留着。
                 if isDone, set.values != logged.change.new || abs((set.completedAt ?? .distantPast).timeIntervalSince(logged.date)) >= 1 {

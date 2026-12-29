@@ -320,7 +320,7 @@ struct VoicePanel: View {
 
     private var prompt: String {
         if logger.change != nil { return tr("以后的计划这样改？") }
-        return logger.question?.question ?? (logger.isTraining ? tr("说重量和次数") : tr("你说"))
+        return logger.question?.question ?? (logger.isTraining ? tr("说重量和次数，我先填好。说「做完了」才打勾") : tr("你说"))
     }
 
     private var examples: [String] {
@@ -328,10 +328,12 @@ struct VoicePanel: View {
         if logger.question != nil { return [] }
         guard logger.isTraining else { return VoiceHome.examples(in: context) }
         guard let workout = context.activeWorkout, let step = TrainingFlow.next(in: workout), step.entry.mode.usesReps else {
-            return [tr("加深蹲，4 组 8 个")] + (context.activeWorkout.map(TrainingFlow.isAllDone) == true ? [tr("结束训练")] : [])
+            return (context.activeWorkout.flatMap(TrainingFlow.next) == nil ? [] : [tr("做完了", "spoken")]) + [tr("加深蹲，4 组 8 个")] + (context.activeWorkout.map(TrainingFlow.isAllDone) == true ? [tr("结束训练")] : [])
         }
         let load = step.set.weightKg > 0 ? "\(unit.number(step.set.weightKg)) \(spokenUnit) " : ""
-        return [load + tr("\(step.set.reps) 个", "spoken reps"), tr("再来一组"), tr("加深蹲，4 组 8 个")]
+        // 两句摆在一起，看得出说了「做完了」才算完成
+        let set = load + tr("\(step.set.reps) 个", "spoken reps")
+        return [set, tr("\(set)，做完了", "spoken"), tr("加深蹲，4 组 8 个")]
     }
     private var spokenUnit: String { unit == .lb ? tr("磅") : unit == .jin ? tr("斤") : tr("公斤") }
 

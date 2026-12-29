@@ -138,6 +138,47 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(done.count, before + 1)
     }
 
+    /// 只说重量和次数：数字马上变，不打勾、不休息，能撤销；锁屏上也一样。说了「做完了」才算
+    @MainActor
+    func testVoiceFillsWithoutTicking() {
+        let app = launch("-openWorkout", "YES", "-unit", "lb", "-say", "35磅10个|35磅10个|做完了", "-undoSeconds", "10")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let microphone = app.buttons["说一组"], undo = app.buttons["撤销"], rest = app.buttons["跳过休息"]
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'")), before = done.count
+        let filled = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH '组改成 35 lb × 10'")).firstMatch
+        microphone.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 12))
+        XCTAssertTrue(filled.exists)
+        usleep(700_000)
+        snap("voice-fill")
+        XCTAssertFalse(rest.exists, "没做完就不休息")
+        XCTAssertEqual(done.count, before)
+        undo.tap()
+        XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+
+        XCUIDevice.shared.press(.home)
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        usleep(1_500_000)
+        XCUIDevice.shared.press(.home)
+        let lockButton = springboard.buttons["说一组"], lockUndo = springboard.buttons["撤销"]
+        XCTAssertTrue(lockButton.waitForExistence(timeout: wait))
+        tapCard(lockButton)
+        XCTAssertTrue(lockUndo.waitForExistence(timeout: 15))
+        snap("voice-lock-fill")
+        XCTAssertTrue(lockUndo.waitForNonExistence(timeout: 20))
+        app.activate()
+        XCTAssertTrue(microphone.waitForExistence(timeout: wait))
+        XCTAssertFalse(rest.exists)
+        XCTAssertEqual(done.count, before)
+        microphone.tap()
+        XCTAssertTrue(rest.waitForExistence(timeout: 12), "说了做完了才开始休息")
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 20))
+        rest.tap()   // 休息页盖着各组的格子，跳过了才数得到
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        XCTAssertEqual(done.count, before + 1)
+    }
+
     /// 训练页开着时说「结束训练」：等几秒，然后换成总结页
     @MainActor
     func testVoiceFinishesWorkout() {
