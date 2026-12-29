@@ -3,7 +3,6 @@ import Foundation
 import SwiftData
 
 /// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-free YES] [-left 还剩几组没做] [-idle YES 没在训练，模板叫练胸日、练背日] [-screen 名称]`，数据只在内存里。
-/// `-fromTemplate changed`：从写了重量的模板「练胸日」开始，加了一个动作、多做一组、加了重量，都做完了；`same` 是照着模板练完的；`elsewhere` 和 changed 一样，但已经在手表上结束了。
 @MainActor
 enum DemoData {
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -56,6 +55,7 @@ enum DemoData {
         try context.save()
     }
 
+    /// `-fromTemplate changed`：从写了重量的模板「练胸日」开始，加了一个动作、多做一组、加了重量，都做完了；`same` 是照着模板练完的；`elsewhere` 和 changed 一样，但已经在手表上结束了。
     private static func trainFromTemplate(_ mode: String, in context: ModelContext) throws {
         let byKey = context.exercisesByKey()
         guard let routine = try context.fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)])).first, let bench = byKey["bench_press"], let incline = byKey["incline_db_bench"], let raise = byKey["lateral_raise"], let cable = byKey["triceps_pushdown"] else { return }
