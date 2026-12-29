@@ -16,21 +16,27 @@ struct RecordPage: View {
     }
 
     @ViewBuilder private var content: some View {
-        if let rest = training.rest {
+        if let id = training.fixing, let workout = training.workout, let i = workout.entryIndex(ofSet: id), let set = workout.set(id) {
+            panel(workout.entries[i], set, isFixing: true)
+        } else if let rest = training.rest {
             RestPanel(rest: rest)
         } else if let timing = training.timing {
             TimingPanel(timing: timing)
         } else if let entry = training.entry, let set = training.set {
-            // 换组时重建，表冠从新的数值开始
-            SetPanel(entry: entry, set: set, isActive: isVisible && !showSets) {
-                shownEntry = entry.id
-                showSets = true
-            }
-            .id(set.id)
+            panel(entry, set, isFixing: false)
         } else if let workout = training.workout {
             ScrollView { idle(workout).buttonStyle(.bordered).controlSize(.large) }
                 .sheet(isPresented: $picking) { ExercisePicker { training.addExercise($0) } }
         }
+    }
+
+    private func panel(_ entry: WatchEntry, _ set: WatchSet, isFixing: Bool) -> some View {
+        SetPanel(entry: entry, set: set, isFixing: isFixing, isActive: isVisible && !showSets) {
+            shownEntry = entry.id
+            showSets = true
+        }
+        // 换组时重建，表冠从新的数值开始
+        .id(set.id)
     }
 
     @ViewBuilder
@@ -66,6 +72,8 @@ private struct SetPanel: View {
     @Environment(HealthSession.self) private var health
     let entry: WatchEntry
     let set: WatchSet
+    /// 在改已经做完的一组
+    let isFixing: Bool
     let isActive: Bool
     let showSets: () -> Void
     @FocusState private var focus: SetField?
@@ -84,7 +92,7 @@ private struct SetPanel: View {
                     ValueTile(field: field, mode: mode, unit: store.unit, weightStep: store.library.exercise(entry.key)?.step, values: set.values, isActive: isActive, focus: $focus) { value in
                         var v = set.values
                         field.write(value, to: &v, unit: store.unit)
-                        training.setValues(v)
+                        training.setValues(v, forSet: set.id)
                     }
                 }
             }
@@ -93,22 +101,22 @@ private struct SetPanel: View {
                 BarbellView(plates: plates, isPounds: store.unit == .lb).frame(height: 24).padding(.horizontal, 4)
             }
             HStack(spacing: 5) {
-                if !mode.usesReps {
+                if !mode.usesReps, !isFixing {
                     Button { training.startTiming() } label: {
                         Image(systemName: "stopwatch").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).background(.quaternary, in: .capsule)
                     }
                     .accessibilityLabel(tr("开始计时"))
                 }
-                Button { training.complete() } label: {
-                    Label(tr("完成"), systemImage: "checkmark")
+                Button { if isFixing { training.fix(nil) } else { training.complete() } } label: {
+                    Group { if isFixing { Text(tr("改好了")) } else { Label(tr("完成"), systemImage: "checkmark") } }
                         .font(.headline)
-                        .foregroundStyle(Color.onDone)
+                        .foregroundStyle(isFixing ? Color.onBrand : Color.onDone)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(Color.done, in: .capsule)
+                        .background(isFixing ? Color.brand : Color.done, in: .capsule)
                 }
                 .disabled(!set.values.isFilled(mode))
                 .opacity(set.values.isFilled(mode) ? 1 : 0.4)
-                .accessibilityLabel(tr("完成这一组"))
+                .accessibilityLabel(isFixing ? tr("改好了") : tr("完成这一组"))
             }
             .buttonStyle(.plain)
         }
@@ -122,6 +130,7 @@ private struct SetPanel: View {
         let last = previous(mode), position = entry.position(of: set)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if isFixing { Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.done).accessibilityLabel(tr("已完成")) }
                 Text(position.title).font(.title3.bold())
                 Text(position.total).font(.caption2).foregroundStyle(Color.ink2)
                 Spacer(minLength: 0)
@@ -230,7 +239,11 @@ private struct RestPanel: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(tr("休息")).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(tr("休息")).font(.caption).foregroundStyle(.secondary)
+                // 刚做完的那一组，点它就能改
+                if let workout = training.workout, let last = workout.lastDone, let i = workout.entryIndex(ofSet: last.id) { done(last, workout.entries[i]) }
+            }
             Text(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true)
                 .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
                 .lineLimit(1)
@@ -256,6 +269,24 @@ private struct RestPanel: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private func done(_ set: WatchSet, _ entry: WatchEntry) -> some View {
+        let value = set.values.text(entry.trackingMode, unit: store.unit)
+        return Button { training.fix(set.id) } label: {
+            Label("\(entry.title(of: set)) \(value)", systemImage: "checkmark")
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(Color.done)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 8)
+                .frame(minHeight: 28)
+                .background(.quaternary, in: .capsule)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(entry.displayName)\(tr("，"))\(entry.title(of: set))\(tr("，"))\(value)")
+        .accessibilityHint(tr("改这一组"))
     }
 
     private func button(_ title: String, label: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
@@ -345,7 +376,7 @@ private struct EntrySetsView: View {
 
     private func row(_ set: WatchSet, in entry: WatchEntry) -> some View {
         Button {
-            if set.isDone { training.reopen(set.id) } else { training.select(entry: entry.id, set: set.id) }
+            if set.isDone { training.fix(set.id) } else { training.select(entry: entry.id, set: set.id) }
             dismiss()
         } label: {
             HStack {
@@ -360,9 +391,16 @@ private struct EntrySetsView: View {
             }
             .frame(minHeight: 44)
         }
-        .accessibilityHint(set.isDone ? tr("改回未完成并修改") : tr("从这一组继续"))
+        .accessibilityHint(set.isDone ? tr("改这一组") : tr("从这一组继续"))
         .swipeActions {
             if entry.sets.count > 1 { Button(tr("删除"), systemImage: "trash", role: .destructive) { training.removeSet(set.id) } }
+            if set.isDone {
+                Button(tr("这组没做"), systemImage: "arrow.uturn.backward") {
+                    training.reopen(set.id)
+                    dismiss()
+                }
+                .tint(.orange)
+            }
         }
     }
 }

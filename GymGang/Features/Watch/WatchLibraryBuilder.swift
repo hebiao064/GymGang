@@ -40,7 +40,8 @@ enum WatchLibraryBuilder {
         library.exercises = exercises.map { e in
             let key = e.refKey
             let defaultRest = e.effectiveRest(defaults)
-            let last = history.sets[key] ?? (used.contains(key) ? values(e.finishedEntries.first) : [])
+            // 上次用的是另一种单位的片时，和手机一样换成这次装得出来的重量
+            let last = (history.sets[key] ?? (used.contains(key) ? values(e.finishedEntries.first) : [])).map { loadable($0, e, weightUnit) }
             let step = e.step(weightUnit, defaults)
             return WatchExercise(key: key, name: e.name, mode: e.modeRaw, muscle: e.muscle.title, rest: e.defaultRest > 0 ? e.defaultRest : defaultRest, last: last, bar: e.equipment == .barbell ? bar : nil, step: step == standard ? nil : step)
         }
@@ -53,7 +54,7 @@ enum WatchLibraryBuilder {
             plan.items = plan.items.compactMap { item in
                 guard let exercise = byKey[item.key] else { return nil }
                 var item = item
-                item.sets = withWarmupWeights(item.sets, for: exercise, last: last[item.key] ?? [], unit: unit)
+                item.sets = withWarmupWeights(item.sets.map { loadable($0, exercise, unit) }, for: exercise, last: last[item.key] ?? [], unit: unit)
                 return item
             }
             return plan
@@ -76,6 +77,14 @@ enum WatchLibraryBuilder {
             return WatchPlan.Item(key: exercise.refKey, sets: item.planned.sets.map(WatchValues.init), rest: item.restSeconds, note: PlanNote.official(item.note), superset: item.supersetID)
         }
         return WatchPlan(id: routine.id, name: routine.name, items: items)
+    }
+
+    /// 与 WorkoutService 开始训练时一样：上次 60 kg，这次用磅，就带出 135 lb。热身组照写好的来
+    private static func loadable(_ set: WatchValues, _ exercise: Exercise, _ unit: WeightUnit) -> WatchValues {
+        guard exercise.mode.usesReps, !set.isWarmup else { return set }
+        var set = set
+        set.weightKg = TrainingFlow.prefill(set.weightKg, unit: unit, isBarbell: exercise.equipment == .barbell)
+        return set
     }
 
     /// 规则与 WorkoutService 开始训练时相同

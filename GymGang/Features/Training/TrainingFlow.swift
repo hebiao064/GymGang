@@ -112,13 +112,13 @@ enum TrainingFlow {
         }
         try? workout.modelContext?.save()
     }
-    static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
+    nonisolated static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
         let (from, to): (WeightUnit, WeightUnit) = (old == .lb ? .lb : .kg, new == .lb ? .lb : .kg)
         return to.toKg(LoadStep.converted(from.fromKg(kg), toPounds: new == .lb, isBarbell: isBarbell))
     }
 
     /// 上次用的是另一种单位的片：上次 60 kg，这次用磅，就带出 135 lb
-    static func prefill(_ kg: Double, unit: WeightUnit, isBarbell: Bool) -> Double {
+    nonisolated static func prefill(_ kg: Double, unit: WeightUnit, isBarbell: Bool) -> Double {
         func isRound(_ value: Double, _ step: Double) -> Bool { abs(value / step - (value / step).rounded()) < 0.002 }
         let pounds = WeightUnit.lb.fromKg(kg)
         guard kg > 0 else { return kg }

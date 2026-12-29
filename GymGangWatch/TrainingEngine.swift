@@ -29,6 +29,8 @@ final class TrainingEngine {
     private(set) var target: WatchTarget?
     private(set) var rest: Rest?
     private(set) var timing: Timing?
+    /// 正在改的、已经做完的一组。和手机一样直接改数值：勾还在，休息照走，接下来做哪一组也不变
+    private(set) var fixing: String?
     /// 正在看完成页
     var isFinishing = false
     /// 手机的训练在手机上结束了，回到首页时提示一次
@@ -95,8 +97,8 @@ final class TrainingEngine {
 
     // MARK: - 记录
 
-    func setValues(_ values: WatchValues) {
-        guard let id = target?.set, let changed = workout?.setValues(values, forSet: id, at: Date()), !changed.isEmpty else { return }
+    func setValues(_ values: WatchValues, forSet id: String) {
+        guard let changed = workout?.setValues(values, forSet: id, at: Date()), !changed.isEmpty else { return }
         submit(changed)
         save()
     }
@@ -111,11 +113,18 @@ final class TrainingEngine {
         save(now: true)
     }
 
-    /// 把做完的一组改回未完成并定位过去，改好后重新打勾
+    /// 打开做完的一组来改，为空就是改好了
+    func fix(_ id: String?) {
+        fixing = id.flatMap { workout?.set($0)?.isDone == true ? $0 : nil }
+        save(now: true)
+    }
+
+    /// 这组其实没做：改回未完成并定位过去
     func reopen(_ id: String) {
         guard let entry = workout.flatMap({ w in w.entryIndex(ofSet: id).map { w.entries[$0] } }) else { return }
         stopRest()
         stopTiming()
+        fixing = nil
         setDone(false, set: id, at: Date())
         target = WatchTarget(entry: entry.id, set: id)
         save(now: true)
@@ -131,6 +140,7 @@ final class TrainingEngine {
         w.entries[i].isSkipped = false
         workout = w
         stopTiming()
+        fixing = nil
         let next = set ?? w.entries[i].sets.first { !$0.isDone }?.id
         target = WatchTarget(entry: id, set: next)
         save(now: true)
@@ -163,6 +173,7 @@ final class TrainingEngine {
     func removeSet(_ id: String) {
         guard let w = workout, let i = w.entryIndex(ofSet: id), w.entries[i].sets.count > 1 else { return }
         if timing?.set == id { stopTiming() }
+        if fixing == id { fixing = nil }
         workout?.entries[i].sets.removeAll { $0.id == id }
         if w.isFromPhone { store.submit(.remove(set: id), for: w.id, soon: true) }
         if target?.set == id { moveOn(from: w.entries[i].id) }
@@ -332,7 +343,7 @@ final class TrainingEngine {
         alarm?.cancel()
         saveTask?.cancel()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
-        (workout, target, rest, timing) = (nil, nil, nil, nil)
+        (workout, target, rest, timing, fixing) = (nil, nil, nil, nil, nil)
         isFinishing = false
         LocalFiles.remove(Self.file)
     }
@@ -374,6 +385,8 @@ final class TrainingEngine {
         workout = new
         // 正在计时的组在手机上打了勾或被删掉
         if let timing, new.set(timing.set)?.isDone != false { stopTiming() }
+        // 正在改的组在手机上取消了勾或被删掉
+        if let fixing, new.set(fixing)?.isDone != true { self.fixing = nil }
         // 手机上刚打的勾：跟着往下走，并开始休息
         let known = Set(old.doneSets.map(\.id))
         if let latest = new.doneSets.filter({ !known.contains($0.id) }).max(by: { ($0.doneAt ?? .distantPast) < ($1.doneAt ?? .distantPast) }),
@@ -417,5 +430,6 @@ final class TrainingEngine {
         target = workout.next(after: nil)
         if resting { rest = Rest(start: Date().addingTimeInterval(-20), end: Date().addingTimeInterval(70)) }
     }
+    func loadDemo(fixing id: String?) { fixing = id }
     #endif
 }

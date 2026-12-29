@@ -283,6 +283,8 @@ extension WatchWorkout {
     var allSets: [WatchSet] { entries.flatMap(\.sets) }
     var doneSets: [WatchSet] { allSets.filter(\.isDone) }
     var lastDoneAt: Date? { doneSets.compactMap(\.doneAt).max() }
+    /// 刚做完的那一组
+    var lastDone: WatchSet? { doneSets.max { ($0.doneAt ?? .distantPast) < ($1.doneAt ?? .distantPast) } }
     var hasPending: Bool { entries.contains { !$0.isSkipped && $0.sets.contains { !$0.isDone } } }
 
     /// 不含热身组；自重动作加上体重，辅助动作减去辅助重量
@@ -355,7 +357,7 @@ extension WatchWorkout {
 
     // MARK: 修改
 
-    /// 改一组的数值，并带上后面重量相同的同类组，省得每组都转一遍表冠。返回所有变化的组。
+    /// 改一组的数值，并带上后面重量相同的同类组，省得每组都转一遍表冠。改已经做完的组时不影响别的。返回所有变化的组。
     mutating func setValues(_ values: WatchValues, forSet id: String, at now: Date) -> [WatchSet] {
         guard let e = entryIndex(ofSet: id), let s = entries[e].sets.firstIndex(where: { $0.id == id }) else { return [] }
         let old = entries[e].sets[s].values

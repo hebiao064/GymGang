@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|finish|phone|interval]`，不读写本地文件，也不连接手机。
+/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval]`，不读写本地文件，也不连接手机。
 @MainActor
 enum WatchDemo {
     nonisolated static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -39,6 +39,9 @@ enum WatchDemo {
         model.health.loadDemo()
         switch screen {
         case "workout", "rest": model.training.loadDemo(workout, resting: screen == "rest")
+        case "fix":
+            model.training.loadDemo(workout, resting: true)
+            model.training.loadDemo(fixing: workout.lastDone?.id)
         case "finish":
             model.training.loadDemo(workout, resting: false)
             model.training.isFinishing = true

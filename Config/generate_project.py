@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """生成 GymGang.xcodeproj。改 Bundle ID、版本号或新增 target 时改这里再运行：python3 Config/generate_project.py
 注意：会覆盖在 Xcode 里手动改过的工程设置（例如签名 Team，请填到 Config/local.json）。
-加 --local 生成 GymGang-Local.xcodeproj：用免费的个人团队装到自己手机上，编号单独一套，不含手表和 Apple 登录。安装用 Config/install_phone.sh。"""
+加 --local 生成 GymGang-Local.xcodeproj：用免费的个人团队装到自己的手机和手表上，编号单独一套，不含 Apple 登录。安装用 Config/install_phone.sh。
+再加 --no-watch 就不带手表 App：没有手表，或手表暂时签不了时用。"""
 import hashlib, json, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
 BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.9.7", "25", "GymGang"
-LOCAL = "--local" in sys.argv
+LOCAL, NO_WATCH = "--local" in sys.argv, "--no-watch" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
     if not TEAM:
@@ -50,10 +51,12 @@ T = {
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE + ".uitests", "TEST_TARGET_NAME": "GymGang"}),
 }
 if LOCAL:
-    T = {n: T[n] for n in ("GymGang", "GymGangWidgets")}
-    T["GymGang"]["deps"] = ["GymGangWidgets"]
-    T["GymGang"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/Local.entitlements"
-    T["GymGangWidgets"]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/LocalWidgets.entitlements"
+    names = ["GymGang", "GymGangWidgets"] + ([] if NO_WATCH else ["GymGangWatch", "GymGangWatchWidgets"])
+    T = {n: T[n] for n in names}
+    T["GymGang"]["deps"] = [d for d in T["GymGang"]["deps"] if d in T]
+    # 手表和手机要的权限一样，共用这两份
+    for n in names:
+        T[n]["cfg"]["CODE_SIGN_ENTITLEMENTS"] = "Config/Local.entitlements" if T[n]["ext"] == "app" else "Config/LocalWidgets.entitlements"
 q = lambda v: '"' + v.replace('"', '\\"') + '"'
 out = []
 emit = lambda i, body: out.append(f"\t\t{i} = {{ {body} }};")
@@ -143,5 +146,5 @@ def scheme(n, test_targets):
 
 
 scheme("GymGang", [n for n in ("GymGangTests", "GymGangUITests") if n in T])
-if not LOCAL:
+if "GymGangWatch" in T:
     scheme("GymGangWatch", [])

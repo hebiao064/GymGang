@@ -103,6 +103,14 @@ final class WatchTests: XCTestCase {
         v.reps = 5
         XCTAssertEqual(w.setValues(v, forSet: "a2", at: now).map(\.id), ["a2"], "次数只改当前组")
         XCTAssertTrue(w.setValues(v, forSet: "a2", at: now).isEmpty)
+
+        // 改已经做完的组：勾还在，不影响后面的
+        _ = w.setDone(true, forSet: "a2", at: now)
+        XCTAssertEqual(w.lastDone?.id, "a2")
+        v.weightKg = 60
+        XCTAssertEqual(w.setValues(v, forSet: "a2", at: now).map(\.id), ["a2"])
+        XCTAssertEqual(w.set("a2")?.isDone, true)
+        XCTAssertEqual(w.entries[0].sets.map(\.values.weightKg), [50, 60, 55, 55, 70])
     }
 
     func testVolumeAndPrune() {
@@ -163,6 +171,15 @@ final class WatchTests: XCTestCase {
         stale.values.reps = 12
         mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(stale, exercise: "bench_press")), to: workout, in: context)
         XCTAssertEqual(entry.sortedSets[0].reps, 6)
+
+        // 在手表上改做完的组：数值跟着变，勾和做完的时间不动
+        var fixed = try XCTUnwrap(mirror.snapshot(of: workout).set(set.id))
+        fixed.values.reps = 9
+        fixed.changedAt = Date().addingTimeInterval(1)
+        mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(fixed, exercise: "bench_press")), to: workout, in: context)
+        XCTAssertEqual(entry.sortedSets[0].reps, 9)
+        XCTAssertTrue(entry.sortedSets[0].isCompleted)
+        XCTAssertEqual(entry.sortedSets[0].completedAt, set.doneAt)
 
         // 加组后手机快照沿用手表给的 id，再删掉
         let added = WatchSet(id: "from-watch", values: WatchValues(weightKg: 60, reps: 12))
@@ -301,6 +318,29 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(onPhone.sortedEntries.flatMap(\.sortedSets).map(\.weightKg), workout.allSets.map(\.values.weightKg))
         XCTAssertNil(workout.dayID)
         XCTAssertEqual(WatchWorkout(plan: today, library: library).dayID, today.id)
+    }
+
+    /// 上次用公斤、这次用磅：手表上开始的和手机上开始的带出一样的重量
+    func testSwitchingUnitFillsTheSameWeightAsThePhone() throws {
+        let bench = try XCTUnwrap(context.exercisesByKey()["bench_press"]), old = UserDefaults.standard.string(forKey: Pref.unit)
+        defer { UserDefaults.standard.set(old, forKey: Pref.unit) }
+        UserDefaults.standard.set("kg", forKey: Pref.unit)
+        let past = WorkoutService.start(routine: nil, in: context)
+        for set in WorkoutService.add(bench, to: past, sets: 2, in: context).sortedSets { (set.weightKg, set.isCompleted) = (60, true) }
+        WorkoutService.finish(past, in: context)
+        let routine = Routine(name: "推日")
+        context.insert(routine)
+        let item = RoutineItem(order: 0, exercise: bench, sets: 3, reps: 8)
+        context.insert(item)
+        item.routine = routine
+
+        UserDefaults.standard.set("lb", forKey: Pref.unit)
+        defaults.set("lb", forKey: Pref.unit)
+        let library = WatchLibraryBuilder.make(in: context, defaults: defaults)
+        let pounds = WatchWorkout(plan: library.routines[0], library: library).allSets.map { ($0.values.weightKg * 2.2046226218).rounded() }
+        XCTAssertEqual(pounds, [135, 135, 135])
+        let onPhone = WorkoutService.start(routine: routine, in: context).sortedEntries.flatMap(\.sortedSets)
+        XCTAssertEqual(pounds, onPhone.map { ($0.weightKg * 2.2046226218).rounded() })
     }
 
     func testLibraryStaysUnderLimit() throws {
