@@ -9,7 +9,7 @@ struct TrainingView: View {
 
     var body: some View {
         if training.isFinishing, let workout = training.workout {
-            FinishView(workout: workout, forgottenEnd: training.forgottenEnd) { training.finish(at: $0) } resume: { training.isFinishing = false } discard: { training.discard() }
+            FinishView(workout: workout, forgottenEnd: training.forgottenEnd) { training.finish(at: $0, share: $1) } resume: { training.isFinishing = false } discard: { training.discard() }
         } else {
             TabView(selection: $page) {
                 ControlsPage { page = .record }.tag(Page.controls)

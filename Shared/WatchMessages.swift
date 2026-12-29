@@ -121,6 +121,16 @@ struct WatchDay: Codable, Hashable {
     var volumeKg = 0.0
 }
 
+/// 「结束并分享」发到哪里。由手机告诉手表，点了以后原样带回来
+struct WatchShare: Codable, Hashable {
+    /// 与 App 的 MomentScope 同名同值，只会是 public 或 friends
+    var scope: String
+    /// 账号编号的摘要，手机据此认出点过以后有没有换账号
+    var account: String
+
+    var explanation: String { scope == "friends" ? tr("发给朋友") : tr("发到广场，所有人都能看到") }
+}
+
 /// 手机推给手表的资料
 struct WatchLibrary: Codable, Equatable {
     var unit = "kg"
@@ -140,6 +150,8 @@ struct WatchLibrary: Codable, Equatable {
     var missingPlates: String?
     /// 手机上选的界面语言，手表跟着换
     var language: String?
+    /// 练完能分享到哪里。手机没登录时为空，手表上只有「结束」
+    var share: WatchShare?
 
     func exercise(_ key: String) -> WatchExercise? { exercises.first { $0.key == key } }
 
@@ -224,6 +236,8 @@ struct WatchWorkout: Codable, Hashable, Identifiable {
     var heartRate = 0.0
     var healthKitID = ""
     var note = ""
+    /// 点了「结束并分享」才有；点「结束」的为空，不发
+    var share: WatchShare?
     var displayName: String { trName(name) }
 }
 
@@ -423,6 +437,8 @@ struct WatchEdit: Codable, Hashable, Identifiable {
         var calories = 0.0
         var heartRate = 0.0
         var healthKitID = ""
+        /// 点了「结束并分享」才有
+        var share: WatchShare?
     }
     enum Action: Codable, Hashable {
         /// exercise 是动作的 key：训练已在手机上结束时，靠它把这组补回去

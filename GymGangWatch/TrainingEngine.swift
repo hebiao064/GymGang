@@ -33,6 +33,13 @@ final class TrainingEngine {
     private(set) var fixing: String?
     /// 正在看完成页
     var isFinishing = false
+    /// 刚点了「结束并分享」的训练，在首页说一声谁来发
+    struct Shared: Equatable {
+        var id: UUID
+        /// 已经交给 PhoneStore 去送
+        var isSubmitted = false
+    }
+    private(set) var shared: Shared?
     /// 手机的训练在手机上结束了，回到首页时提示一次
     var phoneEnded = false
 
@@ -80,6 +87,7 @@ final class TrainingEngine {
     private func begin(_ new: WatchWorkout) {
         guard workout == nil else { return }
         phoneEnded = false
+        shared = nil
         isFinishing = false
         workout = new
         target = new.next(after: nil)
@@ -306,9 +314,10 @@ final class TrainingEngine {
         return last
     }
 
-    /// 先存进待同步目录，再写健康，最后发给手机
-    func finish(at end: Date = Date()) {
+    /// 先存进待同步目录，再写健康，最后发给手机。share 为空就是只保存；要发的由手机发，手表自己不联网
+    func finish(at end: Date = Date(), share: WatchShare? = nil) {
         guard var done = workout else { return }
+        shared = share.map { _ in Shared(id: done.id) }
         done.endedAt = max(end, done.startedAt)
         done.calories = health.calories
         done.heartRate = health.averageHeartRate
@@ -318,19 +327,23 @@ final class TrainingEngine {
             clear()
             Task {
                 let saved = await health.finish(at: endedAt, id: done.id)
-                store.submit(.finish(.init(endedAt: endedAt, calories: done.calories, heartRate: done.heartRate, healthKitID: saved ? done.id.uuidString : "")), for: done.id, soon: true)
+                store.submit(.finish(.init(endedAt: endedAt, calories: done.calories, heartRate: done.heartRate, healthKitID: saved ? done.id.uuidString : "", share: share)), for: done.id, soon: true)
+                handedOver(done.id)
             }
         } else {
             done = done.pruned
+            done.share = share
             store.keep(done, hold: true)
             clear()
             Task {
                 let saved = await health.finish(at: endedAt, id: done.id)
                 store.release(done.id, healthKitID: saved ? done.id.uuidString : "")
+                handedOver(done.id)
             }
         }
         play(.success)
     }
+    private func handedOver(_ id: UUID) { if shared?.id == id { shared?.isSubmitted = true } }
 
     /// 放弃手表上的训练；对手机的训练只是不再跟随
     func discard() {

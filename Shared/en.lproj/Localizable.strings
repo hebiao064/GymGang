@@ -881,6 +881,7 @@
 "时" = "hr";
 "时长" = "Duration";
 "时长 %@" = "Duration: %@";
+"时长 %@，%@ 组" = "Duration %@, %@ {2|set|sets}";
 "时间" = "Time";
 "时间到" = "Time’s up";
 "时间范围" = "Time range";
@@ -1230,7 +1231,9 @@
 "细分" = "Focus area";
 "绑定 Google" = "Link Google";
 "结束" = "End";
-"结束并保存到手机" = "Save to iPhone";
+"结束，只保存" = "Finish, save only";
+"手机会发到朋友圈" = "Your iPhone will post it to Moments";
+"手机收到后，会发到朋友圈" = "Your iPhone will post it once it gets this workout";
 "结束排序" = "Stop reordering";
 "结束时间" = "End time";
 "结束时间不能晚于现在。" = "End time can’t be in the future.";
@@ -1402,7 +1405,7 @@
 "账号和云端的全部数据会立即删除，无法恢复。这台手机上的记录会保留。" = "Your account and all your data in the cloud will be deleted immediately and can’t be recovered. Records on this iPhone are kept. ";
 "超级组" = "Superset";
 "超级组 %@" = "Superset %@";
-"超级组 · %@ 个动作" = "Superset · %@ {1|exercise|exercises}";
+"超级组 %@ · %@ 个动作" = "Superset %@ · %@ {2|exercise|exercises}";
 "超过 10 次时估算误差较大，建议用 3–8 次的重组来算。" = "Estimates are less accurate above 10 reps. Use a heavy set of 3–8 reps.";
 "距离" = "Distance";
 "距离按 %@ mm 的杠铃片换算。镜头没有正对侧面、手机晃动或圆圈没贴合片沿，都会让结果有偏差。" = "Distances are scaled from a %@ mm plate. Results will be off if the camera isn’t directly side-on, the phone moves, or the circle doesn’t fit the plate’s edge.";
@@ -1806,9 +1809,13 @@
 "最近一个月" = "Last month";
 "最近半年" = "Last 6 months";
 "默认分享给谁" = "Default audience";
-"练完点「结束并分享」才会发，每次都可以换。" = "Workouts are posted only when you tap Finish & share. You can pick a different audience each time.";
+"练完点「结束并分享」才会发，每次都可以换。手表上照这里选的发。" = "Workouts are posted only when you tap Finish & share. You can pick a different audience each time. Your watch uses the one chosen here.";
 "允许看多久以前的" = "How far back friends can see";
 "发到广场的不受影响。" = "Public posts aren’t affected.";
+"发到广场，所有人都能看到" = "Public, everyone can see it";
+"发给朋友" = "Friends only";
+"发到朋友圈" = "Post to Moments";
+"已经发过了，再发会多一条" = "Already posted. Posting again adds another.";
 "朋友圈" = "Moments";
 "重新加载" = "Reload";
 "看%@的朋友圈" = "See %@’s posts";
@@ -1968,7 +1975,7 @@
 "不说了" = "Stop";
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
 "取消##unlike" = "Unlike";
-"登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。点「结束」、什么都没点就离开，或者在手表、锁屏上结束的，都只保存，不会发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成默认只给朋友看，发出去的也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. If you tap Finish, leave without tapping either button, or finish on your watch or the lock screen, the workout is only saved, never posted. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can make friends the default audience, and you can delete posts at any time.";
+"登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。手表上也一样。点「结束」、什么都没点就离开，或者在锁屏上结束的，都只保存，不会发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成默认只给朋友看，发出去的也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. The same goes for your watch. If you tap Finish, leave without tapping either button, or finish on the lock screen, the workout is only saved, never posted. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can make friends the default audience, and you can delete posts at any time.";
 "服务器版本太旧，还没有朋友圈。更新服务器后就能用。" = "This server is too old for Moments. It will work once the server is updated.";
 /* 由谁听懂：Apple 本机、Claude、GPT */
 "由谁听懂" = "Understood by";

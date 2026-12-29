@@ -9,10 +9,13 @@ struct MomentCompose: Identifiable {
     var isEditing = false
     /// 点相机进来的，先打开相册
     var picksPhotos = false
+    /// 从训练记录里发的，发出去后记下来，免得重复
+    var workoutID: UUID?
     /// 朋友在下面说过话，改成广场会把他们的话也公开
     var staysPrivate = false
 
     init(picksPhotos: Bool = false) { self.picksPhotos = picksPhotos }
+    @MainActor init(_ workout: Workout) { (card, workoutID) = (MomentCard(workout, until: workout.endedAt ?? Date()), workout.id) }
     init(_ post: MomentPost) {
         (id, text, card, photos) = (UUID(uuidString: post.id) ?? UUID(), post.text, post.card, post.photos)
         (scope, people, mentions, at, isEditing) = (post.scope, post.people, post.mentions, post.date, true)
@@ -117,6 +120,7 @@ struct MomentComposeView: View {
         guard !compose.isEmpty, !compose.needsPeople else { return }
         guard MomentStore.shared.hasName else { return isNaming = true }
         MomentStore.shared.send(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date()))
+        if let id = compose.workoutID { WorkoutPosts.shared.posted(id) }
         dismiss()
     }
 }

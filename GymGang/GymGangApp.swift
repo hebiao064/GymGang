@@ -167,6 +167,7 @@ struct RootView: View {
                 ProgramService.sync(in: context)
                 resetRest()
                 AccountStore.shared.resume()
+                WatchBridge.shared.sendShares()
                 MomentStore.shared.outbox.send()
                 SharedRoutineStore.shared.refresh()
             }
@@ -193,6 +194,7 @@ struct RootView: View {
         #endif
         SharedRoutineStore.shared.start(context.container)
         AccountStore.shared.start(context.container)
+        WatchBridge.shared.sendShares()
         resetRest()
     }
 

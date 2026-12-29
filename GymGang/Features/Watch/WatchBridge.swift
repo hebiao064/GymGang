@@ -53,6 +53,25 @@ final class WatchBridge {
         WCSession.default.delegate = link
         WCSession.default.activate()
         stateChanged()
+        watchShare()
+    }
+
+    /// 登录、退出、定好名字以后，手表上能不能分享跟着变
+    private func watchShare() {
+        withObservationTracking { _ = WatchShare.current } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.shareChanged()
+                self?.watchShare()
+            }
+        }
+    }
+    func shareChanged() { if let context { push(in: context) } }
+
+    /// 手表上点了分享、还没发的，现在发。被手表在后台唤醒时还没读登录状态，先读出来
+    func sendShares() {
+        guard let container, !FinishFlow.shared.posts.waiting.isEmpty else { return }
+        if UIApplication.shared.applicationState == .background { AccountStore.shared.start(container, syncs: false) }
+        FinishFlow.shared.posts.send(in: container.mainContext)
     }
 
     private func stateChanged() {
@@ -75,9 +94,11 @@ final class WatchBridge {
         if context.hasChanges { try? context.save() }
         syncLive()
         libraryTask?.cancel()
+        let share = WatchShare.current
         libraryTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard !Task.isCancelled else { return }
-            let library = Database.read(container) { WatchLibraryBuilder.make(in: $0) }
+            var library = Database.read(container) { WatchLibraryBuilder.make(in: $0) }
+            library.share = share
             let data = library.packed()
             guard !Task.isCancelled else { return }
             await self?.publish(library, data)
@@ -149,11 +170,16 @@ final class WatchBridge {
         return liveMessage ?? [:]
     }
 
-    private func receive(_ record: WatchWorkout, in context: ModelContext) {
+    func receive(_ record: WatchWorkout, in context: ModelContext) {
         let id = record.id.uuidString
         if !received.contains(id) {
             // 没写成功就不确认，手表会再发
             do { try WatchImport.save(record, in: context) } catch { return }
+            if let share = record.share {
+                // 先记下再确认，这中间退出了也不会漏发
+                FinishFlow.shared.posts.add(record.id, share)
+                send(in: context)
+            }
             #if DEBUG
             // 演示数据只在内存里，不能让手表清掉副本
             if DemoData.isEnabled { return AppEvents.refresh(in: context) }
@@ -168,7 +194,11 @@ final class WatchBridge {
         }
     }
 
-    private func apply(_ edit: WatchEdit, in context: ModelContext) {
+    private func send(in context: ModelContext) {
+        if context === self.context { sendShares() } else { FinishFlow.shared.posts.send(in: context) }
+    }
+
+    func apply(_ edit: WatchEdit, in context: ModelContext) {
         let id = edit.workoutID
         guard let workout = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })))?.first, !FinishFlow.shared.isDiscarding(workout) else { return }
         if case .finish(let result) = edit.action {
@@ -181,17 +211,22 @@ final class WatchBridge {
 
     /// 在手表上结束手机的训练
     private func finish(_ workout: Workout, _ result: WatchEdit.Finish, in context: ModelContext) {
+        if let share = result.share { FinishFlow.shared.posts.add(workout.id, share) }
         guard workout.endedAt == nil else {
-            // 已在手机上结束，只补心率和热量
+            // 已在手机上结束，只补心率和热量。手机上选过的以手机为准，没选过的照手表上点的发
+            let isOpen = FinishFlow.shared.isFinishing(workout)
             fill(workout, result)
             try? context.save()
-            return
+            send(in: context)
+            return closeSummary(of: workout, if: isOpen)
         }
         if FinishFlow.shared.isFinishing(workout) {
             (workout.calories, workout.averageHeartRate) = (0, 0)
-            return fill(workout, result)
+            fill(workout, result)
+            send(in: context)
+            return closeSummary(of: workout, if: true)
         }
-        guard !workout.completedSets.isEmpty else { return }
+        guard !workout.completedSets.isEmpty else { return FinishFlow.shared.posts.drop(workout.id) }
         let showing = session?.presented === workout
         if showing { session?.presented = nil }
         // 可能是被手表在后台唤醒的，保证写完再挂起
@@ -205,10 +240,19 @@ final class WatchBridge {
             restTimer?.stop()
             fill(workout, result)
             WorkoutService.finish(workout, in: context, at: result.endedAt)
+            send(in: context)
+            // 手表上点了「结束并分享」，手机上不用再问
+            let posts = FinishFlow.shared.posts
+            if posts.isWaiting(workout.id) || posts.hasPosted(workout.id) { return }
             // 手机上正看着就在总结页里选；没看着的，回来时再打开总结页
             if !showing || UIApplication.shared.applicationState != .active { FinishFlow.shared.finishedElsewhere(workout) }
             if showing { session?.presented = workout }
         }
+    }
+
+    /// 总结页开着，照手表上点的发完了，就不用再停在那里
+    private func closeSummary(of workout: Workout, if wasOpen: Bool) {
+        if wasOpen, !FinishFlow.shared.isFinishing(workout), session?.presented === workout { session?.presented = nil }
     }
 
     private func fill(_ workout: Workout, _ result: WatchEdit.Finish) {

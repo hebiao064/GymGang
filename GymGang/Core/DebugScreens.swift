@@ -24,7 +24,8 @@ struct DebugScreen: View {
             case "stats": StatsView()
             case "reports": ReportsView()
             case "exercise": if let e = exercises.first(where: { $0.seedKey == UserDefaults.standard.string(forKey: "key") ?? "bench_press" }) { ExerciseDetailView(exercise: e) }
-            case "workoutDetail": if let w = workouts.first { WorkoutDetailView(workout: w) }
+            // 加上 -devLogin 名字 -server 地址，才有「发到朋友圈」
+            case "workoutDetail": if let w = workouts.first { WorkoutDetailView(workout: w).task { if UserDefaults.standard.string(forKey: "devLogin") != nil { AccountStore.shared.start(w.modelContext!.container) } } }
             case "workoutEditor": if let w = workouts.first { WorkoutEditorView(workout: w) }
             case "poster": if let w = workouts.first { SharePosterView(workout: w) }
             case "routine": if let r = routines.first { RoutineEditorView(routine: r) }

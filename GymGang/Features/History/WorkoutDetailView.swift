@@ -21,6 +21,9 @@ struct WorkoutDetailView: View {
     @State private var notice: String?
     @State private var isLeaving = false
     @State private var isRemoved = false
+    @State private var composing: MomentCompose?
+    /// 这次训练在朋友圈里已经有一条了
+    @State private var hasPosted = false
 
     var body: some View {
         // 删除后不能再读取训练对象
@@ -38,6 +41,7 @@ struct WorkoutDetailView: View {
             VStack(spacing: 16) {
                 header(session)
                 actions
+                if canPost { post }
                 if workout.feeling > 0 || !workout.note.isEmpty { feelings }
                 if !records.isEmpty {
                     VStack(alignment: .leading, spacing: 14) {
@@ -71,6 +75,8 @@ struct WorkoutDetailView: View {
         .task(id: version) { await loadRecords() }
         // 手表心率可能晚到，打开详情时补上
         .task { HealthService.shared.updateHeartRate(workout) }
+        .task(id: canPost) { await findPost() }
+        .sheet(item: $composing, onDismiss: { hasPosted = hasPosted || WorkoutPosts.shared.hasPosted(workout.id) }) { MomentComposeView(compose: $0) }
         .sheet(item: $sheet, onDismiss: { version += 1 }) {
             switch $0 {
             case .edit: WorkoutEditorView(workout: workout)
@@ -171,6 +177,39 @@ struct WorkoutDetailView: View {
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(title)
+    }
+
+    // MARK: 发到朋友圈
+
+    /// 手表上练的、以前练的都可以补发。没登录就不显示
+    private var canPost: Bool { AccountConfig.isAvailable && MomentStore.shared.isSignedIn && workout.endedAt != nil && !workout.completedSets.isEmpty }
+
+    private var post: some View {
+        Button { composing = MomentCompose(workout) } label: {
+            HStack(spacing: 14) {
+                Image(systemName: "camera.aperture").font(.title3).frame(width: 24).foregroundStyle(Color.link)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("发到朋友圈")).foregroundStyle(Color.ink)
+                    if hasPosted { Text(tr("已经发过了，再发会多一条")).font(.footnote).foregroundStyle(Color.ink2) }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.sleeve)
+            }
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .surface(radius: 14)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("postWorkout")
+    }
+
+    /// 在总结页或手表上发的，时间就是结束的时间：以前的版本没记下来，去自己的动态里找
+    private func findPost() async {
+        hasPosted = WorkoutPosts.shared.hasPosted(workout.id)
+        guard canPost, !hasPosted, let end = workout.endedAt?.ms, let me = AccountStore.shared.profile?.id, let api = AccountStore.shared.signedIn else { return }
+        let page = try? await api.posts(of: me, before: end + 1000)
+        if page?.posts.contains(where: { $0.card != nil && abs($0.at - end) < 1000 }) == true { hasPosted = true }
     }
 
     private var feelings: some View {

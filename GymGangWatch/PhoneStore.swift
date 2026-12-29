@@ -39,6 +39,8 @@ final class PhoneStore {
         guard let workout = live?.workout, workout.id != hiddenWorkout, !edits.contains(where: { $0.workoutID == workout.id && $0.isFinish }) else { return nil }
         return workout
     }
+    /// 手机还没说收到这次训练
+    func isWaiting(for id: UUID) -> Bool { outbox.contains { $0.id == id } || edits.contains { $0.workoutID == id && $0.isFinish } }
     func hidePhoneWorkout(_ id: UUID) { hiddenWorkout = id }
     var week: WatchGlance.Week { WatchGlance(trained: library.trained, unsynced: outbox).week(at: Date()) }
 

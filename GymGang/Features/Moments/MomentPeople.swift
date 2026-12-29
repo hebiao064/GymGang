@@ -414,7 +414,7 @@ struct MomentSettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 SmallHeader(tr("默认分享给谁"))
                 RowGroup { ForEach([MomentScope.everyone, .friends]) { item in RadioRow(title: item.title, detail: item.explanation, isOn: scope == item) { scope = item } } }
-                Text(tr("练完点「结束并分享」才会发，每次都可以换。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 16).padding(.top, 10)
+                Text(tr("练完点「结束并分享」才会发，每次都可以换。手表上照这里选的发。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 16).padding(.top, 10)
                 ShareRoutinesSetting()
                 if let me = store.me {
                     SmallHeader(tr("允许看多久以前的"))
@@ -425,6 +425,7 @@ struct MomentSettingsView: View {
             .padding(14)
         }
         .pageBackground()
+        .onChange(of: scope) { WatchBridge.shared.shareChanged() }
         .navigationTitle(tr("朋友圈"))
         .navigationBarTitleDisplayMode(.inline)
     }

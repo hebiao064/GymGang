@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped]`，不读写本地文件，也不连接手机。
+/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped] [-share public|friends]`，不读写本地文件，也不连接手机。
 @MainActor
 enum WatchDemo {
     nonisolated static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -30,6 +30,7 @@ enum WatchDemo {
             WatchExercise(key: "plank", name: "平板支撑", mode: "duration", muscle: "核心", rest: 60, last: [WatchValues(seconds: 60)]),
             WatchExercise(key: "treadmill", name: "跑步机", mode: "cardio", muscle: "有氧", rest: 0, last: [WatchValues(seconds: 1200, meters: 3200)]),
         ]
+        library.share = UserDefaults.standard.string(forKey: "share").map { WatchShare(scope: $0, account: "") }
         library.recentKeys = ["bench_press", "plank"]
         let today = WatchWire.calendar.startOfDay(for: Date())
         let items = [

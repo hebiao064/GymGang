@@ -43,6 +43,7 @@ final class FinishFlow {
     @ObservationIgnored var show: ((Workout) -> Bool)?
     // 测试时可以换掉
     @ObservationIgnored lazy var outbox = MomentStore.shared.outbox
+    @ObservationIgnored lazy var posts = WorkoutPosts.shared
     @ObservationIgnored var isSignedIn = { MomentStore.shared.isSignedIn }
     @ObservationIgnored var isInFront = { UIApplication.shared.applicationState == .active }
 
@@ -70,7 +71,8 @@ final class FinishFlow {
         guard !isFinishing(workout), !isDiscarding(workout) else { return }
         try? workout.modelContext?.save()
         LiveActivityController.end()
-        draft = Draft(workoutID: workout.id, endedAt: date, scope: MomentPref.scope, card: MomentCard(workout, until: date))
+        // 动态和训练用同一个编号：手机和手表都点了，也还是同一条
+        draft = Draft(workoutID: workout.id, postID: workout.id, endedAt: date, scope: MomentPref.scope, card: MomentCard(workout, until: date))
     }
 
     /// 接着练：什么都没保存，也不会发
@@ -85,10 +87,12 @@ final class FinishFlow {
     func complete(_ workout: Workout, in context: ModelContext, _ ending: Ending) {
         guard let draft, isFinishing(workout) else { return }
         end(workout, draft, in: context)
-        let posts = ending == .share && isSignedIn()
-        close(draft, keepsPhotos: posts)
-        guard posts else { return }
+        let shares = ending == .share && isSignedIn()
+        close(draft, keepsPhotos: shares)
+        if ending == .save { posts.ended(workout.id) }
+        guard shares else { return }
         outbox.add(.init(id: draft.postID, text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines), card: draft.card, scope: draft.scope ?? MomentPref.scope, photos: draft.photos, at: min(draft.endedAt, Date())))
+        posts.posted(workout.id)
     }
 
     private func end(_ workout: Workout, _ draft: Draft, in context: ModelContext) {

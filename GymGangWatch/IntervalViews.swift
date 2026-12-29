@@ -65,7 +65,7 @@ struct IntervalRunView: View {
 
     var body: some View {
         if let record = interval.record {
-            FinishView(workout: record) { _ in interval.keep() } discard: { interval.discard() }
+            FinishView(workout: record) { _, _ in interval.keep() } discard: { interval.discard() }
         } else if let run = interval.run, let position = interval.position {
             let phase = position.phase
             VStack(spacing: 4) {

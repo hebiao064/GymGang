@@ -12,6 +12,11 @@ struct HomeView: View {
                 if store.needsUpdate {
                     Label(tr("手机上的 GymGang 版本更新，请先更新手表 App"), systemImage: "exclamationmark.arrow.circlepath").font(.footnote)
                 }
+                if let shared = training.shared {
+                    // 真的发没发出去要看手机，这里只说谁来发
+                    let isReceived = shared.isSubmitted && !store.isWaiting(for: shared.id)
+                    Label(isReceived ? tr("手机会发到朋友圈") : tr("手机收到后，会发到朋友圈"), systemImage: "iphone").font(.footnote)
+                }
                 if let phone = store.phoneWorkout { phoneSection(phone) }
                 planSection(context.date)
                 Section {
