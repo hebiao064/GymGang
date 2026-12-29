@@ -5,9 +5,11 @@ import SwiftUI
 extension MomentMove {
     init(_ exercise: MomentExercise) {
         let warmups = exercise.sets.count(where: \.isWarmup)
-        self.init(key: exercise.key, name: exercise.name, equipment: exercise.equipment, mode: exercise.mode, sets: exercise.sets.count - warmups, warmupSets: warmups)
+        self.init(key: exercise.key, name: exercise.name, equipment: exercise.equipment, mode: exercise.mode, superset: exercise.superset, sets: exercise.sets.count - warmups, warmupSets: warmups)
     }
     var total: Int { sets + warmupSets }
+    /// 给 SupersetRule 用，不是超级组的是空的
+    var supersetID: String { superset.map { $0 > 0 ? "\($0)" : "" } ?? "" }
     /// 「热身 2 组 + 3 组」
     var setsText: String { warmupSets == 0 ? tr("\(sets) 组") : sets == 0 ? tr("热身 \(warmupSets) 组") : tr("热身 \(warmupSets) 组 + ") + tr("\(sets) 组") }
     /// 热身的暗一点
@@ -19,31 +21,49 @@ extension MomentMove {
 extension MomentCard {
     /// 练了哪些动作，一共几个。本机有明细就从明细数，没有就用列表带来的；都没有的是以前发的动态，或者服务器还没更新
     var listed: (moves: [MomentMove], count: Int)? {
-        let all = exercises?.map(MomentMove.init) ?? moves ?? []
+        let all = exercises.map { zip($0, SetBars.levels($0)).map { exercise, bars in var move = MomentMove(exercise); move.bars = bars; return move } } ?? moves ?? []
         return all.isEmpty ? nil : (all, max(all.count, exercises == nil ? moveCount ?? 0 : 0))
     }
 }
 
 /// 卡片上的格子怎么排：每行都排满，前面的动作大一点，最多两行 8 格。放不下时最后一格写还有几个
 struct MomentGrid: Equatable {
+    /// 一行里挨着的同一个超级组，占第几格到第几格。startsBefore、continues 是上一行、下一行或「还有几个」里还有它的动作
+    struct Superset: Equatable { var letter: String, cells: ClosedRange<Int>, startsBefore = false, continues = false }
     var rows: [[MomentMove]], more: Int
+    /// 和 rows 一一对应
+    var supersets: [[Superset]] = []
 
-    init(_ moves: [MomentMove], count: Int, limit: Int = 8, rows: (Int) -> [Int] = Self.rows) {
+    init(_ moves: [MomentMove], count: Int, limit: Int = 8, rows: (Int) -> [[Int]] = Self.rows) {
         let fits = count <= limit && moves.count >= count, shown = Array(fits ? moves : Array(moves.prefix(limit - 1)))
         more = count - shown.count
-        var rest = shown[...]
-        self.rows = rows(shown.count + (more > 0 ? 1 : 0)).map { n in
-            defer { rest = rest.dropFirst(n) }
-            return Array(rest.prefix(n))
+        // 能不把一个超级组拆到两行就不拆
+        let ids = moves.map(\.supersetID), ways = rows(shown.count + (more > 0 ? 1 : 0))
+        let way = ways.first { $0.count < 2 || $0[0] >= shown.count || ids[$0[0]].isEmpty || ids[$0[0]] != ids[$0[0] - 1] } ?? ways[0]
+        let letters = SupersetRule.letters(ids)
+        var start = 0
+        self.rows = []
+        for n in way {
+            let end = min(start + n, shown.count)
+            self.rows.append(Array(shown[start..<end]))
+            supersets.append((start..<end).reduce(into: []) { found, i in
+                guard let letter = letters[ids[i]] else { return }
+                if let last = found.last, last.letter == letter, last.cells.upperBound == i - start - 1 { found[found.count - 1].cells = last.cells.lowerBound...(i - start) } else {
+                    found.append(Superset(letter: letter, cells: (i - start)...(i - start), startsBefore: i == start && i > 0 && ids[i - 1] == ids[i]))
+                }
+                found[found.count - 1].continues = i == end - 1 && end < ids.count && ids[end] == ids[i]
+            })
+            start = end
         }
     }
-    static func rows(_ cells: Int) -> [Int] {
+    /// 几格怎么分成两行，前面的优先
+    static func rows(_ cells: Int) -> [[Int]] {
         switch cells {
-        case ...4: [cells]
-        case 5: [2, 3]
-        case 6: [3, 3]
-        case 7: [3, 4]
-        default: [4, 4]
+        case ...4: [[cells]]
+        case 5: [[2, 3], [3, 2]]
+        case 6: [[3, 3], [2, 4], [4, 2]]
+        case 7: [[3, 4], [4, 3]]
+        default: [[4, 4]]
         }
     }
 }
@@ -52,25 +72,20 @@ struct MomentGrid: Equatable {
 struct MomentMovesCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let card: MomentCard, moves: [MomentMove], count: Int
-    var isCompact = false
+    /// 写动态时右上角有个叉，要让开
+    var isCompact = false, leavesCorner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if typeSize.isAccessibilitySize { list } else {
                 let grid = MomentGrid(moves, count: count)
-                VStack(spacing: 8) { ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in line(row, more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1) } }
+                VStack(spacing: 8) { ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in line(row, grid.supersets[i], more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1).padding(.top, i > 0 && !grid.supersets[i].isEmpty ? 3 : 0) } }
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            Surface(color: .fill2, radius: 18)
-                .overlay(alignment: .topTrailing) { BigPlate().frame(width: 150, height: 150).offset(x: 34, y: -52) }
-                .clipShape(.rect(cornerRadius: 18))
-                .shadow(color: .cardShadow, radius: 8, y: 5)
-        }
-        // 露在外面的半片杠铃片不算
+        .background { Surface(color: .fill2, radius: 18) }
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.spoken(moves, count: count))
@@ -79,24 +94,42 @@ struct MomentMovesCard: View {
     private var header: some View {
         let title = Text(trName(card.name)).font(.callout.weight(.semibold)).foregroundStyle(Color.ink)
         let stats = Text(.numerals("\(tr("\(card.sets) 组")) · \(PlanText.seconds(max(60, card.seconds / 60 * 60)))", size: 17, unit: .footnote))
+        let one = HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1), two = VStack(alignment: .leading, spacing: 1) { title; stats }
+        // 字很大时不画柱子
+        let bars = typeSize.isAccessibilitySize ? 0 : SetBars.narrowest(SetBars.levels(moves))
+        // 写成一行就放不下柱子的，写成两行；两行也放不下就不画
         return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1)
-            VStack(alignment: .leading, spacing: 1) { title; stats }
+            beside(one, bars)
+            beside(two, bars)
+            beside(one, 0)
+            beside(two, 0)
         }
         .padding(.leading, 2)
-        .padding(.trailing, 28) // 发表页右上角有个叉
+        .padding(.trailing, leavesCorner ? 28 : 0)
+    }
+
+    /// 柱子只用字右边剩下的地方，立在下面动作图的上沿，不撑高这一行
+    private func beside(_ text: some View, _ bars: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: bars > 0 ? 12 : 0) {
+            text.layoutPriority(1)
+            Color.clear.frame(minWidth: bars, idealWidth: bars, maxWidth: .infinity).frame(height: 0).overlay(alignment: .bottom) {
+                if bars > 0 { SetBarsView(moves).frame(height: 36).offset(y: 10) }
+            }
+        }
     }
 
     // MARK: 格子
 
-    private func line(_ row: [MomentMove], more: Int, isOnly: Bool) -> some View {
+    private func line(_ row: [MomentMove], _ supersets: [MomentGrid.Superset], more: Int, isOnly: Bool) -> some View {
         let columns = row.count + (more > 0 ? 1 : 0), size = figure(columns, isOnly: isOnly), most = row.max { $0.total < $1.total }
         // 名称放不下就把长的断成两行，先断最长的；还放不下这一行就都不写，只留图和组数
         return VStack(spacing: 0) {
             EqualColumns {
-                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move) }
+                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move, top: supersets.isEmpty ? 5 : 10) }
                 if more > 0 { rest(more) }
             }
+            .background { SupersetLinks(supersets: supersets, columns: columns, isFill: true) }
+            .overlay { SupersetLinks(supersets: supersets, columns: columns) }
             ViewThatFits(in: .horizontal) {
                 names(row, columns) { $0 }
                 names(row, columns) { Self.length($0) > 8 ? Self.twoLines($0) : $0 }
@@ -108,8 +141,8 @@ struct MomentMovesCard: View {
         }
     }
 
-    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有
-    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove) -> some View {
+    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有。有超级组的一行图往下挪一点，给边上的字让开
+    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove, top: CGFloat) -> some View {
         VStack(spacing: 2) {
             ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: size.width, height: size.height).frame(minWidth: 0, maxWidth: .infinity)
             ViewThatFits(in: .horizontal) {
@@ -120,7 +153,7 @@ struct MomentMovesCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 5).padding(.bottom, 6).padding(.horizontal, 7)
+        .padding(.top, top).padding(.bottom, 6).padding(.horizontal, 7)
         .background(Color.well, in: .rect(cornerRadius: 12))
     }
     private func strip(_ move: MomentMove, dot: CGFloat, spacing: CGFloat) -> some View {
@@ -174,14 +207,22 @@ struct MomentMovesCard: View {
 
     /// 格子里写不下，一行一个，最多 3 行，免得一条就占满一屏
     private var list: some View {
-        let grid = MomentGrid(moves, count: count, limit: 3) { [$0] }
+        let grid = MomentGrid(moves, count: count, limit: 3) { [[$0]] }, letters = SupersetRule.letters(moves.map(\.supersetID))
         return VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array(grid.rows.joined().enumerated()), id: \.offset) { _, move in
+            ForEach(Array(grid.rows.joined().enumerated()), id: \.offset) { i, move in
                 HStack(spacing: 12) {
                     ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: 64, height: 50).padding(.vertical, 5).background(Color.well, in: .rect(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(trName(move.name)).font(.footnote).foregroundStyle(Color.ink)
                         Text(.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2))
+                        if let letter = letters[move.supersetID] { Text(tr("超级组 \(letter)")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onPale) }
+                    }
+                }
+                // 同一个超级组的左边连成一条竖线
+                .padding(.leading, grid.supersets[0].isEmpty ? 0 : 12)
+                .overlay(alignment: .leading) {
+                    if let superset = grid.supersets[0].first(where: { $0.cells.contains(i) }) {
+                        Rectangle().fill(SupersetLinks.line).frame(width: 3).padding(.bottom, i < superset.cells.upperBound || superset.continues ? -10 : 0)
                     }
                 }
             }
@@ -193,7 +234,8 @@ struct MomentMovesCard: View {
 extension MomentCard {
     /// 读屏念的：训练、总数，再逐个念动作和组数
     func spoken(_ moves: [MomentMove], count: Int) -> String {
-        ([trName(name), tr("\(sets) 组"), PlanText.seconds(max(60, seconds / 60 * 60))] + moves.map { "\(trName($0.name)) \($0.setsText)" } + (count > moves.count ? [tr("还有 \(count - moves.count) 个动作")] : []))
+        let letters = SupersetRule.letters(moves.map(\.supersetID))
+        return ([trName(name), tr("\(sets) 组"), PlanText.seconds(max(60, seconds / 60 * 60))] + moves.map { [letters[$0.supersetID].map { tr("超级组 \($0)") } ?? "", trName($0.name), $0.setsText].filter { !$0.isEmpty }.joined(separator: " ") } + (count > moves.count ? [tr("还有 \(count - moves.count) 个动作")] : []))
             .filter { !$0.isEmpty }.joined(separator: tr("、"))
     }
 }
@@ -208,6 +250,76 @@ extension AttributedString {
             piece.foregroundColor = isNumber ? color : .ink2
             result += piece
         }
+    }
+}
+
+/// 把一行里同一个超级组的格子连成一块，外面一圈描边，边上写「超级组 A」。拆到下一行或收进「+N」的那一边不封口，线伸到边上
+private struct SupersetLinks: View {
+    static let line = Color.onPale.opacity(0.55)
+    let supersets: [MomentGrid.Superset], columns: Int
+    /// 垫在格子下面、填满中间空隙的那一层
+    var isFill = false
+    private let gap: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = (proxy.size.width - gap * CGFloat(columns - 1)) / CGFloat(max(1, columns))
+            ForEach(Array(supersets.enumerated()), id: \.offset) { _, superset in
+                let cells = superset.cells, x = (width + gap) * CGFloat(cells.lowerBound), span = (width + gap) * CGFloat(cells.count) - gap
+                // 伸到旁边「+N」的格子，或者卡片的边上
+                let left: CGFloat = superset.startsBefore ? 12 : 0, right: CGFloat = superset.continues ? cells.upperBound == columns - 1 ? 12 : gap : 0
+                let shape = SupersetRing(opensLeft: superset.startsBefore, opensRight: superset.continues)
+                Group { if !isFill { shape.stroke(Self.line, lineWidth: 1.5) } else if superset.startsBefore, superset.continues { Color.well } else { shape.fill(Color.well) } }
+                    .frame(width: span + left + right, height: proxy.size.height)
+                    .offset(x: x - left)
+                // 两格以上的写在第一条缝上，不挡人偶。大半在格子里，少挡上面立着的柱子
+                if !isFill { SupersetTag(letter: superset.letter).frame(width: cells.count > 1 ? nil : width).position(x: cells.count > 1 ? x + width + gap / 2 : x + width / 2, y: 2) }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// 圆角框，可以有一边不封口
+private struct SupersetRing: Shape {
+    var opensLeft = false, opensRight = false
+    func path(in rect: CGRect) -> Path {
+        let r = min(12, rect.height / 2)
+        guard opensLeft || opensRight else { return Path(roundedRect: rect, cornerRadius: r) }
+        var path = Path()
+        if opensLeft, opensRight {
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY)); path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.move(to: CGPoint(x: rect.maxX, y: rect.maxY)); path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+            return path
+        }
+        // 从开口那边的上角画到下角
+        let (open, closed) = opensLeft ? (rect.minX, rect.maxX) : (rect.maxX, rect.minX)
+        path.move(to: CGPoint(x: open, y: rect.minY))
+        path.addArc(tangent1End: CGPoint(x: closed, y: rect.minY), tangent2End: CGPoint(x: closed, y: rect.maxY), radius: r)
+        path.addArc(tangent1End: CGPoint(x: closed, y: rect.maxY), tangent2End: CGPoint(x: open, y: rect.maxY), radius: r)
+        path.addLine(to: CGPoint(x: open, y: rect.maxY))
+        return path
+    }
+}
+
+/// 压在描边上的小字，窄的格子里只写字母
+private struct SupersetTag: View {
+    let letter: String
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(tr("超级组 \(letter)")).padding(.horizontal, 5)
+            HStack(spacing: 2) { Image(systemName: "link"); Text(letter) }.padding(.horizontal, 5)
+        }
+        .font(.caption2.weight(.semibold))
+        .lineLimit(1)
+        .foregroundStyle(Color.onPale)
+        .padding(.vertical, 1)
+        .background(Color.pale, in: .rect(cornerRadius: 6))
+        // 一圈卡片的底色，和柱子、描边隔开
+        .padding(1.5)
+        .background(Color.fill2, in: .rect(cornerRadius: 7.5))
+        .fixedSize(horizontal: false, vertical: true)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 

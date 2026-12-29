@@ -3,12 +3,17 @@ import SwiftUI
 
 // 动态里的训练明细：每个动作做了几组，每组多重、几次。
 
+extension Workout {
+    /// 做过的动作，按训练顺序；同一个超级组的放在一起，只有一个动作做了的不算超级组。总结页和发出去的动态都按这个来
+    var doneGroups: [[WorkoutEntry]] { HistoryMath.grouped(sortedEntries.filter { ($0.sets ?? []).contains(where: \.isCompleted) }, id: \.supersetID) }
+}
+
 extension MomentExercise {
     /// 做完的每一组，按训练顺序。没做的组、备注、感受都不带；离谱的数先收进服务器的范围，一个数不对不至于整条发不出去
     @MainActor static func list(_ workout: Workout) -> [MomentExercise]? {
         func number(_ value: Double, _ limit: Double) -> Double { value.isFinite ? min(max(0, value), limit) : 0 }
-        var room = 300
-        let all = workout.sortedEntries.compactMap { entry -> MomentExercise? in
+        var room = 300, places = 50, superset = 0
+        func make(_ entry: WorkoutEntry) -> MomentExercise? {
             let mode = entry.mode, done = entry.sortedSets.filter(\.isCompleted).prefix(min(room, 100))
             guard !done.isEmpty else { return nil }
             room -= done.count
@@ -19,7 +24,16 @@ extension MomentExercise {
                           distanceMeters: mode == .cardio ? number(set.distanceMeters, 1_000_000) : 0, isWarmup: set.kind == .warmup)
             })
         }
-        return all.isEmpty ? nil : Array(all.prefix(50))
+        let all = workout.doneGroups.flatMap { group in
+            var members = Array(group.compactMap(make).prefix(places))
+            places -= members.count
+            if members.count > 1 {
+                superset += 1
+                for i in members.indices { members[i].superset = superset }
+            }
+            return members
+        }
+        return all.isEmpty ? nil : all
     }
 
     var gear: Equipment { Equipment(rawValue: equipment) ?? .other }
@@ -65,13 +79,19 @@ struct MomentDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
             if let exercises = card.exercises {
-                ForEach(Array(exercises.enumerated()), id: \.offset) { _, exercise in
-                    // 对方自己建的动作，和这个版本还没有的动作，只看名称
-                    if PlanMath.catalog[exercise.key] != nil {
-                        Button { open(.exercise(exercise.key)) } label: { row(exercise, canOpen: true) }.buttonStyle(.plain).accessibilityHint(tr("查看动作详情"))
-                    } else { row(exercise, canOpen: false).accessibilityElement(children: .combine) }
+                let groups = HistoryMath.grouped(exercises) { MomentMove($0).supersetID }, letters = SupersetRule.letters(exercises.map { MomentMove($0).supersetID })
+                ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                    if group.count > 1, let letter = letters[MomentMove(group[0]).supersetID] {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SupersetTitle(letter: letter, count: group.count)
+                            ForEach(Array(group.enumerated()), id: \.offset) { i, exercise in
+                                if i > 0 { Divider() }
+                                link(exercise)
+                            }
+                        }
+                        .card(padding: 12)
+                    } else { link(group[0], isAlone: true) }
                 }
-                .accessibilityIdentifier("momentExercise")
             } else if card.hasExercises == true, let loading {
                 HStack(spacing: 10) {
                     if loading.isLoading { ProgressView(); Text(tr("正在读取…")) } else {
@@ -87,6 +107,19 @@ struct MomentDetail: View {
             }
         }
         .foregroundStyle(Color.ink)
+    }
+
+    /// 对方自己建的动作，和这个版本还没有的动作，只看名称。isAlone 时自己是一张卡片，不在超级组里
+    @ViewBuilder private func link(_ exercise: MomentExercise, isAlone: Bool = false) -> some View {
+        Group {
+            if PlanMath.catalog[exercise.key] != nil {
+                Button { open(.exercise(exercise.key)) } label: { card(row(exercise, canOpen: true), if: isAlone) }.buttonStyle(.plain).accessibilityHint(tr("查看动作详情"))
+            } else { card(row(exercise, canOpen: false), if: isAlone).accessibilityElement(children: .combine) }
+        }
+        .accessibilityIdentifier("momentExercise")
+    }
+    @ViewBuilder private func card(_ row: some View, if isAlone: Bool) -> some View {
+        if isAlone { row.card(padding: 12).contentShape(.rect) } else { row.contentShape(.rect) }
     }
 
     private func row(_ exercise: MomentExercise, canOpen: Bool) -> some View {
@@ -109,8 +142,6 @@ struct MomentDetail: View {
                 VStack(alignment: .leading, spacing: 5) { ForEach(Array(card.rows(exercise, unit).enumerated()), id: \.offset) { _, row in line(row) } }
             }
         }
-        .card(padding: 12)
-        .contentShape(.rect)
     }
 
     /// 「80 kg × 5　3 组 ▪▪▪」，一个点就是一组
@@ -126,6 +157,14 @@ struct MomentDetail: View {
         }
     }
     private func styled(_ row: MomentCard.SetRow) -> AttributedString { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }
+}
+
+/// 超级组上面的小标题
+struct SupersetTitle: View {
+    let letter: String, count: Int
+    var body: some View {
+        Label(SupersetRule.title(letter, count: count), systemImage: "link").font(.caption.weight(.semibold)).foregroundStyle(Color.link).accessibilityAddTraits(.isHeader)
+    }
 }
 
 /// 发动态的地方说明会带上什么

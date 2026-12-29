@@ -32,11 +32,11 @@ extension MomentCard {
 /// 动态里的训练。列表里是练了哪些动作、各做了几组；详情页，还有没带动作清单的旧动态，是主项最重的一组
 struct MomentCardView: View {
     let card: MomentCard
-    var isCompact = false, isDetail = false
+    var isCompact = false, isDetail = false, leavesCorner = false
 
     var body: some View {
         if !isDetail, let listed = card.listed {
-            if listed.count > 1 { MomentMovesCard(card: card, moves: listed.moves, count: listed.count, isCompact: isCompact) } else { MomentLiftCard(card: card, isCompact: isCompact, only: listed.moves[0]) }
+            if listed.count > 1 { MomentMovesCard(card: card, moves: listed.moves, count: listed.count, isCompact: isCompact, leavesCorner: leavesCorner) } else { MomentLiftCard(card: card, isCompact: isCompact, only: listed.moves[0]) }
         } else { MomentLiftCard(card: card, isCompact: isCompact) }
     }
 }
@@ -50,7 +50,7 @@ struct MomentLiftCard: View {
 
     var body: some View {
         let big = headline, dots = only?.dots ?? Array(repeating: .past, count: card.sets)
-        StageCard(subject: MotionSubject(key: only?.key ?? card.liftKey), load: only?.gear ?? (card.tracking.usesReps ? card.load(unit) : nil), figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146) {
+        StageCard(subject: MotionSubject(key: only?.key ?? card.liftKey), load: only?.gear ?? (card.tracking.usesReps ? card.load(unit) : nil), figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146, showsPlate: false) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(tr("\(trName(card.name))，\(PlanText.seconds(max(60, card.seconds / 60 * 60)))")).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -63,7 +63,7 @@ struct MomentLiftCard: View {
             }
             .frame(maxWidth: isCompact ? 150 : 200, alignment: .leading)
         }
-        // 伸到外面的人偶和杠铃片不算
+        // 伸到外面的人偶不算
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(only.map { card.spoken([$0], count: 1) } ?? tr("\(trName(card.name))，\(card.line(unit))"))

@@ -48,6 +48,9 @@ enum SupersetRule {
         return result
     }
 
+    /// 总结页、历史和动态里都用它：「超级组 A · 2 个动作」
+    static func title(_ letter: String, count: Int) -> String { tr("超级组 \(letter) · \(count) 个动作") }
+
     /// 新的排列顺序：把同组动作集中到组内第一个动作之后，其余相对顺序不变
     static func gathered(_ ids: [String], group: String) -> [Int] {
         let members = ids.indices.filter { ids[$0] == group }

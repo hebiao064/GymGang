@@ -34,6 +34,9 @@ extension Color {
     static let onTrained = tone(0x2A1300, 0x3A1D00, 0x3A1D00)
     /// 热身组，比正式组淡
     static let warmup = pick(Color(hex: 0xDA6600).opacity(0.55), Color(hex: 0xFF9F2E).opacity(0.45), Color(hex: 0xFF9F2E).opacity(0.45))
+    /// 动态卡片标题右边的柱子，一组一根。和小点一个颜色，调淡了，不抢标题和动作图
+    static let setBar = pick(Color(hex: 0xDA6600).opacity(0.45), Color(hex: 0xFF9F2E).opacity(0.55), Color(hex: 0xFF9F2E).opacity(0.55))
+    static let setBarWarmup = pick(Color(hex: 0xDA6600).opacity(0.22), Color(hex: 0xFF9F2E).opacity(0.27), Color(hex: 0xFF9F2E).opacity(0.27))
     /// 新纪录
     static let gold = tone(0xB88200, 0xF2C94C, 0xF2C94C)
     static let onGold = tone(0x1C1300, 0x2E2200, 0x2E2200)

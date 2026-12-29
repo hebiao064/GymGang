@@ -1426,6 +1426,11 @@
 "轨迹" = "Bar path";
 "轨迹数据不完整" = "Bar path data is incomplete";
 "轨迹：蓝色为上升，白色为下放" = "Bar path: blue is up, white is down";
+"转表冠改坡度" = "Turn crown for incline";
+"转表冠改时长" = "Turn crown for time";
+"转表冠改次数" = "Turn crown for reps";
+"转表冠改距离" = "Turn crown for distance";
+"转表冠改重量" = "Turn crown for weight";
 "轮数" = "Rounds";
 "轻点两下播放或暂停" = "Double-tap to play or pause";
 "较上期%@ %@" = "%@ of %@ vs. the previous period";
@@ -2224,8 +2229,3 @@
 "每边 %@ %@，做完休息 2 分钟" = "%@ %@ each side, then rest 2 min";
 "只改这台手机上的 App。锁屏、小组件、手表和分享出去的成绩图不变。" = "Changes the app on this phone only. The Lock Screen, widgets, Apple Watch and shared workout images stay the same.";
 "字体许可证" = "Font Licenses";
-"转表冠改坡度" = "Turn crown for incline";
-"转表冠改时长" = "Turn crown for time";
-"转表冠改次数" = "Turn crown for reps";
-"转表冠改距离" = "Turn crown for distance";
-"转表冠改重量" = "Turn crown for weight";

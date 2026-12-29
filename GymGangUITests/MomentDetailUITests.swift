@@ -165,6 +165,105 @@ final class MomentDetailUITests: XCTestCase {
         snap("cards-person-2")
     }
 
+    /// 轮着做的几个动作在卡片上连着，点进去放在一起；拆到两排、收进「+N」的也看截图。日间、夜间、大字号各一遍
+    @MainActor
+    func testSupersets() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "阿哲")
+        _ = try await Person("me-\(id)", name: "小满")
+        let library = [("bench_press", "杠铃卧推", "barbell"), ("incline_db_bench", "上斜哑铃卧推", "dumbbell"), ("db_fly", "哑铃飞鸟", "dumbbell"), ("triceps_pushdown", "绳索下压", "cable"), ("barbell_curl", "杠铃弯举", "barbell"), ("", "自己编的绳索夹胸", "cable"), ("lateral_raise", "哑铃侧平举", "dumbbell"),
+                       ("face_pull", "面拉", "cable"), ("plank", "平板支撑", "bodyweight"), ("db_row", "单臂哑铃划船", "dumbbell"), ("deadlift", "传统硬拉", "barbell"), ("squat", "杠铃深蹲", "barbell"), ("pull_up", "引体向上", "bodyweight")]
+        let cards: [(name: String, supersets: [Int])] = [("都是", [1, 1]), ("两对", [1, 1, 2, 2]), ("五个", [0, 1, 1, 0, 0]), ("拆成两排", [0, 0, 0, 1, 1, 0, 0, 0]), ("收进去", [0, 0, 0, 0, 1, 1, 2, 2, 0, 0, 0, 0, 0])]
+        for (name, supersets) in cards {
+            let exercises = zip(library, supersets).enumerated().map { i, item in
+                ["key": item.0.0, "name": item.0.1, "equipment": item.0.2, "mode": "weightReps", "superset": item.1, "sets": (0..<(3 + i % 3)).map { ["weightKg": 40 + 5 * $0, "reps": 10, "durationSeconds": 0, "distanceMeters": 0, "isWarmup": i == 0 && $0 == 0] as [String: Any] }] as [String: Any]
+            }
+            try await other.post("\(name) \(id)", Self.summary.merging(["sets": exercises.reduce(0) { $0 + ($1["sets"] as? [Any] ?? []).count }, "exercises": exercises]) { $1 })
+        }
+        for (look, args) in [("night", ["-appearance", "dark"]), ("day", ["-appearance", "light"]), ("large", ["-appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]), ("en", ["-appearance", "light", "-appLanguage", "en"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo", "YES", "-server", Self.server, "-devLogin", "me-\(id)", "-tab", "2", "-moments.tab", "plaza"] + (look == "en" ? [] : ["-appLanguage", "zh"]) + args
+            app.launch()
+            let newest = app.staticTexts["收进去 \(id)"]
+            XCTAssertTrue(newest.waitForExistence(timeout: wait))
+            sleep(1)
+            for i in 0..<5 {
+                snap("superset-\(look)-\(i)")
+                app.swipeUp(velocity: 500)
+                sleep(1)
+            }
+            guard look != "en" else { continue }
+            let height = app.windows.firstMatch.frame.height, card = app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组 A 上斜哑铃卧推 4 组、超级组 A 哑铃飞鸟 5 组、绳索下压'")).firstMatch, page = app.navigationBars["详情"], title = app.staticTexts["超级组 A · 2 个动作"]
+            // 前面滑到底了，往回找；卡片中间不能压在标题栏或底部标签栏下面
+            for _ in 0..<14 where !(card.exists && (height * 0.25...height * 0.7).contains(card.frame.midY)) { if card.exists, card.frame.midY > height * 0.7 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) } }
+            tap(card, until: page)
+            for _ in 0..<5 where !(title.exists && title.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(title.exists)
+            XCTAssertTrue(exercise(app, "上斜哑铃卧推").label.contains("40 kg × 10"), "每组重量照旧")
+            sleep(1)
+            snap("superset-\(look)-detail")
+        }
+    }
+
+    /// 卡片标题右边一组一根柱子，不压到字。看截图：普通的、名字很长组数很多的、不用重量的、只有一个动作的、以前发的
+    @MainActor
+    func testSetBars() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "阿哲")
+        _ = try await Person("me-\(id)", name: "小满")
+        func exercise(_ key: String, _ name: String, _ equipment: String, _ weights: [Double], warmups: Int = 0, superset: Int = 0, mode: String = "weightReps", seconds: Int = 0) -> [String: Any] {
+            ["key": key, "name": name, "equipment": equipment, "mode": mode, "superset": superset, "sets": weights.enumerated().map { ["weightKg": $1, "reps": seconds > 0 ? 0 : 12 - $0, "durationSeconds": seconds, "distanceMeters": 0, "isWarmup": $0 < warmups] as [String: Any] }]
+        }
+        let push = [exercise("bench_press", "杠铃卧推", "barbell", [20, 40, 60, 70, 80], warmups: 2), exercise("incline_db_bench", "上斜哑铃卧推", "dumbbell", [26, 26, 24]), exercise("db_fly", "哑铃飞鸟", "dumbbell", [12, 12, 10], superset: 1), exercise("triceps_pushdown", "绳索下压", "cable", [25, 25, 22.5], superset: 1), exercise("lateral_raise", "哑铃侧平举", "dumbbell", [8, 8, 8])]
+        let more = [exercise("deadlift", "传统硬拉", "barbell", [60, 80, 100, 120, 120], warmups: 2), exercise("squat", "杠铃深蹲", "barbell", [60, 90, 100, 100, 100], warmups: 1)] + push.dropFirst() + [exercise("face_pull", "面拉", "cable", [15, 15, 15, 15]), exercise("db_row", "单臂哑铃划船", "dumbbell", [30, 30, 32, 32])]
+        let light = [exercise("pull_up", "引体向上", "bodyweight", [0, 0, 0], superset: 1, mode: "bodyweight"), exercise("plank", "平板支撑", "bodyweight", [0, 0], superset: 1, mode: "duration", seconds: 60)]
+        let cards: [(String, String, [[String: Any]])] = [("以前的", "推日", []), ("一个", "只练卧推", [push[0]]), ("自重", "睡前", light), ("放不下", "胸肩三头大容量训练日 第三周 加量冲刺", more), ("很长", "胸肩三头大容量训练日 第三周", more), ("组多", "推日", more), ("普通", "推日", push)]
+        for (text, name, exercises) in cards {
+            try await other.post("\(text) \(id)", Self.summary.merging(["name": name, "sets": exercises.isEmpty ? 17 : exercises.reduce(0) { $0 + ($1["sets"] as? [Any] ?? []).count }].merging(exercises.isEmpty ? [:] : ["exercises": exercises]) { $1 }) { $1 })
+        }
+        for look in ["light", "dark"] {
+            let app = launch("me-\(id)", "-tab", "2", "-appearance", look)
+            XCTAssertTrue(app.staticTexts["普通 \(id)"].waitForExistence(timeout: wait))
+            sleep(1)
+            for i in 0..<6 {
+                snap("bars-\(look)-\(i)")
+                app.swipeUp(velocity: 400)
+                sleep(1)
+            }
+        }
+    }
+
+    /// 自己练的：两个动作轮着做，总结页连在一起，发出去带着编号，卡片和详情都认得
+    @MainActor
+    func testPostMySuperset() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), login = "me-\(id)", me = try await Person(login, name: "小满")
+        let app = launch(login, "-openWorkout", "YES"), chips = app.buttons.matching(identifier: "entryChip"), skip = app.buttons["跳过休息"], pair = app.buttons["pairEntries"], share = app.buttons["finishAndShare"], title = app.staticTexts["超级组 A · 2 个动作"]
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+        tap(app.buttons["完成这一组"], until: skip)
+        chips.element(boundBy: 1).tap()
+        skip.tap()
+        tap(app.buttons["完成这一组"], until: pair)
+        pair.tap()
+        XCTAssertTrue(pair.waitForNonExistence(timeout: wait))
+        tap(app.buttons["完成训练"], until: share)
+        for _ in 0..<4 where !(title.exists && title.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(title.exists, "总结页也连在一起")
+        snap("superset-finish")
+        share.tap()
+        let named = app.alerts["用什么名字发？"]
+        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        var post: [String: Any]?
+        for _ in 0..<20 where post == nil {
+            try await Task.sleep(for: .seconds(1))
+            post = (try await me.call("GET", "/v1/moments/feed?tab=friends")["posts"] as? [[String: Any]])?.first
+        }
+        let moves = try XCTUnwrap((post?["card"] as? [String: Any])?["moves"] as? [[String: Any]])
+        XCTAssertEqual(moves.compactMap { $0["superset"] as? Int }, [1, 1])
+        tap(app.tabBars.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组 A'")).firstMatch)
+        snap("superset-mine")
+    }
+
     /// 自己发的：说明会带上什么，发出去的只有做完的组，点进去看得到
     @MainActor
     func testPostMyWorkout() async throws {
