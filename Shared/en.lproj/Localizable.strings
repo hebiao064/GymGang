@@ -1402,7 +1402,7 @@
 "账号和云端的全部数据会立即删除，无法恢复。这台手机上的记录会保留。" = "Your account and all your data in the cloud will be deleted immediately and can’t be recovered. Records on this iPhone are kept. ";
 "超级组" = "Superset";
 "超级组 %@" = "Superset %@";
-"超级组 · %@ 个动作" = "Superset · %@ {1|exercise|exercises}";
+"超级组 %@ · %@ 个动作" = "Superset %@ · %@ {2|exercise|exercises}";
 "超过 10 次时估算误差较大，建议用 3–8 次的重组来算。" = "Estimates are less accurate above 10 reps. Use a heavy set of 3–8 reps.";
 "距离" = "Distance";
 "距离按 %@ mm 的杠铃片换算。镜头没有正对侧面、手机晃动或圆圈没贴合片沿，都会让结果有偏差。" = "Distances are scaled from a %@ mm plate. Results will be off if the camera isn’t directly side-on, the phone moves, or the circle doesn’t fit the plate’s edge.";
@@ -2178,7 +2178,13 @@
 "全部 %@ 个" = "All %@";
 "看到喜欢的官方计划，点「收藏」就会放在这里。" = "Tap Favorite on a built-in plan you like to keep it here.";
 "朋友的模板和官方计划，点「收藏」就会放在这里。朋友改了，这边也跟着变。" = "Tap Favorite on a friend's template or a built-in plan to keep it here. When your friend changes a template, it changes here too.";
-"看朋友的模板" = "See your friends' templates";
+"登录后能看到朋友的模板。" = "Sign in to see your friends' templates.";
+"加了朋友，就能在这里看到他们的模板。" = "Add friends to see their templates here.";
+"没连上，先显示上次看到的。" = "Can't connect. Showing what you saw last time.";
+"没连上，还看不到朋友的模板。" = "Can't connect, so your friends' templates can't be shown yet.";
+"再试一次" = "Try again";
+"正在加载" = "Loading";
+"%@的模板" = "By %@";
 "「%@」" = "“%@”";
 "%@等 %@ 个模板看不到了，已从收藏里拿掉。" = "%@ and others (%@ in total) are no longer available and were removed from Favorites.";
 "%@看不到了，已从收藏里拿掉。" = "%@ is no longer available and was removed from Favorites.";

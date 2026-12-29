@@ -11,10 +11,10 @@ struct FriendRoutineTile: View {
     let open: () -> Void
 
     var body: some View {
-        let items = routine.content.items, count = tr("\(items.count) 个动作"), first = items.first
+        let items = routine.content.items, first = items.first
         Button(action: open) {
-            FigureTile(title: routine.displayName, detail: showsOwner ? tr("\(routine.owner.shownName)，\(count)") : count, subject: items.lazy.compactMap { MotionSubject(key: $0.key) }.first,
-                       load: first.map { GearLoad(mode: TrackingMode(rawValue: $0.mode) ?? .weightReps, equipment: Equipment(rawValue: $0.equipment) ?? .other, kg: $0.weightsKg.max().flatMap { $0 > 0 ? $0 : nil }, unit: unit, isStandard: true) })
+            FigureTile(title: routine.displayName, detail: tr("\(items.count) 个动作"), subject: items.lazy.compactMap { MotionSubject(key: $0.key) }.first,
+                       load: first.map { GearLoad(mode: TrackingMode(rawValue: $0.mode) ?? .weightReps, equipment: Equipment(rawValue: $0.equipment) ?? .other, kg: $0.weightsKg.max().flatMap { $0 > 0 ? $0 : nil }, unit: unit, isStandard: true) }, owner: showsOwner ? routine.owner : nil)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("friendRoutine")
@@ -177,6 +177,59 @@ struct PersonRoutines: View {
     }
 }
 
+/// 「训练 → 朋友」：朋友愿意给看的，新改的在前。能不能看由服务器决定
+struct FriendShelf: View {
+    @Environment(Session.self) private var session
+    @Environment(\.scenePhase) private var phase
+    @State private var opened: SharedRoutine?
+    @State private var signingIn = false
+    /// 一个模板都没有时才去问：是没有朋友，还是朋友没有模板
+    @State private var hasFriends: Bool?
+    private var store: SharedRoutineStore { .shared }
+    private var isSignedIn: Bool { MomentStore.shared.isSignedIn }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !AccountConfig.isAvailable { note(tr("这个版本没有连接服务器")) } else if !isSignedIn {
+                note(tr("登录后能看到朋友的模板。"), tr("登录")) { signingIn = true }
+            } else if !store.friends.isEmpty { list } else if store.friendsLoad == .failed {
+                note(tr("没连上，还看不到朋友的模板。"), tr("再试一次")) { Task { await load() } }
+            } else if store.friendsLoad == .loaded, let hasFriends {
+                if hasFriends { note(tr("朋友还没有模板。")) } else { note(tr("加了朋友，就能在这里看到他们的模板。"), tr("加朋友")) { session.tab = .friends } }
+            } else {
+                TileTray { ForEach(0..<2, id: \.self) { _ in TilePlaceholder() } }.accessibilityElement(children: .ignore).accessibilityLabel(tr("正在加载"))
+            }
+        }
+        .task(id: isSignedIn) { await load() }
+        .onChange(of: phase) { if phase == .active { Task { await load() } } }
+        .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
+        .opensFriendRoutine($opened)
+    }
+
+    @ViewBuilder private var list: some View {
+        if store.friendsLoad == .failed { Text(tr("没连上，先显示上次看到的。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 8).padding(.bottom, 10).accessibilityIdentifier("friendsOffline") }
+        TileTray {
+            ForEach(store.friends) { routine in
+                FriendRoutineTile(routine: routine) { opened = routine }.onAppear { if routine.id == store.friends.last?.id { Task { await store.moreFriends() } } }
+            }
+        }
+    }
+    private func note(_ text: String, _ button: String = "", action: @escaping () -> Void = {}) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(text).font(.subheadline).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading)
+            if !button.isEmpty { Button(button, action: action).buttonStyle(.quiet) }
+        }
+        .card().tray()
+    }
+
+    private func load() async {
+        guard isSignedIn else { return }
+        await store.loadFriends()
+        guard store.friends.isEmpty, store.friendsLoad == .loaded else { return }
+        if let list = try? await AccountStore.shared.signedIn?.friends() { FriendsCache.save(list.friends); hasFriends = !list.friends.isEmpty } else if hasFriends == nil, !Task.isCancelled { hasFriends = true }
+    }
+}
+
 // MARK: - 收藏
 
 /// 「训练 → 收藏」：朋友的模板跟着朋友变，自己不能改；官方计划也能收藏
@@ -202,12 +255,8 @@ struct FavoriteShelf: View {
                     }
                 }
             }
-            if !store.friends.isEmpty { NavigationLink(value: TrainingRoute.friendRoutines) { Text(tr("看朋友的模板")).font(.subheadline).foregroundStyle(Color.link).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }.buttonStyle(.plain).padding(.top, 4) }
         }
-        .task {
-            await store.loadFriends()
-            await store.refreshFavorites()
-        }
+        .task { await store.loadFavorites() }
         .opensFriendRoutine($opened)
         .problemAlert($problem)
     }
