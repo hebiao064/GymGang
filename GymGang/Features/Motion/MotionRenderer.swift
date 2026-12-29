@@ -73,13 +73,16 @@ final class MotionResources: @unchecked Sendable {
         (self.page, self.small, self.shadow, depthOn, depthTest) = (page, small, shadow, on, test)
     }
 
-    /// 测试用：当成显存不够，影子的贴图建不出来
-    var isStarved = false
+    /// 测试用：当成显存不够，这几种建不出来
+    struct Scarce: OptionSet { let rawValue: UInt8; static let map = Scarce(rawValue: 1), target = Scarce(rawValue: 2), buffer = Scarce(rawValue: 4) }
+    var missing: Scarce = []
+
+    func buffer(_ bytes: UnsafeRawPointer, _ length: Int) -> MTLBuffer? { missing.contains(.buffer) ? nil : device.makeBuffer(bytes: bytes, length: length) }
 
     /// 从光那边看的深度图。一格画完才画下一格，大家轮流用同一张
     func map(_ size: Int) -> MTLTexture? {
         lock.withLock {
-            if isStarved { return nil }
+            if missing.contains(.map) { return nil }
             if let map = maps[size] { return map }
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth16Unorm, width: size, height: size, mipmapped: false)
             d.usage = [.renderTarget, .shaderRead]
@@ -105,6 +108,7 @@ final class MotionResources: @unchecked Sendable {
             return device.makeTexture(descriptor: d)
         }
         return lock.withLock {
+            if missing.contains(.target) { return nil }
             if let b = buffers[size] { return Target(color: b.color, depth: b.depth, output: output) }
             guard let color = texture(Self.color), let depth = texture(Self.depth) else { return nil }
             if buffers.count >= 6 { buffers = [:] }
@@ -180,8 +184,9 @@ final class MotionRenderer: @unchecked Sendable {
     /// 取景：page 是详情页，包住整个动作；tile 是列表里会动的格子，也包住整个动作，只是 close 里说了缩略图画全身的还画全身；still 只画封面那一刻，贴得更近
     enum Framing: Int, CaseIterable { case page, tile, still }
 
-    /// isSmall：画得小，用简化的身体；highlight 的 x 为主要肌群、y 为辅助肌群，取 0 或 1
-    init(_ motion: Motion, resources: MotionResources, framing: Framing = .page, isSmall: Bool = false, highlight: (MuscleID) -> SIMD2<Float>) {
+    /// isSmall：画得小，用简化的身体；highlight 的 x 为主要肌群、y 为辅助肌群，取 0 或 1。
+    /// 有器械却没分到显存时返回空，过一会儿再建：不能当成徒手动作画出来
+    init?(_ motion: Motion, resources: MotionResources, framing: Framing = .page, isSmall: Bool = false, highlight: (MuscleID) -> SIMD2<Float>) {
         self.motion = motion
         self.resources = resources
         quality = isSmall ? resources.small : resources.page
@@ -189,8 +194,10 @@ final class MotionRenderer: @unchecked Sendable {
         var mesh = MotionMesh()
         mesh.isSmall = isSmall
         for (i, prop) in motion.props.enumerated() { mesh.add(prop, joint: UInt8(Bone.allCases.count + i)) }
-        if !mesh.vertices.isEmpty, let v = resources.device.makeBuffer(bytes: mesh.vertices, length: mesh.vertices.count * MemoryLayout<MotionVertex>.stride),
-           let i = resources.device.makeBuffer(bytes: mesh.indices, length: mesh.indices.count * 2) { props = (v, i, mesh.indices.count) } else { props = nil }
+        if mesh.vertices.isEmpty { props = nil } else {
+            guard let v = resources.buffer(mesh.vertices, mesh.vertices.count * MemoryLayout<MotionVertex>.stride), let i = resources.buffer(mesh.indices, mesh.indices.count * 2) else { return nil }
+            props = (v, i, mesh.indices.count)
+        }
         extent = framing == .page ? MotionRenderer.extent(motion, framing) : []
         muscles = MuscleID.allCases.sorted { $0.rawValue < $1.rawValue }.map(highlight)
     }

@@ -32,7 +32,7 @@ func drift(_ shot: MotionCovers.Shot, _ view: MotionView, _ points: [V3]) -> Flo
 
 func make(_ item: ExerciseCatalog.Item, _ motion: Motion) -> (MotionCovers.Cover, [[CGImage]]) {
     typealias Framing = MotionRenderer.Framing
-    let renderers = Framing.allCases.map { framing in MotionRenderer(motion, resources: resources, framing: framing) { $0.highlight(item.muscle, focus: item.sub, secondary: item.secondary) } }
+    let renderers = Framing.allCases.map { framing in MotionRenderer(motion, resources: resources, framing: framing) { $0.highlight(item.muscle, focus: item.sub, secondary: item.secondary) }! }
     let views = renderers.map { $0.view(yaw: motion.yaw, pitch: motion.pitch) }, points = renderers[Framing.still.rawValue].facing(yaw: motion.yaw, pitch: motion.pitch)
     var cover = MotionCovers.Cover(shots: [], views: views.map(\.trimmed), uses: [0, 0, 0], fingerprint: renderers[0].fingerprint), cameras: [MotionRenderer] = [], images: [[CGImage]] = []
     // 从贴得最近的开始拍。后面的能拿前面的代替，偏不到半个点、也不用放大多少，就不另拍

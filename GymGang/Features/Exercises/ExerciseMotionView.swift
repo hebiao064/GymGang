@@ -164,7 +164,7 @@ private struct EdgeFade: View {
     }
 }
 
-private struct MotionCanvas: UIViewRepresentable {
+struct MotionCanvas: UIViewRepresentable {
     let renderer: MotionRenderer
     let colors: MotionColors
     let isPlaying: Bool
@@ -183,7 +183,7 @@ private struct MotionCanvas: UIViewRepresentable {
 }
 
 /// 一块自己管画面的图层。不用 MTKView：它给每块画布各留一份多重采样的颜色和深度，详情页那么大就要三十多 MB；这里和动作库的格子共用，真机上不占内存
-private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
+final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     private var metal: CAMetalLayer { layer as! CAMetalLayer }
     private var canvas: MotionCanvas?
@@ -192,6 +192,8 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
     private var elapsed: Double?, lastFrame: CFTimeInterval?, played = 0.0
     /// 换了示范以后，画出来过没有
     private var hasFrame = false
+    /// 停着的时候没画成，等着再画一次
+    private(set) var retry: Task<Void, Never>?
 
     init() {
         super.init(frame: .zero)
@@ -245,6 +247,10 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         contentScaleFactor = window?.screen.scale ?? contentScaleFactor
+        if window == nil {
+            retry?.cancel()
+            retry = nil
+        }
         update()
     }
     override func layoutSubviews() {
@@ -255,8 +261,9 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
     }
 
     private func draw() {
-        // 退到后台时系统会换着外观各画一遍，那时不能用 GPU，回来后页面会再叫它画
-        guard let canvas, window != nil, metal.drawableSize.width >= 1, metal.drawableSize.height >= 1, MotionGate.shared.isOpen else { return }
+        guard let canvas, window != nil, metal.drawableSize.width >= 1, metal.drawableSize.height >= 1 else { return }
+        // 退到后台时系统会换着外观各画一遍，那时不能用 GPU，回来再画
+        guard MotionGate.shared.isOpen else { return again() }
         let motion = canvas.renderer.motion, resources = canvas.renderer.resources
         // 从封面姿势开始，和列表缩略图对得上
         var time = elapsed ?? Double(motion.time(ofKey: motion.cover))
@@ -274,7 +281,7 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
         }
         time = motion.duration > 0 ? time.truncatingRemainder(dividingBy: Double(motion.duration)) : 0
         elapsed = time
-        guard let drawable = metal.nextDrawable(), let target = resources.target(drawable.texture), let commands = resources.queue.makeCommandBuffer() else { return }
+        guard let drawable = metal.nextDrawable(), let target = resources.target(drawable.texture), let commands = resources.queue.makeCommandBuffer() else { return drew(false, canvas) }
         // 没画成的不往屏幕上放
         guard canvas.renderer.draw(commands, to: target, time: Float(time), yaw: motion.yaw + canvas.turn.yaw, pitch: min(80, max(-10, motion.pitch + canvas.turn.pitch)), colors: canvas.colors) else { return drew(false, canvas) }
         commands.present(drawable)
@@ -282,7 +289,7 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
             let isDone = done.status == .completed
             DispatchQueue.main.async { self?.drew(isDone, canvas) }
         }
-        _ = MotionGate.shared.commit(commands)
+        if !MotionGate.shared.commit(commands) { drew(false, canvas) }
     }
 
     private func drew(_ isDone: Bool, _ drawn: MotionCanvas) {
@@ -291,8 +298,18 @@ private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
             hasFrame = true
             drawn.onFrame()
         }
-        // 停着的时候没有下一帧来补，隔一会儿自己再画
-        if !isDone, link == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.setNeedsLayout() } }
+        if !isDone { again() }
+    }
+
+    /// 停着的时候没有下一帧来补：隔一会儿、或者回到前台时再画。已经在等的不再排，离开屏幕就不等了
+    private func again() {
+        guard link == nil, window != nil, retry == nil else { return }
+        retry = Task { [weak self] in
+            await MotionGate.shared.rest(.seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            retry = nil
+            setNeedsLayout()
+        }
     }
 
     @objc private func tap() { canvas?.onTap() }

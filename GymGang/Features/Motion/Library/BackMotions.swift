@@ -70,8 +70,9 @@ extension MotionLibrary {
                 [.tube(0.016, 0.30, at: V3(-s * 0.09, swing.radius, 0), .metal, on: a), .beam(V3(s * 0.46, swing.center.y, swing.center.z), V3(s * 0.31, swing.center.y, swing.center.z), 0.026),
                  .beam(V3(s * 0.31, swing.center.y, swing.center.z), V3(s * 0.31, 0.04, 0.70), 0.026)]   // 转轴在脚的外侧，绕过脚再接到一起
             } extra: { .stack(at: V3(0, 0, 1.02), height: 1.55, from: .world(0, $0.y, $0.z), to: .hands) + [.beam(V3(0, 0.03, 0.1), V3(0, 0.03, 0.95), 0.03), .beam(V3(-0.31, 0.04, 0.70), V3(0.31, 0.04, 0.70), 0.026),
-                                                                                                                       // 胸垫的横梁接到配重架前面的横档上
-                                                                                                                       .beam(V3(0, 0.80, 0.80), V3(0, 0.80, 0.945), 0.025), .beam(V3(-0.19, 0.80, 0.945), V3(0.19, 0.80, 0.945), 0.02)] }
+                                                                                                                       // 胸垫的横梁接到横档上，横档两头各用一段短管接到配重架的立柱
+                                                                                                                       .beam(V3(0, 0.80, 0.80), V3(0, 0.80, 0.945), 0.025), .beam(V3(-0.19, 0.80, 0.945), V3(0.19, 0.80, 0.945), 0.02)]
+                + [Float(-1), 1].map { .beam(V3($0 * 0.175, 0.80, 0.945), V3($0 * 0.175, 0.80, 1.02), 0.016) } }
         case "hammer_row":
             // 两侧摇臂从头顶前方的转轴垂下来，配重片挂在摇臂上
             return machineRow(x: 0.24, y: 0.98, pull: V3(0, 0.96, 0.13), pivot: 0.86, elbow: V3(0.15, -0.3, -1), .thumb(.up)) { s, swing, a in

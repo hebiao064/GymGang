@@ -36,7 +36,7 @@ let colors = MotionColors(accent: dark ? SIMD4(0.04, 0.52, 1, 1) : SIMD4(0, 0.48
 NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
 for (i, key) in keys.enumerated() {
     let item = items[key]!, motion = MotionLibrary.motion(for: key)!
-    let renderer = MotionRenderer(motion, resources: resources) { $0.highlight(item.muscle, focus: item.sub, secondary: item.secondary) }
+    let renderer = MotionRenderer(motion, resources: resources) { $0.highlight(item.muscle, focus: item.sub, secondary: item.secondary) }!
     let x0 = i % columns * frames * cell, y0 = h - (i / columns + 1) * (cell + label)
     for f in 0..<frames {
         // 只有两个姿势时画到顶为止（后半程是原路返回），否则铺满整个循环

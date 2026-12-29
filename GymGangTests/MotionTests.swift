@@ -108,7 +108,7 @@ final class MotionTests: XCTestCase {
         let resources = try XCTUnwrap(MotionResources.shared, "着色器或人体模型没有加载")
         let colors = MotionColors(accent: SIMD4(0, 0.5, 1, 1), look: .day)
         for (key, motion) in motions {
-            let renderer = MotionRenderer(motion, resources: resources, framing: .still) { _ in .zero }
+            let renderer = try XCTUnwrap(MotionRenderer(motion, resources: resources, framing: .still) { _ in .zero }, key)
             let image = try XCTUnwrap(renderer.image(width: 64, height: 64, time: motion.time(ofKey: motion.cover), yaw: motion.yaw, pitch: motion.pitch, colors: colors), key)
             let data = try XCTUnwrap(image.dataProvider?.data as Data?)
             let solid = stride(from: 3, to: data.count, by: 4).filter { data[$0] > 200 }.count

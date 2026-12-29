@@ -57,6 +57,12 @@ final class MotionGate {
         for await _ in stream {}
     }
 
+    /// 歇一会儿；在后台的话等回到前台
+    func rest(_ pause: Duration) async {
+        if isOpen { try? await Task.sleep(for: pause) }
+        if !isOpen, !Task.isCancelled { await nextOpening() }
+    }
+
     /// 在 queue 上做 work，返回空就是没画成。任务取消时返回空；keepsTrying 为假时试两次就算了
     func draw<T>(on queue: DispatchQueue, keepsTrying: Bool = true, _ work: @escaping () -> T?) async -> T? {
         while !Task.isCancelled {

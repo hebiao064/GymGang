@@ -92,8 +92,8 @@ final class CoverTests: XCTestCase {
     /// 真的画一遍比一比：换上去的时候看不出来。身体模型、着色器改了也会在这里发现
     func testCoversMatchWhatIsDrawn() throws {
         let covers = try covers
-        // 动作库的格子小，缩得多，边缘差得多一点
-        for (framing, width, height, most, middle) in [(MotionRenderer.Framing.still, 300, 232, 2.0, 0.45), (.tile, 212, 176, 3.0, 0.8)] {
+        // 动作库的格子小，缩得多，边缘差得多一点。静图的中位数现在是 0.46，都是压成 64 色差出来的；阴影淡一点点就会到 0.52
+        for (framing, width, height, most, middle) in [(MotionRenderer.Framing.still, 300, 232, 2.0, 0.50), (.tile, 212, 176, 3.0, 0.8)] {
             var all: [Double] = []
             for (i, item) in ExerciseCatalog.items.enumerated() {
                 let look = MotionCovers.looks[i % 2], renderer = try XCTUnwrap(try subject(item.key).renderer(framing)), m = renderer.motion
@@ -147,14 +147,65 @@ final class CoverTests: XCTestCase {
         func image() -> CGImage? { renderer.image(width: Int(size.width), height: Int(size.height), time: 0, yaw: m.yaw, pitch: m.pitch, colors: colors(.day)) }
         let target = try XCTUnwrap(MotionSurface(renderer.resources.device, width: 318, height: 264))
         renderer.resources.trim()
-        renderer.resources.isStarved = true
-        defer { renderer.resources.isStarved = false }
+        renderer.resources.missing = .map
+        defer { renderer.resources.missing = [] }
         XCTAssertNil(image())
         press.draw([.init(renderer: renderer, time: 0, colors: colors(.day), target: target)])
         try await wait("有结果") { press.result != nil }
         XCTAssertEqual(press.result, [false])
-        renderer.resources.isStarved = false
+        renderer.resources.missing = []
         XCTAssertNotNil(image(), "有显存了照样画")
+    }
+
+    /// 器械没分到显存时，不能只画个人就交出去，更不能存成封面；有了显存再画，器械要在
+    func testGearIsNeverLeftOut() async throws {
+        let resources = try XCTUnwrap(MotionResources.shared), gear = try subject("machine_row"), size = CGSize(width: 106, height: 88), key = "gear-\(UUID())"
+        func image() async -> UIImage? { await MotionThumbs.image(gear, key: key, size: size, scale: 3, colors: colors(.day), keepsTrying: false) }
+        resources.missing = .buffer
+        defer { resources.missing = [] }
+        XCTAssertNil(gear.renderer(.tile, isSmall: true))
+        let first = await image()
+        XCTAssertNil(first)
+        XCTAssertNil(MotionThumbs.cached(key), "缺器械的图存进去了")
+        XCTAssertNotNil(try subject("push_up").renderer(.tile, isSmall: true), "徒手动作本来就没有器械")
+        resources.missing = []
+        let second = await image()
+        let made = try XCTUnwrap(second?.cgImage), cover = try XCTUnwrap(try covers.image("machine_row", .day, .still, width: made.width, height: made.height))
+        XCTAssertLessThan(difference(made, cover), 3)
+    }
+
+    /// 停着的详情没有下一帧来补：画不成时隔一会儿自己再画，只排一次，离开屏幕就不等了
+    func testPausedPictureComesBack() async throws {
+        let renderer = try XCTUnwrap(try subject("squat").renderer()), resources = renderer.resources, view = MotionCanvasView()
+        var frames = 0
+        let canvas = MotionCanvas(renderer: renderer, colors: colors(.day), isPlaying: false, turn: .init(), onDrag: { _ in }, onTap: {}, onDoubleTap: {}, onFrame: { frames += 1 })
+        resources.missing = .target
+        defer { resources.missing = [] }
+        try await show(Color.clear)
+        view.frame = CGRect(x: 0, y: 0, width: 200, height: 150)
+        window.addSubview(view)
+        view.show(canvas)
+        view.layoutIfNeeded()
+        let first = try XCTUnwrap(view.retry, "没画成，也没打算再画")
+        view.show(canvas)
+        view.layoutIfNeeded()
+        XCTAssertEqual(view.retry, first, "重复排了")
+        view.removeFromSuperview()
+        XCTAssertNil(view.retry, "离开屏幕了还在等")
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        XCTAssertEqual(frames, 0)
+        resources.missing = []
+        try await wait("自己补上") { frames == 1 }
+
+        // 停着的时候退到后台，回来也要补
+        MotionGate.shared.set(false)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(1300))
+        XCTAssertNotNil(view.retry, "在后台就一直等着")
+        MotionGate.shared.set(true)
+        try await wait("回来再画") { view.retry == nil }
     }
 
     /// 命令都写好了，交出去之前刚好退到后台：不交

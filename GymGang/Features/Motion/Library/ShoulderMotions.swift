@@ -91,10 +91,10 @@ extension MotionLibrary {
             let wall: Float = -0.25
             func pose(_ y: Float, _ z: Float) -> Pose {
                 let p = Pose(1, 0, neck: -10, arms: .floor(0.27, -0.06, elbow: V3(0.8, 0, -1), fingers: V3(-0.1, 0, 1)), legs: .joint(-3, knee: 2, ankle: -38))
-                return .fit(-wall - 0.012, 160...182, { -$0[.toes].point(V3(0, 0, 0.05)).z }) { lean in p.with { $0.lean = lean }.pinned(.clavicle, y: y, z: z) }
+                return .fit(-wall - 0.021, 160...182, { -$0[.toes].point(V3(0, 0, 0.05)).z }) { lean in p.with { $0.lean = lean }.pinned(.clavicle, y: y, z: z) }
             }
             let top = Pose.fit(10, 0.50...0.66) { pose($0, -0.05) }.shoulder.y
-            return .sweep(out: 0.95, back: 1.8, start: 0.25, end: 0.35, props: [.box(V3(1.5, 2.2, 0.08), at: V3(0, 1.1, wall - 0.04), .floor), .box(V3(0.40, 0.03, 0.34), at: V3(0, 0.015, 0.06), round: 0.014, .pad)], yaw: -52, cover: 0) { u in pose(lerp(0.38, top, u), lerp(0.055, -0.05, u)) }
+            return .sweep(out: 0.95, back: 1.8, start: 0.25, end: 0.35, props: [.box(V3(1.5, 2.2, 0.08), at: V3(0, 1.1, wall - 0.04), .floor), .box(V3(0.40, 0.03, 0.34), at: V3(0, 0.015, 0.06), round: 0.014, .pad)], yaw: -52, cover: 0) { u in pose(lerp(0.338, top, u), lerp(0.055, -0.05, u)) }
         case "pike_push_up":
             // 手和前脚掌踩实不动，髋顶在最高处，头往两手前面落
             func pose(_ y: Float, _ z: Float, lean: Float, heel: Float) -> Pose { Pose(y, z, lean: lean, neck: -6, arms: .floor(0.27, 0.56, elbow: V3(0.9, 0.2, -0.6)), legs: .plant(0.10, -0.38, turn: 3, heel: heel)) }
