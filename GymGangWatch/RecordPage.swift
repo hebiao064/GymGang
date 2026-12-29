@@ -2,6 +2,8 @@ import SwiftUI
 
 /// 40、41 毫米的表盘上少放一行
 @MainActor private var isLargeScreen: Bool { WKInterfaceDevice.current().screenBounds.height > 210 }
+/// 45 毫米以上的表盘，数字放大一号
+@MainActor private var isExtraLargeScreen: Bool { WKInterfaceDevice.current().screenBounds.height > 240 }
 
 /// 当前这一组。休息和组内计时时换成对应的倒计时。
 struct RecordPage: View {
@@ -80,29 +82,42 @@ private struct SetPanel: View {
     let isActive: Bool
     let showSets: () -> Void
     @FocusState private var focus: SetField?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let coach = CrownCoach.shared
+    /// 这一组里出现过引导，位置就一直留着，格子和「完成」不会忽然挪动
+    @State private var keepsGuide = false
+    private var isGuiding: Bool { line != nil || keepsGuide }
+
+    private var field: SetField { focus ?? defaultField ?? .reps }
+    private var hasWeight: Bool { SetField.fields(for: entry.trackingMode).contains(.weight) }
+    private var line: CrownCoach.Line? { isActive ? coach.line(isWeight: field == .weight, hasWeight: hasWeight) : nil }
 
     /// 多数时候重量沿用上次，次数更常改
     private var defaultField: SetField? { entry.trackingMode.usesReps ? .reps : SetField.fields(for: entry.trackingMode).first }
 
     var body: some View {
-        let mode = entry.trackingMode, plates = store.library.plates(entry.key, kg: set.values.weightKg)
-        VStack(spacing: 5) {
-            Button(action: showSets) { header(mode) }
+        let mode = entry.trackingMode
+        // 40 毫米的表盘上，有引导时上面几行压紧一点
+        let isTight = !isLargeScreen && isGuiding
+        VStack(spacing: isTight ? 3 : 5) {
+            Button(action: showSets) { header(mode, minHeight: isTight ? 32 : 36) }
                 .buttonStyle(.plain)
                 .accessibilityHint(tr("查看和调整所有组"))
             HStack(spacing: 5) {
                 ForEach(SetField.fields(for: mode), id: \.self) { field in
-                    ValueTile(field: field, mode: mode, unit: store.unit, weightStep: store.library.exercise(entry.key)?.step, values: set.values, isActive: isActive, focus: $focus) { value in
+                    ValueTile(field: field, mode: mode, unit: store.unit, weightStep: store.library.exercise(entry.key)?.step, values: set.values, minHeight: isExtraLargeScreen ? 58 : isTight ? 44 : 48,
+                              isActive: isActive, isCalling: field == .weight && line == .tapWeight, focus: $focus, onTap: coach.tapped) { value in
                         var v = set.values
                         field.write(value, to: &v, unit: store.unit)
                         training.setValues(v, forSet: set.id)
+                        coach.turned(isWeight: field == .weight, hasWeight: hasWeight)
                     }
                 }
             }
-            // 40 毫米的表盘放不下
-            if let plates, isLargeScreen {
-                BarbellView(plates: plates, isPounds: store.unit == .lb).frame(height: 24).padding(.horizontal, 4)
-            }
+            // 两边收一点，给箭头留位置，不压数字格
+            .padding(.horizontal, isGuiding ? CrownArrow.width + 3 : 0)
+            .overlay(alignment: CrownArrow.edge) { if line == .turn { CrownArrow() } }
+            if isGuiding { guideRow.frame(height: isExtraLargeScreen ? 18 : 15) }
             HStack(spacing: 5) {
                 if !mode.usesReps, !isFixing {
                     Button { training.startTiming() } label: {
@@ -110,7 +125,10 @@ private struct SetPanel: View {
                     }
                     .accessibilityLabel(tr("开始计时"))
                 }
-                Button { if isFixing { training.fix(nil) } else { training.complete() } } label: {
+                Button {
+                    coach.completed()
+                    if isFixing { training.fix(nil) } else { training.complete() }
+                } label: {
                     Group { if isFixing { Text(tr("改好了")) } else { Label(tr("完成"), systemImage: "checkmark") } }
                         .font(.headline)
                         .foregroundStyle(isFixing ? Color.onBrand : Color.onDone)
@@ -124,11 +142,46 @@ private struct SetPanel: View {
             .buttonStyle(.plain)
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: line)
+        .onAppear { if isActive, !isFixing { coach.appear(on: set.id) } }
+        .onChange(of: line, initial: true) { if line != nil { keepsGuide = true } }
+        .onDisappear { coach.stop() }
         .task { if isActive { focus = defaultField } }
-        .onChange(of: isActive) { focus = isActive ? defaultField : nil }
+        .onChange(of: isActive) {
+            focus = isActive ? defaultField : nil
+            if isActive, !isFixing { coach.appear(on: set.id) } else { coach.stop() }
+        }
     }
 
-    private func header(_ mode: WatchMode) -> some View {
+    /// 第一次用时的引导，放在数字和「完成」之间
+    @ViewBuilder private var guideRow: some View {
+        let text = switch line {
+        case .turn: field.crownHint
+        case .praise: tr("对，就这样")
+        case .tapWeight: field.tapHint(entry.trackingMode)
+        case nil: ""
+        }
+        HStack(spacing: 4) {
+            if line == .praise { Image(systemName: "checkmark") }
+            Text(text)
+        }
+        .font((isExtraLargeScreen ? Font.footnote : .caption2).weight(line == .praise ? .bold : .medium))
+        .foregroundStyle(line == .praise ? Color.done : Color.brand)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityHidden(line == nil)
+        .id(text)
+        .transition(.opacity)
+        .task(id: text) {
+            // 刚换页时读屏会先念标题，稍等一下
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled, !text.isEmpty { coach.speak(text) }
+        }
+    }
+
+    private func header(_ mode: WatchMode, minHeight: CGFloat) -> some View {
         let superset = training.workout?.supersetLetters[entry.superset]
         let last = previous(mode), position = entry.position(of: set)
         return VStack(alignment: .leading, spacing: 0) {
@@ -154,7 +207,7 @@ private struct SetPanel: View {
         .monospacedDigit()
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
         .contentShape(.rect)
     }
 
@@ -182,8 +235,12 @@ private struct ValueTile: View {
     let unit: WatchUnit
     let weightStep: Double?
     let values: WatchValues
+    let minHeight: CGFloat
     let isActive: Bool
+    /// 引导正请人点这一格
+    let isCalling: Bool
     let focus: FocusState<SetField?>.Binding
+    let onTap: () -> Void
     let onChange: (Double) -> Void
     @State private var crown = 0.0
 
@@ -199,22 +256,26 @@ private struct ValueTile: View {
     var body: some View {
         VStack(spacing: -5) {
             Text(field.text(values, unit: unit))
-                .font(.system(.title2, design: .rounded, weight: .bold).monospacedDigit())
+                .font(.system(isExtraLargeScreen ? .title : .title2, design: .rounded, weight: .bold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text(field.label(mode, unit: unit)).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
         .offset(y: -3) // 数字上方自带空白，往上挪一点，「kg」的尾巴才不会压在边框上
         .padding(.horizontal, 4)
-        .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 72)
+        .frame(maxWidth: .infinity, minHeight: minHeight, maxHeight: 72)
         .background(.quaternary, in: .rect(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(focus.wrappedValue == field ? Color.brand : .clear, lineWidth: 2) }
+        .overlay { if isCalling { CallingBorder() } }
         .contentShape(.rect)
         .focusable(isActive)
         .digitalCrownRotation($crown, from: origin, through: field.maximum, by: step, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
         .focused(focus, equals: field)
         .focusEffectDisabled()
-        .onTapGesture { focus.wrappedValue = field }
+        .onTapGesture {
+            focus.wrappedValue = field
+            onTap()
+        }
         .onAppear { crown = value }
         .onChange(of: crown) {
             // 数值可能不在刻度上（如 62.25）；差距超过半格才算转动过表冠

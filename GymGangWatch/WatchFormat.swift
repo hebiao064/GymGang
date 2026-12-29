@@ -21,15 +21,6 @@ enum WatchUnit: String {
     func volume(_ kg: Double) -> String { "\(WidgetSnapshot.compact(fromKg(kg))) \(label)" }
 }
 
-extension WatchLibrary {
-    /// 单侧要挂的片。不是杠铃动作或还没到杆重时为空
-    func plates(_ key: String, kg: Double) -> [Double]? {
-        guard let bar = exercise(key)?.bar else { return nil }
-        let isPounds = unit == WatchUnit.lb.rawValue, scale = isPounds ? WatchUnit.lb : .kg
-        return PlateCalculator.solve(target: scale.fromKg(kg), bar: scale.fromKg(bar), plates: PlateRack.plates(isPounds: isPounds, missing: missingPlates))?.perSide ?? []
-    }
-}
-
 /// 最多两位小数，去掉多余的 0
 func plainNumber(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US")))
@@ -119,6 +110,25 @@ enum SetField: Hashable, CaseIterable {
         case .seconds: tr("时长")
         case .distance: tr("距离，公里")
         case .incline: tr("坡度或档位")
+        }
+    }
+
+    // 第一次用时的引导
+    func tapHint(_ mode: WatchMode) -> String {
+        switch mode {
+        case .weightReps: tr("点一下重量，也能改")
+        case .assisted: tr("点一下辅助重量，也能改")
+        default: tr("点一下负重，也能改")
+        }
+    }
+
+    var crownHint: String {
+        switch self {
+        case .weight: tr("转表冠改重量")
+        case .reps: tr("转表冠改次数")
+        case .seconds: tr("转表冠改时长")
+        case .distance: tr("转表冠改距离")
+        case .incline: tr("转表冠改坡度")
         }
     }
 

@@ -1,17 +1,30 @@
 #if DEBUG
 import Foundation
 
-/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval]`，不读写本地文件，也不连接手机。
+/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped]`，不读写本地文件，也不连接手机。
 @MainActor
 enum WatchDemo {
     nonisolated static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
 
+    static var guide: CrownGuide {
+        switch UserDefaults.standard.string(forKey: "guide") {
+        case "YES": return CrownGuide()
+        case "skipped":
+            var guide = CrownGuide()
+            for i in 0...CrownGuide.setLimit { guide.appear(on: "\(i)") }
+            return guide
+        default: return .finished
+        }
+    }
+
     static func fill(_ model: WatchModel) {
         let work = { (kg: Double, reps: Int) in WatchValues(weightKg: kg, reps: reps) }
+        let pounds = UserDefaults.standard.bool(forKey: "pounds")
         var library = WatchLibrary()
+        library.unit = pounds ? "lb" : "kg"
         library.bodyWeightKg = 72
         library.exercises = [
-            WatchExercise(key: "bench_press", name: "杠铃卧推", mode: "weightReps", muscle: "胸", rest: 150, last: [work(60, 8), work(62.5, 8), work(62.5, 7)], bar: 20),
+            WatchExercise(key: "bench_press", name: "杠铃卧推", mode: "weightReps", muscle: "胸", rest: 150, last: pounds ? [135, 145, 145].map { work($0 / 2.2046226218, 8) } : [work(60, 8), work(62.5, 8), work(62.5, 7)], bar: 20),
             WatchExercise(key: "lateral_raise", name: "哑铃侧平举", mode: "weightReps", muscle: "肩", rest: 60, last: [work(8, 15)]),
             WatchExercise(key: "face_pull", name: "绳索面拉", mode: "weightReps", muscle: "肩", rest: 60, last: [work(20, 15)]),
             WatchExercise(key: "plank", name: "平板支撑", mode: "duration", muscle: "核心", rest: 60, last: [WatchValues(seconds: 60)]),

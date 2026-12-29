@@ -606,6 +606,7 @@
 "对比" = "Compare";
 "对比%@" = "vs. %@";
 "对比方式" = "Compare mode";
+"对，就这样" = "That’s it";
 "导入" = "Import";
 "导入 %@ 个模板？" = "Import %@ {1|template|templates}?";
 "导入体重和体脂率" = "Import weight and body fat";
@@ -1906,6 +1907,9 @@
 "杠铃杆" = "Barbell";
 "你的健身房有哪些片" = "Plates at your gym";
 "点一下就能去掉或加上。只用你有的片来配重。" = "Tap to add or remove. Only the plates you have are used.";
+"点一下负重，也能改" = "Tap added weight to change it";
+"点一下辅助重量，也能改" = "Tap assistance to change it";
+"点一下重量，也能改" = "Tap weight to change it";
 "约等于 20 kg" = "about 20 kg";
 "约等于 %@ kg" = "about %@ kg";
 "约等于 45 lb" = "about 45 lb";
@@ -2220,3 +2224,8 @@
 "每边 %@ %@，做完休息 2 分钟" = "%@ %@ each side, then rest 2 min";
 "只改这台手机上的 App。锁屏、小组件、手表和分享出去的成绩图不变。" = "Changes the app on this phone only. The Lock Screen, widgets, Apple Watch and shared workout images stay the same.";
 "字体许可证" = "Font Licenses";
+"转表冠改坡度" = "Turn crown for incline";
+"转表冠改时长" = "Turn crown for time";
+"转表冠改次数" = "Turn crown for reps";
+"转表冠改距离" = "Turn crown for distance";
+"转表冠改重量" = "Turn crown for weight";
