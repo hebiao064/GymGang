@@ -59,20 +59,42 @@ extension View {
     }
 }
 
+extension View {
+    /// 弹窗里原地换了一页，没有重新打开，要告诉读屏。加在新的一页上：等它自己出来了再说，已经离开就不说
+    func announcesScreen(_ isOn: Bool = true) -> some View {
+        task {
+            guard isOn else { return }
+            await nextFrame()
+            if !Task.isCancelled { AccessibilityNotification.ScreenChanged().post() }
+        }
+    }
+}
+
 /// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了要等整页排完，画面才开始动。
-/// 弹窗和全屏页的底色还没有，用 color 先铺上
+/// 弹窗和全屏页的底色还没有，用 color 先铺上。推进来的一页要写标题，和那一页自己的一样，它会跟着先滑进来
 struct NextFrame<Content: View>: View {
     var color = Color.clear
+    var title: String?
+    var titleMode = NavigationBarItem.TitleDisplayMode.inline
     @State private var isReady = false
     @ViewBuilder let content: () -> Content
     var body: some View {
         if isReady { content() } else {
-            color.ignoresSafeArea().task {
+            empty.task {
                 await nextFrame()
                 isReady = true
             }
         }
     }
+    @ViewBuilder private var empty: some View {
+        let color = color.ignoresSafeArea()
+        if let title { color.navigationTitle(title).navigationBarTitleDisplayMode(titleMode) } else { color }
+    }
+}
+
+extension View {
+    /// 推进来的一页：先带着标题滑进来，内容下一帧再排
+    func pushed(_ title: String, _ mode: NavigationBarItem.TitleDisplayMode = .inline) -> some View { NextFrame(color: .page, title: title, titleMode: mode) { self } }
 }
 
 extension View {

@@ -93,7 +93,7 @@ struct RoutineSheet: View {
 
     var body: some View {
         ZStack {
-            if isEditing { RoutineEditorView(routine: routine).transition(.opacity) } else {
+            if isEditing { RoutineEditorView(routine: routine).announcesScreen().transition(.opacity) } else {
                 NextFrame { RoutinePreview(routine: routine, onStart: { request = .routine(routine) }, onEdit: edit) }.transition(.opacity)
             }
         }
@@ -109,7 +109,6 @@ struct RoutineSheet: View {
         Task {
             await nextFrame()
             withAnimation(.easeOut(duration: 0.15)) { isEditing = true }
-            AccessibilityNotification.ScreenChanged().post()
         }
     }
 }

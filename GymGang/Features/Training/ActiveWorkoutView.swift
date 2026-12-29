@@ -29,6 +29,8 @@ private struct TrainingView: View {
     /// 正在改的、已经做完的一组
     @State private var fixing: SetEntry?
     @State private var sheet: Sheet?
+    /// 弹窗里的内容是从「全部动作」原地换来的
+    @State private var isSwapped = false
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
     /// 整页放得下，不用滚动
@@ -112,13 +114,14 @@ private struct TrainingView: View {
             case .all:
                 NextFrame(color: .page) { WorkoutEntriesView(workout: workout, onAction: pick) }
             case .pick:
-                NextFrame(color: .page) { NavigationStack { ExerciseListView { add($0) } } }
+                NextFrame(color: .page) { NavigationStack { ExerciseListView { add($0) } }.announcesScreen(isSwapped) }
             case .more:
-                WorkoutMoreView(workout: workout) { closeSheet(then: discard) }
+                NextFrame(color: .page) { WorkoutMoreView(workout: workout) { closeSheet(then: discard) }.announcesScreen(isSwapped) }
             case .settings(let entry):
                 EntrySettingsView(entry: entry, workout: workout) { action in
                     closeSheet { perform(action, on: entry) }
                 }
+                .announcesScreen(isSwapped)
             case let .demo(exercise, subject):
                 ExerciseMotionSheet(exercise: exercise, subject: subject)
             }
@@ -394,14 +397,7 @@ private struct TrainingView: View {
         case .discard: closeSheet(then: discard)
         }
     }
-    private func swap(to new: Sheet) {
-        sheet = new
-        // 弹窗没有重新打开，要告诉读屏换了一页
-        Task {
-            await nextFrame()
-            AccessibilityNotification.ScreenChanged().post()
-        }
-    }
+    private func swap(to new: Sheet) { (sheet, isSwapped) = (new, true) }
 
     private func closeSheet(then action: @escaping () -> Void) {
         afterClose = action
@@ -409,6 +405,7 @@ private struct TrainingView: View {
     }
 
     private func runAfterClose() {
+        isSwapped = false
         let action = afterClose
         afterClose = nil
         action?()

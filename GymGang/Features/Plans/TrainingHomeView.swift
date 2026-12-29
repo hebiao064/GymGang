@@ -18,11 +18,11 @@ struct TrainingHomeView: View {
                 switch route {
                 case .day(let day): ProgramDayView(day: day)
                 case .workout(let id): HistoryWorkoutPage(id: id)
-                case .routines: RoutinesHomeView()
+                case .routines: RoutinesHomeView().pushed(tr("我的模板", "list"))
                 case .friendRoutines: FriendRoutinesView()
-                case .program(let program): ActiveProgramView(program: program)
-                case .template(let template): PlanTemplateView(template: template)
-                case .guide: PlanGuideView()
+                case .program(let program): ActiveProgramView(program: program).pushed(program.displayName)
+                case .template(let template): PlanTemplateView(template: template).pushed(template.displayName)
+                case .guide: PlanGuideView().pushed(tr("怎么选计划"))
                 case .past: PastProgramsView()
                 }
             }

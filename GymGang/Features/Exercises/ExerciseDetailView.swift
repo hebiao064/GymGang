@@ -38,23 +38,7 @@ struct ExerciseDetailView: View {
 
     private var content: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                header
-                Picker(tr("内容"), selection: $tab) { ForEach(Tab.allCases) { Text($0.title).tag($0) } }
-                    .pickerStyle(.segmented)
-                switch tab {
-                case .guide: ExerciseGuideSection(exercise: exercise)
-                case .history:
-                    if let sessions {
-                        ExerciseHistorySection(sessions: sessions, mode: exercise.mode) { openedWorkout = ExerciseStore.workout(id: $0, in: context) }
-                    } else { loading }
-                case .chart:
-                    if let sessions { ExerciseChartSection(sessions: sessions, mode: exercise.mode) } else { loading }
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 32)
+            NextFrame { sections }
         }
         .scrollDismissesKeyboard(.interactively)
         .pageBackground()
@@ -98,6 +82,26 @@ struct ExerciseDetailView: View {
             let id = exercise.id
             sessions = await ExerciseStore.background(context) { ExerciseStore.sessions(exerciseID: id, in: $0) }
         }
+    }
+
+    private var sections: some View {
+        LazyVStack(alignment: .leading, spacing: 16) {
+            header
+            Picker(tr("内容"), selection: $tab) { ForEach(Tab.allCases) { Text($0.title).tag($0) } }
+                .pickerStyle(.segmented)
+            switch tab {
+            case .guide: ExerciseGuideSection(exercise: exercise)
+            case .history:
+                if let sessions {
+                    ExerciseHistorySection(sessions: sessions, mode: exercise.mode) { openedWorkout = ExerciseStore.workout(id: $0, in: context) }
+                } else { loading }
+            case .chart:
+                if let sessions { ExerciseChartSection(sessions: sessions, mode: exercise.mode) } else { loading }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 32)
     }
 
     private var loading: some View { ProgressView().frame(maxWidth: .infinity, minHeight: 200) }
