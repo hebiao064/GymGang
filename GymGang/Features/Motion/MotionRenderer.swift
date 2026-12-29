@@ -119,6 +119,7 @@ final class MotionResources: @unchecked Sendable {
 struct MotionColors: Hashable {
     /// paper 是分享图，灰得更浅
     enum Look { case day, night, paper }
+    let look: Look
     var skin: SIMD4<Float>, shorts: SIMD4<Float>, accent: SIMD4<Float>, shadow: SIMD4<Float>
     /// 轮廓上的一圈亮边。浅底上会变成白边，所以日间不要
     var rim: Float
@@ -127,7 +128,7 @@ struct MotionColors: Hashable {
 
     static func gray(_ v: Float) -> SIMD4<Float> { SIMD4(v, v, v * 1.02, 1) }
     init(accent: SIMD4<Float>, look: Look) {
-        self.accent = accent
+        (self.accent, self.look) = (accent, look)
         rim = look == .day ? 0 : 1
         switch look {
         case .night:
@@ -166,9 +167,11 @@ final class MotionRenderer: @unchecked Sendable {
     /// 角度和比例没变就不用重算机位：要把上千个点过一遍
     private var lastCamera: (view: V3, matrix: simd_float4x4, eye: V3)?
     private let isSmall: Bool
+    /// 生成封面时用：镜头还在 aspect 该在的地方，但画面放宽到 reach 倍，边上露出来的也画进去
+    var wide: (aspect: Float, reach: Float)? { didSet { lastCamera = nil } }
 
     /// 取景：page 是详情页，包住整个动作；tile 是列表里会动的格子，也包住整个动作，只是 close 里说了缩略图画全身的还画全身；still 只画封面那一刻，贴得更近
-    enum Framing { case page, tile, still }
+    enum Framing: Int, CaseIterable { case page, tile, still }
 
     /// isSmall：画得小，用简化的身体；highlight 的 x 为主要肌群、y 为辅助肌群，取 0 或 1
     init(_ motion: Motion, resources: MotionResources, framing: Framing = .page, isSmall: Bool = false, highlight: (MuscleID) -> SIMD2<Float>) {
@@ -220,21 +223,31 @@ final class MotionRenderer: @unchecked Sendable {
     private func camera(yaw: Float, pitch: Float, aspect: Float) -> (matrix: simd_float4x4, eye: V3) {
         let wanted = V3(yaw, pitch, aspect)
         if let last = lastCamera, last.view == wanted { return (last.matrix, last.eye) }
-        let q = Quat.y(yaw) * .x(-pitch), inverse = q.inverse
-        let tanV = tan(Float(11).rad), tanH = tanV * aspect
-        let points = extent.map { inverse.act($0) }
-        var lo = V3(repeating: .infinity), hi = V3(repeating: -.infinity)
-        for p in points { lo = simd_min(lo, p); hi = simd_max(hi, p) }
-        let c = (lo + hi) / 2
-        var distance: Float = 1
-        for p in points { distance = max(distance, p.z + abs(p.x - c.x) / tanH, p.z + abs(p.y - c.y) / tanV) }
-        distance *= 1.05
-        let eye = q.act(V3(c.x, c.y, distance))
-        let view = Frame(q: q, p: eye).matrix.inverse
+        let q = Quat.y(yaw) * .x(-pitch), view = self.view(yaw: yaw, pitch: pitch), distance = view.distance(wide?.aspect ?? aspect)
+        let tanV = MotionView.spread * (wide?.reach ?? 1), tanH = tanV * aspect
+        let eye = q.act(V3(view.center.x, view.center.y, distance))
+        let world = Frame(q: q, p: eye).matrix.inverse
         let near: Float = 0.1, far = distance + 12
         let projection = simd_float4x4(SIMD4(1 / tanH, 0, 0, 0), SIMD4(0, 1 / tanV, 0, 0), SIMD4(0, 0, far / (near - far), -1), SIMD4(0, 0, near * far / (near - far), 0))
-        lastCamera = (wanted, projection * view, eye)
-        return (projection * view, eye)
+        lastCamera = (wanted, projection * world, eye)
+        return (projection * world, eye)
+    }
+    /// 从这个角度看，要装下哪些点
+    func view(yaw: Float, pitch: Float) -> MotionView { MotionView(facing(yaw: yaw, pitch: pitch)) }
+    /// 要装下的点，转到镜头的方向
+    func facing(yaw: Float, pitch: Float) -> [V3] {
+        let turn = (Quat.y(yaw) * .x(-pitch)).inverse
+        return extent.map { turn.act($0) }
+    }
+
+    /// 封面姿势、器械、练到的肌肉、机位，各算成一个数。封面文件里记着生成时的，对不上就是改过动作、没重新生成
+    var fingerprint: SIMD4<Float> {
+        func sum(_ all: [SIMD4<Float>]) -> Float { all.enumerated().reduce(0) { $0 + simd_dot($1.element, SIMD4(1, 2, 3, 4)) * Float($1.offset % 31 + 1) } / Float(max(all.count, 1)) }
+        func columns(_ m: simd_float4x4) -> [SIMD4<Float>] { [m.columns.0, m.columns.1, m.columns.2, m.columns.3] }
+        let time = motion.time(ofKey: motion.cover), s = Skeleton(motion.pose(at: time)), moment = motion.moment(at: time)
+        let props = motion.props.flatMap { prop in columns(prop.matrix(s, at: moment)) + prop.corners.map { SIMD4($0, Float(prop.tint.rawValue)) } }
+        let muscles = withUnsafeBytes(of: uniforms.muscles) { Array($0.bindMemory(to: SIMD4<Float>.self)) }
+        return SIMD4(sum(s.bones.flatMap { columns($0.matrix) }), sum(props), sum(muscles), motion.yaw * 7 + motion.pitch)
     }
 
     func encode(_ encoder: MTLRenderCommandEncoder, time: Float, yaw: Float, pitch: Float, aspect: Float, colors: MotionColors) {

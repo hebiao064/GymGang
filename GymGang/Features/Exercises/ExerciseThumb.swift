@@ -1,23 +1,27 @@
 import ImageIO
 import SwiftUI
 
-/// 示范的封面图。moves：画好以后就地循环做动作，只给动作库和挑动作的列表用，别处的小图不动
+/// 示范的封面图，任何时候都不空着：先放打包在 App 里的，这台手机画好了再换上。
+/// moves：就地循环做动作
 private struct MotionPicture: View {
     let subject: MotionSubject, size: CGSize, moves: Bool
     @Environment(\.self) private var environment
-    @State private var drawn: (key: String, image: UIImage)?
+    @State private var drawn: (subject: MotionSubject, key: String, image: UIImage)?
 
     var body: some View {
         // 开了「减弱动态效果」就和以前一样是静图
-        let moves = moves && !environment.accessibilityReduceMotion, colors = MotionColors(environment)
-        let key = MotionThumbs.key(subject, size: size, scale: environment.displayScale, colors: colors, moves: moves)
-        let image = drawn?.key == key ? drawn?.image : MotionThumbs.cached(key)
+        let moves = moves && !environment.accessibilityReduceMotion, colors = MotionColors(environment), scale = environment.displayScale
+        let key = MotionThumbs.key(subject, size: size, scale: scale, colors: colors, moves: moves)
+        // 系统在后台会清掉缓存，还会把日间、夜间各画一遍；自己留着画好的那张，外观切回来马上就有
+        let image = (drawn?.key == key ? drawn?.image : MotionThumbs.cached(key))
+            ?? MotionThumbs.cover(subject, size: size, scale: scale, look: colors.look, framing: moves ? .tile : .still)
+            ?? (drawn?.subject == subject ? drawn?.image : nil)
         Group {
             if moves { MotionTile(subject: subject, cover: image, colors: colors, size: size) } else if let image { Image(uiImage: image).resizable().scaledToFit() } else { Color.clear }
         }
         .task(id: key) {
-            guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, scale: environment.displayScale, colors: colors, moves: moves) else { return }
-            drawn = (key, image)
+            guard drawn?.key != key, let image = await MotionThumbs.image(subject, key: key, size: size, scale: scale, colors: colors, moves: moves) else { return }
+            drawn = (subject, key, image)
         }
     }
 }
@@ -64,18 +68,19 @@ struct ExerciseFigure: View {
         .accessibilityHidden(true)
     }
 
-    /// 导出图片时用：先画好再排版
+    /// 导出图片时用：先画好再排版。画不出来就用打包的封面，不能一直等
     static func image(_ subject: MotionSubject?, width: CGFloat, height: CGFloat, environment: EnvironmentValues) async -> UIImage? {
         guard let subject else { return nil }
         let size = CGSize(width: width, height: height), scale = environment.displayScale, colors = MotionColors(environment)
-        return await MotionThumbs.image(subject, key: MotionThumbs.key(subject, size: size, scale: scale, colors: colors), size: size, scale: scale, colors: colors)
+        return await MotionThumbs.image(subject, key: MotionThumbs.key(subject, size: size, scale: scale, colors: colors), size: size, scale: scale, colors: colors, keepsTrying: false)
+            ?? MotionThumbs.cover(subject, size: size, scale: scale, look: .day, framing: .still)
     }
 }
 
 /// 示范封面图。在后台逐张画，滚过去的不画
 @MainActor
-private enum MotionThumbs {
-    /// 一整个动作库约 70 MB；日夜两套都看过时也不会一直涨
+enum MotionThumbs {
+    /// 一整个动作库约 70 MB；日夜两套都看过时也不会一直涨。App 退到后台时系统会清空它
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.totalCostLimit = 100 << 20
@@ -89,30 +94,28 @@ private enum MotionThumbs {
     }
     static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 
-    static func image(_ subject: MotionSubject, key: String, size: CGSize, scale: CGFloat, colors: MotionColors, moves: Bool = false) async -> UIImage? {
+    /// 画好才返回；没画成会等机会再画，见 MotionGate。任务取消时返回空
+    static func image(_ subject: MotionSubject, key: String, size: CGSize, scale: CGFloat, colors: MotionColors, moves: Bool = false, keepsTrying: Bool = true) async -> UIImage? {
         if let hit = cached(key) { return hit }
         let width = Int(size.width * scale), height = Int(size.height * scale)
-        let cancelled = CancelFlag()
-        let image: CGImage? = await withTaskCancellationHandler {
-            await withCheckedContinuation { done in
-                queue.async {
-                    guard !cancelled.isSet, let renderer = subject.renderer(moves ? .tile : .still, isSmall: moves && MotionSubject.isSmall(width)) else { return done.resume(returning: nil) }
-                    let m = renderer.motion
-                    done.resume(returning: renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors))
-                }
-            }
-        } onCancel: { cancelled.set() }
-        guard let image else { return nil }
+        let image: CGImage? = await MotionGate.shared.draw(on: queue, keepsTrying: keepsTrying) {
+            guard let renderer = subject.renderer(moves ? .tile : .still, isSmall: moves && MotionSubject.isSmall(width)) else { return nil }
+            let m = renderer.motion
+            return renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors)
+        }
+        return image.map { keep($0, key, scale) }
+    }
+
+    /// 打包在 App 里的那张，马上就有
+    static func cover(_ subject: MotionSubject, size: CGSize, scale: CGFloat, look: MotionColors.Look, framing: MotionRenderer.Framing) -> UIImage? {
+        let key = "cover-\(subject.key)-\(size.width)x\(size.height)-\(scale)-\(look)-\(framing)"
+        return cached(key) ?? MotionCovers.shared?.image(subject.key, look, framing, width: Int(size.width * scale), height: Int(size.height * scale)).map { keep($0, key, scale) }
+    }
+
+    private static func keep(_ image: CGImage, _ key: String, _ scale: CGFloat) -> UIImage {
         let result = UIImage(cgImage: image, scale: scale, orientation: .up)
         cache.setObject(result, forKey: key as NSString, cost: image.bytesPerRow * image.height)
         return result
-    }
-
-    private final class CancelFlag: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value = false
-        var isSet: Bool { lock.withLock { value } }
-        func set() { lock.withLock { value = true } }
     }
 }
 
