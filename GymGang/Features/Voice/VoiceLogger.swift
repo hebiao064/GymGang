@@ -177,6 +177,11 @@ final class VoiceLogger {
             guard workout != nil || (home != nil || page != nil) && UIApplication.shared.applicationState == .active else { throw VoiceError.noWorkout }
             phase = .starting
             if homeQuestion == nil { forgetHome(); said = "" }
+            // 开麦克风要占住主线程一会儿，先让对话框出来
+            if UIApplication.shared.applicationState == .active {
+                await nextFrame()
+                guard round == self.round else { return }
+            }
             let interpreter = makeInterpreter()
             self.interpreter = interpreter
             menu = workout == nil && page == nil ? HomeMenu(interpreter) : nil

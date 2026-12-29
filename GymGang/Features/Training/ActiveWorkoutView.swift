@@ -10,7 +10,7 @@ struct ActiveWorkoutView: View {
         if workout.endedAt != nil || FinishFlow.shared.isFinishing(workout) {
             WorkoutSummaryView(workout: workout) { session.presented = nil }
         } else {
-            TrainingView(workout: workout)
+            NextFrame(color: .page) { TrainingView(workout: workout) }
         }
     }
 }
@@ -28,8 +28,12 @@ private struct TrainingView: View {
     /// 正在改的、已经做完的一组
     @State private var fixing: SetEntry?
     @State private var sheet: Sheet?
+    /// 弹窗里的内容是从「全部动作」原地换来的
+    @State private var isSwapped = false
     /// 等 sheet 关闭后再执行，避免 sheet 还在读取被删除的对象
     @State private var afterClose: (() -> Void)?
+    /// 整页放得下，不用滚动
+    @State private var fits = false
     @State private var editing = false
     /// 正在直接输入重量、打开了选刻度的面板、正在自己填刻度
     @State private var typesWeight = false
@@ -40,15 +44,8 @@ private struct TrainingView: View {
 
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
-        var id: String {
-            switch self {
-            case .all: "all"
-            case .pick: "pick"
-            case .more: "more"
-            case .settings(let entry): "settings-\(entry.persistentModelID.hashValue)"
-            case .demo(_, let subject): "demo-\(subject.key)"
-            }
-        }
+        /// 都算同一个弹窗：从「全部动作」点进设置时原地换内容，不用先收起来再开一个
+        var id: Int { 0 }
     }
     private enum Page {
         case empty
@@ -80,8 +77,10 @@ private struct TrainingView: View {
                     content(page, isShort: geo.size.height < 500, width: geo.size.width)
                         .padding(.horizontal, isSetPage(page) ? 0 : 20)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
+                        .answersTouchesAtOnce(fits)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height <= $0.containerSize.height + 1 } action: { fits = $1 }
                 .scrollDismissesKeyboard(.interactively)
             }
         }
@@ -112,25 +111,16 @@ private struct TrainingView: View {
         .sheet(item: $sheet, onDismiss: runAfterClose) { sheet in
             switch sheet {
             case .all:
-                WorkoutEntriesView(workout: workout) { action in
-                    switch action {
-                    case .choose(let entry):
-                        go(to: entry)
-                        self.sheet = nil
-                    case .settings(let entry): closeSheet { self.sheet = .settings(entry) }
-                    case .add: closeSheet { self.sheet = .pick }
-                    case .more: closeSheet { self.sheet = .more }
-                    case .discard: closeSheet(then: discard)
-                    }
-                }
+                NextFrame(color: .page) { WorkoutEntriesView(workout: workout, onAction: pick) }
             case .pick:
-                NavigationStack { ExerciseListView { add($0) } }
+                NextFrame(color: .page) { NavigationStack { ExerciseListView { add($0) } }.announcesScreen(isSwapped) }
             case .more:
-                WorkoutMoreView(workout: workout) { closeSheet(then: discard) }
+                NextFrame(color: .page) { WorkoutMoreView(workout: workout) { closeSheet(then: discard) }.announcesScreen(isSwapped) }
             case .settings(let entry):
                 EntrySettingsView(entry: entry, workout: workout) { action in
                     closeSheet { perform(action, on: entry) }
                 }
+                .announcesScreen(isSwapped)
             case let .demo(exercise, subject):
                 ExerciseMotionSheet(exercise: exercise, subject: subject)
             }
@@ -394,12 +384,27 @@ private struct TrainingView: View {
 
     // MARK: - 操作
 
+    /// 在「全部动作」里点了什么。去设置、加动作时在原地换内容，不关掉再开
+    private func pick(_ action: WorkoutEntriesView.Action) {
+        switch action {
+        case .choose(let entry):
+            go(to: entry)
+            sheet = nil
+        case .settings(let entry): swap(to: .settings(entry))
+        case .add: swap(to: .pick)
+        case .more: swap(to: .more)
+        case .discard: closeSheet(then: discard)
+        }
+    }
+    private func swap(to new: Sheet) { (sheet, isSwapped) = (new, true) }
+
     private func closeSheet(then action: @escaping () -> Void) {
         afterClose = action
         sheet = nil
     }
 
     private func runAfterClose() {
+        isSwapped = false
         let action = afterClose
         afterClose = nil
         action?()
@@ -451,8 +456,7 @@ private struct TrainingView: View {
         SetStopwatch.shared.cancel()
         VoiceLogger.shared.stop()
         timer.stop()
-        session.pendingDiscard = workout
-        session.presented = nil
+        session.discard(workout)
     }
 }
 

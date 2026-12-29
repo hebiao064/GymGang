@@ -14,7 +14,7 @@ struct RoutinesHomeView: View {
             .navigationTitle(tr("我的模板", "list"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { menu } }
-            .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { RoutineEditorView(routine: $0) }
+            .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { routine in NextFrame(color: .page) { RoutineEditorView(routine: routine) } }
             .routineImporter(isPresented: $importing) {}
     }
 
@@ -77,8 +77,39 @@ struct RoutinePage<Bar: View, Leading: View, Trailing: View>: View {
                 ToolbarItem(placement: .primaryAction) { trailing }
             }
         }
-        .presentationDetents([.medium, .large])
+    }
+}
+
+/// 点模板打开的弹窗：先看里面有什么，点「编辑」就在原地换成编辑页。
+/// 不能关掉预览再开一个新的：要等旧的收完、新的升起来，多花一秒
+struct RoutineSheet: View {
+    let routine: Routine
+    /// 还有一场没练完，不能开始
+    let onBusy: (StartRequest) -> Void
+    let onEdit: () -> Void
+    @State private var request: StartRequest?
+    @State private var isEditing = false
+    @State private var height = PresentationDetent.medium
+
+    var body: some View {
+        ZStack {
+            if isEditing { RoutineEditorView(routine: routine).announcesScreen().transition(.opacity) } else {
+                NextFrame { RoutinePreview(routine: routine, onStart: { request = .routine(routine) }, onEdit: edit) }.transition(.opacity)
+            }
+        }
+        .presentationDetents(isEditing ? [.large] : [.medium, .large], selection: $height)
         .presentationBackground(Color.page)
+        .startsTrainingOverSheet($request, busy: onBusy)
+    }
+
+    /// 弹窗先升上去，手指一抬就有反应；里面的内容下一帧再换
+    private func edit() {
+        height = .large
+        onEdit()
+        Task {
+            await nextFrame()
+            withAnimation(.easeOut(duration: 0.15)) { isEditing = true }
+        }
     }
 }
 

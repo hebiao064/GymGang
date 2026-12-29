@@ -255,8 +255,8 @@ final class GymGangUITests: XCTestCase {
 
     /// 放弃演示数据里没练完的那场
     @MainActor
-    private func discard(_ app: XCUIApplication) {
-        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '推日，训练时长'")).firstMatch
+    private func discard(_ app: XCUIApplication, _ name: String = "推日") {
+        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '\(name)，训练时长'")).firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: wait))
         title.tap()
         XCTAssertTrue(app.navigationBars["更多"].waitForExistence(timeout: wait))
@@ -268,7 +268,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: wait))
         confirm.tap()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
-        XCTAssertTrue(app.buttons["继续：推日"].waitForNonExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["继续：\(name)"].waitForNonExistence(timeout: wait))
     }
 
     /// 不按顺序练：点一下换动作，两个动作各做一组后可以轮着做
@@ -488,6 +488,47 @@ final class GymGangUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["选择动作"].exists)
         app.buttons["完成"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
+    }
+
+    /// 从模板弹窗里直接开始：训练页盖在弹窗上面。最小化和放弃都要回到首页，不露出弹窗；还有一场没练完时先问；放弃以后不留下东西
+    @MainActor
+    func testStartOverTemplateSheet() {
+        let app = launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '个动作'")).firstMatch
+        func openTemplate() {
+            for _ in 0..<4 where !(row.waitForExistence(timeout: 2) && row.isHittable) { app.swipeUp() }
+            tap(row, until: app.buttons["开始拉日"].firstMatch)
+        }
+        // 演示数据里有一场推日没练完：不能开始，弹窗收起来再问
+        openTemplate()
+        app.buttons["开始拉日"].firstMatch.tap()
+        let running = app.alerts["还有一次训练没结束"]
+        XCTAssertTrue(running.waitForExistence(timeout: wait))
+        XCTAssertFalse(app.buttons["开始拉日"].exists)
+        running.buttons["继续训练"].tap()
+        discard(app)
+
+        openTemplate()
+        app.buttons["开始拉日"].firstMatch.tap()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if permission.waitForExistence(timeout: 5) { permission.buttons.element(boundBy: 1).tap() }
+        let title = app.staticTexts["setTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        snap("over-sheet")
+        // 不最小化，直接放弃：两层一起收走，下次能照常开始，不会说还有一场没结束
+        discard(app, "拉日")
+        XCTAssertFalse(app.buttons["开始拉日"].exists)
+        openTemplate()
+        app.buttons["开始拉日"].firstMatch.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        app.buttons["最小化"].tap()
+        XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
+        XCTAssertFalse(app.buttons["开始拉日"].exists)
+        snap("minimized")
+        for _ in 0..<4 where !app.buttons["继续：拉日"].isHittable { app.swipeDown() }
+        tap(app.buttons["继续：拉日"], until: title)
+        discard(app, "拉日")
+        XCTAssertFalse(app.buttons["开始拉日"].exists)
     }
 
     /// 左下角的加号 → 新建模板 → 每组填不同的重量和次数 → 预览里看得出来 → 开始训练，一组一组带出来

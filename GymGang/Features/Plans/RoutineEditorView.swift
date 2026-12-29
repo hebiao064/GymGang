@@ -11,7 +11,16 @@ struct RoutineEditorView: View {
     @State private var expanded: Set<PersistentIdentifier> = []
     @State private var sorting = false
     @State private var replacing: RoutineItem?
+    /// 第一帧只排看得见的几行，下一帧再补上输入框和下面的图表。一次排完要两三百毫秒，点了会像没反应
+    @State private var isWhole = false
+    private static let firstRows = 4
     @FocusState private var cell: SetCell?
+
+    /// 第一个动作先打开，一眼看到每组都能改。一开始就定好，不等页面出现以后再改：那样整页要排两遍
+    init(routine: Routine) {
+        self.routine = routine
+        _expanded = State(initialValue: Set(routine.sortedItems.prefix(1).map(\.persistentModelID)))
+    }
 
     var body: some View {
         let items = routine.sortedItems
@@ -26,7 +35,7 @@ struct RoutineEditorView: View {
                     ToolbarItem(placement: .topBarTrailing) { Button(tr("完成")) { dismiss() }.fontWeight(.semibold) }
                     SetKeyboard(focus: $cell, editing: editing(items), unit: unit)
                 }
-                .sheet(isPresented: $picking) { NavigationStack { ExerciseListView(onPick: add) } }
+                .sheet(isPresented: $picking) { NextFrame(color: .page) { NavigationStack { ExerciseListView(onPick: add) } } }
                 .sheet(item: $replacing) { item in
                     if let exercise = item.exercise {
                         NavigationStack {
@@ -38,10 +47,10 @@ struct RoutineEditorView: View {
                         }
                     }
                 }
-                .onAppear {
-                    SharedRoutineStore.shared.isEditing = true
-                    // 第一个动作先打开，一眼看到每组都能改
-                    if expanded.isEmpty, let first = items.first { expanded = [first.persistentModelID] }
+                .onAppear { SharedRoutineStore.shared.isEditing = true }
+                .task {
+                    await nextFrame()
+                    isWhole = true
                 }
                 .onDisappear {
                     save()
@@ -63,7 +72,7 @@ struct RoutineEditorView: View {
                     if !items.isEmpty {
                         SmallHeader(tr("动作"), tr("\(items.count) 个动作 · \(items.reduce(0) { $0 + $1.sets }) 组 · 约 \(PlanMath.minutes(items.map(\.planned))) 分钟"))
                         VStack(spacing: 6) {
-                            ForEach(items) { item in
+                            ForEach(isWhole ? items : Array(items.prefix(Self.firstRows))) { item in
                                 // 删除动画期间行可能再刷新一次，不能读写已删除的对象
                                 if item.isAvailable { row(item, items) }
                             }
@@ -72,10 +81,12 @@ struct RoutineEditorView: View {
                     }
                     Button { picking = true } label: { Label(tr("添加动作"), systemImage: "plus") }.buttonStyle(MainButtonStyle(items.isEmpty ? .main : .quiet)).padding(.top, 14)
                     Text(items.isEmpty ? tr("先加动作，再一组一组定重量和次数。") : tr("重量空着，就用上次练同一组的重量。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 8).padding(.top, 12)
-                    ShareRoutineSection(routine: routine)
-                    if !items.isEmpty {
-                        SmallHeader(tr("涉及肌群"))
-                        MuscleSetsView(sets: PlanMath.muscleSets(routine.shares)).card().tray()
+                    if isWhole {
+                        ShareRoutineSection(routine: routine)
+                        if !items.isEmpty {
+                            SmallHeader(tr("涉及肌群"))
+                            MuscleSetsView(sets: PlanMath.muscleSets(routine.shares)).card().tray()
+                        }
                     }
                 }
                 .padding(14)
@@ -95,7 +106,7 @@ struct RoutineEditorView: View {
     }
 
     private func row(_ item: RoutineItem, _ items: [RoutineItem]) -> some View {
-        EditablePlanRow(id: item.persistentModelID, item: binding(item), exercise: item.exercise, isExpanded: expanded.contains(item.persistentModelID), canLink: item !== items.last, focus: $cell) {
+        EditablePlanRow(id: item.persistentModelID, item: binding(item), exercise: item.exercise, isExpanded: expanded.contains(item.persistentModelID), hasFields: isWhole, canLink: item !== items.last, focus: $cell) {
             withAnimation(.snappy) { if expanded.remove(item.persistentModelID) == nil { expanded.insert(item.persistentModelID) } }
         } replace: {
             cell = nil
@@ -165,6 +176,8 @@ struct EditablePlanRow: View {
     @Binding var item: PlannedExercise
     let exercise: Exercise?
     let isExpanded: Bool
+    /// 输入框还没排好时先空出地方，下面几行不跳
+    var hasFields = true
     let canLink: Bool
     let focus: FocusState<SetCell?>.Binding
     let toggle: () -> Void
@@ -197,7 +210,9 @@ struct EditablePlanRow: View {
                 }
                 .accessibilityLabel(tr("\(exercise?.displayName ?? tr("动作", "one"))选项"))
             }
-            if isExpanded { PlanItemFields(id: id, exercise: exercise, item: $item, focus: focus) }
+            if isExpanded {
+                if hasFields { PlanItemFields(id: id, exercise: exercise, item: $item, focus: focus) } else { Color.clear.frame(height: 116 + 50 * CGFloat(item.sets.count)) }
+            }
         }
         // 超级组左侧的竖条
         .overlay(alignment: .leading) {

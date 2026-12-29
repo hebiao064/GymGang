@@ -165,7 +165,7 @@ struct VoicePanel: View {
         case .starting where logger.draft != nil, .listening where logger.draft != nil, .working where logger.draft != nil: if let draft = logger.draft { template(draft, isListening: true) }
         case .question where logger.homeQuestion != nil: asking(isListening: false)
         case .starting where logger.homeQuestion != nil, .listening where logger.homeQuestion != nil, .working where logger.homeQuestion != nil: asking(isListening: true)
-        case .starting: listening("", isWorking: false)
+        case .starting: listening("", isWorking: false, isReady: false)
         case .listening(let text): listening(text, isWorking: false)
         case .working(let text): listening(text, isWorking: true)
         case .logged(let note):
@@ -283,8 +283,9 @@ struct VoicePanel: View {
         .padding(.top, 6)
     }
 
-    @ViewBuilder private func listening(_ text: String, isWorking: Bool) -> some View {
-        reply(prompt)
+    /// isReady：麦克风开好了。没开好先不说「正在听」，也不催人开口，不然头几个字会漏掉
+    @ViewBuilder private func listening(_ text: String, isWorking: Bool, isReady: Bool = true) -> some View {
+        reply(isReady ? prompt : tr("正在打开麦克风…"))
         if text.isEmpty {
             FlowRow(spacing: 8) {
                 ForEach(examples, id: \.self) { example in
@@ -302,12 +303,12 @@ struct VoicePanel: View {
         bubble(isMine: true) {
             HStack(spacing: 8) {
                 if !text.isEmpty { Text(text) }
-                Image(systemName: isWorking ? "ellipsis" : "waveform").symbolEffect(.variableColor.iterative, isActive: true).font(text.isEmpty ? .title2 : .body).accessibilityHidden(true)
+                Image(systemName: isWorking ? "ellipsis" : "waveform").symbolEffect(.variableColor.iterative, isActive: isReady).opacity(isReady ? 1 : 0.35).font(text.isEmpty ? .title2 : .body).accessibilityHidden(true)
             }
             .frame(minHeight: 24)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(text.isEmpty ? tr("正在听…") : text)
+        .accessibilityLabel(!isReady ? tr("正在打开麦克风…") : text.isEmpty ? tr("正在听…") : text)
         HStack(spacing: 10) {
             button(tr("不说了")) { logger.cancel() }
             button(tr("说完了")) { Task { await logger.finish() } }.disabled(text.isEmpty || isWorking)

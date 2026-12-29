@@ -107,10 +107,11 @@ struct MomentPersonView: View {
         isLoading = true
         defer { isLoading = false }
         do {
+            let start = store.likesClock
             async let loaded = api.person(person.id)
             async let first = api.posts(of: person.id, before: nil)
             let (info, posts) = try await (loaded, first)
-            store.keep(posts.posts)
+            store.keep(posts.posts, since: start)
             (page, ids, next, error) = (info, posts.posts.map(\.id), posts.next, nil)
         } catch { if !Task.isCancelled { self.error = error as? AccountError ?? .server } }
     }
@@ -118,8 +119,9 @@ struct MomentPersonView: View {
         guard let api = AccountStore.shared.signedIn, let before = next, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
+        let start = store.likesClock
         guard let posts = try? await api.posts(of: person.id, before: before) else { return }
-        store.keep(posts.posts)
+        store.keep(posts.posts, since: start)
         ids += posts.posts.map(\.id).filter { !ids.contains($0) }
         next = posts.next
     }

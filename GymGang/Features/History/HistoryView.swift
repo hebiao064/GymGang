@@ -209,8 +209,8 @@ private struct HistoryMonthPage: View {
         .sheet(isPresented: $managing) { HistoryManageView(month: month) }
         .navigationDestination(item: $opened) { page in
             switch page {
-            case .stats: StatsView()
-            case .reports: ReportsView()
+            case .stats: StatsView().pushed(tr("统计"), .automatic)
+            case .reports: ReportsView().pushed(tr("训练报告"))
             case .search: HistorySearchView()
             }
         }

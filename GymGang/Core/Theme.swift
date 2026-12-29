@@ -2,6 +2,101 @@ import SwiftUI
 
 // 全 App 共用的界面零件。配色见 Shared/Palette.swift，字体见 Typeface.swift。每页最多一个彩色按钮，其他按钮用灰底。
 
+/// 滚动页面里的按钮一碰就有按下的样子。系统默认先等 150 毫秒，看手指是不是要滚动，点得快就像没点到。
+/// 真的滚起来时系统会取消按下。加在滚动内容上，只用在以按钮为主的页面：输入框和开关上会变得滚不动
+private struct AnswersTouches: UIViewRepresentable {
+    let isOn: Bool
+    final class Finder: UIView {
+        var isOn = true { didSet { apply() } }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+        private func apply() {
+            guard window != nil else { return }
+            var view = superview
+            while let v = view, !(v is UIScrollView) { view = v.superview }
+            (view as? UIScrollView)?.delaysContentTouches = !isOn
+        }
+    }
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ view: Finder, context: Context) { if view.isOn != isOn { view.isOn = isOn } }
+}
+extension View {
+    func answersTouchesAtOnce(_ isOn: Bool = true) -> some View { background { AnswersTouches(isOn: isOn).accessibilityHidden(true) } }
+}
+
+/// 让刚才的改动先显示出来，再做下面的重活。
+/// 不能只睡 20 毫秒：主线程正忙时，画面还没更新就醒了，重活又排到前面去
+@MainActor func nextFrame() async {
+    await withCheckedContinuation { done in FrameClock.wait { done.resume() } }
+}
+@MainActor private final class FrameClock: NSObject {
+    private var ticks = 0, done: (() -> Void)?, link: CADisplayLink?
+
+    static func wait(_ done: @escaping () -> Void) {
+        let clock = FrameClock()
+        clock.done = done
+        clock.link = CADisplayLink(target: clock, selector: #selector(tick))
+        clock.link?.add(to: .main, forMode: .common)
+        // 在后台时屏幕不刷新，不能一直等下去
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { clock.finish() }
+    }
+    /// 第一下时这一轮的改动可能还没交出去，第二下才肯定画过
+    @objc private func tick() {
+        ticks += 1
+        if ticks == 2 { finish() }
+    }
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        done?()
+        done = nil
+    }
+}
+
+extension View {
+    /// 弹窗里原地换了一页，没有重新打开，要告诉读屏。加在新的一页上：等它自己出来了再说，已经离开就不说
+    func announcesScreen(_ isOn: Bool = true) -> some View {
+        task {
+            guard isOn else { return }
+            await nextFrame()
+            if !Task.isCancelled { AccessibilityNotification.ScreenChanged().post() }
+        }
+    }
+}
+
+/// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了要等整页排完，画面才开始动。
+/// 弹窗和全屏页的底色还没有，用 color 先铺上。推进来的一页要写标题，和那一页自己的一样，它会跟着先滑进来
+struct NextFrame<Content: View>: View {
+    var color = Color.clear
+    var title: String?
+    var titleMode = NavigationBarItem.TitleDisplayMode.inline
+    @State private var isReady = false
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if isReady { content() } else {
+            empty.task {
+                await nextFrame()
+                isReady = true
+            }
+        }
+    }
+    @ViewBuilder private var empty: some View {
+        let color = color.ignoresSafeArea()
+        if let title { color.navigationTitle(title).navigationBarTitleDisplayMode(titleMode) } else { color }
+    }
+}
+
+extension View {
+    /// 推进来的一页：先带着标题滑进来，内容下一帧再排
+    func pushed(_ title: String, _ mode: NavigationBarItem.TitleDisplayMode = .inline) -> some View { NextFrame(color: .page, title: title, titleMode: mode) { self } }
+}
+
 extension View {
     /// 浮起来的卡片，上沿有一线亮光
     func card(padding: CGFloat = 16, radius: CGFloat = 18) -> some View {
@@ -150,6 +245,7 @@ struct TextTabs<Value: Hashable>: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
@@ -318,6 +414,7 @@ struct ChipPicker<Value: Hashable>: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
     }

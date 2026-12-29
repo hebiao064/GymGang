@@ -282,7 +282,6 @@ struct WorkoutDetailView: View {
         guard context.activeWorkout == nil else { return hasActive = true }
         let planned = HistoryActions.planned(from: workout)
         guard !planned.isEmpty else { return notice = tr("这次训练里没有可以重复的动作") }
-        RestTimer.requestPermission()
-        app.presented = WorkoutService.start(name: workout.name, planned: planned, in: context)
+        app.start(.planned(workout.name, planned), in: context)
     }
 }

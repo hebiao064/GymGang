@@ -25,6 +25,7 @@ struct ExerciseStrip: View {
                     .padding(.vertical, 3)
                     .padding(.leading, 14)
                     .padding(.trailing, 4)
+                    .answersTouchesAtOnce()
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: current?.persistentModelID, initial: true) { old, id in

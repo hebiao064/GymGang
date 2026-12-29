@@ -33,7 +33,8 @@ struct LibraryFilter: Equatable {
 
     /// 搜索时在全部部位里找
     func found(_ exercises: [Exercise]) -> [Section] {
-        byEquipment(exercises.filter { (equipment == nil || $0.equipment == equipment) && ExerciseSearch.matches($0, search) })
+        let words = ExerciseSearch.words(search)
+        return byEquipment(exercises.filter { (equipment == nil || $0.equipment == equipment) && ExerciseSearch.matches($0, words: words) })
     }
 
     private func byEquipment(_ items: [Exercise]) -> [Section] {
@@ -100,8 +101,10 @@ struct LibraryView: View {
                 // 搜索时盖在上面，不拆掉下面的列表：清掉搜索后还在原来的位置
                 HStack(spacing: 0) {
                     LibrarySidebar(place: $filter.place)
-                    LibraryGrid(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses ?? [:], showsMost: filter.place == .recent, focus: $made) { emptyPlace }
-                        .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])   // 换部位和器械时从头看
+                    NextFrame {
+                        LibraryGrid(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses ?? [:], showsMost: filter.place == .recent, focus: $made) { emptyPlace }
+                            .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])   // 换部位和器械时从头看
+                    }
                 }
                 .opacity(filter.isSearching ? 0 : 1)
                 .allowsHitTesting(!filter.isSearching)
@@ -219,6 +222,7 @@ private struct LibrarySidebar: View {
             .padding(.leading, 8)
             .padding(.top, 4)
             .padding(.bottom, 20)
+            .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
         .frame(width: min(88 * scale, 132))

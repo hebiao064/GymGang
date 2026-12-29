@@ -15,6 +15,49 @@ enum MomentPref {
     static var scope: MomentScope { UserDefaults.standard.string(forKey: defaultScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
 }
 
+/// 同一条动态连着点几下赞：一个一个传，屏幕上只认最后一下。
+/// 不然先点的那下的回音晚到，会把后点的盖掉，看着像点了又跳回去。每次登录用新的一个，退出就关掉
+@MainActor
+final class LatestWins<Value> {
+    private var turns: [String: Int] = [:], last: [String: Task<Void, Never>] = [:], saved: [String: Value] = [:]
+    private var isClosed = false
+    /// 每次点和每次传完都加一，用来看读到的内容是不是旧的
+    private(set) var clock = 0
+    private var changed: [String: Int] = [:]
+
+    /// fallback：第一下之前的样子，没传成时退回去
+    func run(_ id: String, fallback: Value, _ send: @escaping () async throws -> Value, show: @escaping (Value) -> Void, failed: @escaping (Error) -> Void) async {
+        let turn = (turns[id] ?? 0) + 1, before = last[id]
+        turns[id] = turn
+        if before == nil { saved[id] = fallback }
+        touch(id)
+        let task = Task {
+            await before?.value
+            // 排队时又点了，这一下不用传了
+            guard turns[id] == turn, !isClosed else { return }
+            do {
+                let value = try await send()
+                saved[id] = value
+            } catch { if turns[id] == turn, !isClosed { failed(error) } }
+            guard turns[id] == turn, !isClosed, let now = saved[id] else { return }
+            show(now)
+            touch(id)
+            (turns[id], last[id], saved[id]) = (nil, nil, nil)
+        }
+        last[id] = task
+        await task.value
+    }
+    private func touch(_ id: String) {
+        clock += 1
+        changed[id] = clock
+    }
+
+    /// 从那时开始读的内容，这一条已经旧了：读的时候又点过，或者还没传完
+    func isStale(_ id: String, since start: Int) -> Bool { last[id] != nil || (changed[id] ?? 0) > start }
+    /// 换了账号：排着的不传了，传完的也不再显示
+    func close() { isClosed = true }
+}
+
 /// 朋友圈的内容。同一条动态只存一份，各页只记 id，赞一下处处都变。
 @MainActor @Observable
 final class MomentStore {
@@ -57,7 +100,7 @@ final class MomentStore {
         }
         for tab in MomentTab.allCases {
             guard let saved = AccountFiles.read([MomentPost].self, Self.feedFile(tab)), feeds[tab]?.isLoaded != true else { continue }
-            keep(saved)
+            keep(saved, since: likes.clock)
             feeds[tab] = Feed(ids: saved.map(\.id))
         }
         Task { await loadMe() }
@@ -67,6 +110,8 @@ final class MomentStore {
 
     private func reset() {
         (me, posts, feeds, unread) = (nil, [:], [:], 0)
+        likes.close()
+        likes = .init()
         outbox.clear()
         MomentImage.clearCache()
         FriendsCache.clear()
@@ -136,8 +181,8 @@ final class MomentStore {
         feeds[tab, default: Feed()].isLoading = true
         defer { feeds[tab]?.isLoading = false }
         do {
-            let page = try await api.feed(tab, before: nil)
-            keep(page.posts)
+            let start = likes.clock, page = try await api.feed(tab, before: nil)
+            keep(page.posts, since: start)
             feeds[tab]?.ids = page.posts.map(\.id)
             feeds[tab]?.next = page.next
             feeds[tab]?.isLoaded = true
@@ -151,14 +196,25 @@ final class MomentStore {
         guard let api, let before = feeds[tab]?.next, feeds[tab]?.isLoading != true else { return }
         feeds[tab]?.isLoading = true
         defer { feeds[tab]?.isLoading = false }
+        let start = likes.clock
         guard let page = try? await api.feed(tab, before: before) else { return }
-        keep(page.posts)
+        keep(page.posts, since: start)
         let known = Set(feeds[tab]?.ids ?? [])
         feeds[tab]?.ids += page.posts.map(\.id).filter { !known.contains($0) }
         feeds[tab]?.next = page.next
     }
 
-    func keep(_ list: [MomentPost]) { for post in list { posts[post.id] = post.keepingDetail(of: posts[post.id]) } }
+    /// 开始读之前记下来，读完交给 keep
+    var likesClock: Int { likes.clock }
+    /// start：开始读的时候。读的这会儿刚点过赞的，赞还照手机上的，不然点了又跳回去
+    func keep(_ list: [MomentPost], since start: Int) {
+        for post in list {
+            let old = posts[post.id]
+            var new = post.keepingDetail(of: old)
+            if let old, likes.isStale(post.id, since: start) { new.likes = old.likes }
+            posts[post.id] = new
+        }
+    }
 
     private func published(_ post: MomentPost) {
         posts[post.id] = post
@@ -179,11 +235,10 @@ final class MomentStore {
         new.count += new.mine ? 1 : -1
         if new.mine { new.names.insert(me, at: 0) } else { new.names.removeAll { $0.id == me.id } }
         posts[id]?.likes = new
-        do { posts[id]?.likes = try await api.like(id, new.mine) } catch {
-            posts[id]?.likes = old
-            problem = error.localizedDescription
-        }
+        let mine = new.mine
+        await likes.run(id, fallback: old) { try await api.like(id, mine) } show: { [weak self] in self?.posts[id]?.likes = $0 } failed: { [weak self] in self?.problem = $0.localizedDescription }
     }
+    @ObservationIgnored private var likes = LatestWins<MomentLikes>()
 
     func comment(_ postID: String, _ text: String, replyTo: MomentComment?) async -> Bool {
         guard let api else { return false }
@@ -234,7 +289,10 @@ final class MomentStore {
     func reload(_ id: String) async -> Bool {
         guard let api else { return false }
         do {
-            posts[id] = try await api.post(id)
+            let start = likes.clock
+            var post = try await api.post(id)
+            if let old = posts[id], likes.isStale(id, since: start) { post.likes = old.likes }
+            posts[id] = post
             return true
         } catch {
             if (error as? AccountError)?.code == "not_found" { forget(id) }

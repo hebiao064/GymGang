@@ -18,11 +18,11 @@ struct TrainingHomeView: View {
                 switch route {
                 case .day(let day): ProgramDayView(day: day)
                 case .workout(let id): HistoryWorkoutPage(id: id)
-                case .routines: RoutinesHomeView()
+                case .routines: RoutinesHomeView().pushed(tr("我的模板", "list"))
                 case .friendRoutines: FriendRoutinesView()
-                case .program(let program): ActiveProgramView(program: program)
-                case .template(let template): PlanTemplateView(template: template)
-                case .guide: PlanGuideView()
+                case .program(let program): ActiveProgramView(program: program).pushed(program.displayName)
+                case .template(let template): PlanTemplateView(template: template).pushed(template.displayName)
+                case .guide: PlanGuideView().pushed(tr("怎么选计划"))
                 case .past: PastProgramsView()
                 }
             }
@@ -41,7 +41,8 @@ private struct TrainingHome: View {
     @Environment(\.modelContext) private var context
     @Environment(Session.self) private var session
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @Query(filter: #Predicate<Workout> { $0.endedAt == nil }) private var running: [Workout]
+    @Query(filter: #Predicate<Workout> { $0.endedAt == nil }) private var unfinished: [Workout]
+    private var running: [Workout] { unfinished.filter { !FinishFlow.shared.isDiscarding($0) } }
     @Query(filter: #Predicate<Program> { $0.isActive }, sort: \Program.createdAt, order: .reverse) private var programs: [Program]
     @Query(sort: [SortDescriptor(\Routine.order), SortDescriptor(\Routine.createdAt)]) private var routines: [Routine]
     @Query private var thisWeek: [Workout]
@@ -56,7 +57,7 @@ private struct TrainingHome: View {
     @State private var building = false
     @State private var problem: String?
     @State private var importing = false
-    /// 预览关掉以后再做，两个弹窗不能叠着开
+    /// 预览关掉以后再做
     @State private var afterPreview: (() -> Void)?
 
     /// 模板的几个来源
@@ -115,28 +116,31 @@ private struct TrainingHome: View {
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 20)
+            .answersTouchesAtOnce()
         }
         .pageBackground()
         // 和右下角的话筒对称，同一条底线
         .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
         .startsTraining($request)
         .problemAlert($problem)
-        .navigationDestination(isPresented: $building) { PlanBuilderView() }
+        .navigationDestination(isPresented: $building) { PlanBuilderView().pushed(tr("智能定制")) }
         .routineImporter(isPresented: $importing) { shelf = .mine }
         .sheet(item: $previewing, onDismiss: {
+            session.sheetClosed(in: context)
             afterPreview?()
             afterPreview = nil
         }) { routine in
-            RoutinePreview(routine: routine) { close { request = .routine(routine) } } onEdit: { close { editing = routine } }
+            RoutineSheet(routine: routine) { blocked in
+                afterPreview = { request = blocked }
+                previewing = nil
+            } onEdit: { afterPreview = { RoutineService.removeEmptyDrafts(in: context) } }
         }
-        .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { RoutineEditorView(routine: $0) }
+        .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { routine in NextFrame(color: .page) { RoutineEditorView(routine: routine) } }
         .alert(tr("跳过「\(skipping?.displayTitle ?? "")」？"), isPresented: Binding(get: { skipping != nil }, set: { if !$0 { skipping = nil } }), presenting: skipping) { day in
             Button(tr("取消"), role: .cancel) {}
             Button(tr("跳过")) { ProgramService.setStatus(.skipped, for: day, in: context) }
         } message: { _ in Text(tr("之后可以在计划里恢复。")) }
     }
-
-    private func close(_ then: @escaping () -> Void) { (afterPreview, previewing) = (then, nil) }
 
     // MARK: 顶部
 

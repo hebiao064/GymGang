@@ -52,10 +52,22 @@ final class FinishFlow {
 
     func isFinishing(_ workout: Workout) -> Bool { draft?.workoutID == workout.id }
 
+    // MARK: 放弃
+
+    /// 确认放弃了、还没删的那一场。要等训练页收起来才能删，这中间不算在练：
+    /// 锁屏、手表和首页都不能再打开它，晚到的「结束」也不算
+    private(set) var discarding: UUID?
+    func isDiscarding(_ workout: Workout) -> Bool { discarding != nil && discarding == workout.id }
+    func discard(_ workout: Workout) {
+        discarding = workout.id
+        LiveActivityController.end()
+    }
+    func discarded() { discarding = nil }
+
     // MARK: 总结页
 
     func begin(_ workout: Workout, at date: Date) {
-        guard !isFinishing(workout) else { return }
+        guard !isFinishing(workout), !isDiscarding(workout) else { return }
         try? workout.modelContext?.save()
         LiveActivityController.end()
         draft = Draft(workoutID: workout.id, endedAt: date, scope: MomentPref.scope, card: MomentCard(workout, until: date))
@@ -103,7 +115,7 @@ final class FinishFlow {
 
     /// 手表、锁屏或语音直接结束的训练，已经存好了。手机正开着就打开总结页；没开着的，十分钟内回来也能看到，想发再点
     func finishedElsewhere(_ workout: Workout) {
-        guard !workout.completedSets.isEmpty, !isFinishing(workout) else { return }
+        guard !isDiscarding(workout), !workout.completedSets.isEmpty, !isFinishing(workout) else { return }
         if isInFront(), show?(workout) == true { return begin(workout, at: workout.endedAt ?? Date()) }
         #if DEBUG
         if DemoData.isEnabled { return }
