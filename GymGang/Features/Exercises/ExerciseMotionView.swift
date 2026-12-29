@@ -1,4 +1,4 @@
-import MetalKit
+import Metal
 import os
 import SwiftUI
 
@@ -11,6 +11,8 @@ extension MotionResources {
         }
     }
     private static let loaded = OSAllocatedUnfairLock<MotionResources?>(initialState: nil)
+    /// 已经加载的那份，没加载过就为空
+    static var current: MotionResources? { loaded.withLock { $0 } }
     private static func load() -> MotionResources? {
         guard let device = MTLCreateSystemDefaultDevice(), let library = device.makeDefaultLibrary(),
               let url = Bundle.main.url(forResource: "body", withExtension: "mesh"), let data = try? Data(contentsOf: url) else { return nil }
@@ -175,113 +177,141 @@ private struct MotionCanvas: UIViewRepresentable {
     /// 换了示范以后，第一帧画出来了
     var onFrame: () -> Void = {}
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> MotionCanvasView { MotionCanvasView() }
+    func updateUIView(_ view: MotionCanvasView, context: Context) { view.show(self) }
+    static func dismantleUIView(_ view: MotionCanvasView, coordinator: ()) { view.stop() }
+}
 
-    func makeUIView(context: Context) -> MTKView {
-        let view = MTKView(frame: .zero, device: renderer.resources.device)
-        view.colorPixelFormat = MotionResources.color
-        view.depthStencilPixelFormat = MotionResources.depth
-        view.sampleCount = MotionResources.samples
-        view.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        (view.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        view.enableSetNeedsDisplay = true
-        view.isPaused = true
-        view.delegate = context.coordinator
-        if loops != nil { view.preferredFramesPerSecond = 30 }
-        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan))
-        pan.delegate = context.coordinator
-        let double = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap))
+/// 一块自己管画面的图层。不用 MTKView：它给每块画布各留一份多重采样的颜色和深度，详情页那么大就要三十多 MB；这里和动作库的格子共用，真机上不占内存
+private final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+    private var metal: CAMetalLayer { layer as! CAMetalLayer }
+    private var canvas: MotionCanvas?
+    private var link: CADisplayLink?
+    /// 现在放到动作的哪一刻，上一帧是什么时候画的，一共放了多久
+    private var elapsed: Double?, lastFrame: CFTimeInterval?, played = 0.0
+    /// 换了示范以后，画出来过没有
+    private var hasFrame = false
+
+    init() {
+        super.init(frame: .zero)
+        _ = MotionStage.shared   // 退到后台、内存紧张时由它放掉共用的贴图
+        isOpaque = false
+        backgroundColor = .clear
+        metal.pixelFormat = MotionResources.color
+        metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        metal.isOpaque = false
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan)), double = UITapGestureRecognizer(target: self, action: #selector(doubleTap)), tap = UITapGestureRecognizer(target: self, action: #selector(tap))
+        pan.delegate = self
         double.numberOfTapsRequired = 2
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap))
         tap.require(toFail: double)
-        [pan, double, tap].forEach(view.addGestureRecognizer)
-        return view
+        [pan, double, tap].forEach(addGestureRecognizer)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ canvas: MotionCanvas) {
+        if self.canvas?.renderer !== canvas.renderer { (elapsed, lastFrame, played, hasFrame) = (nil, nil, 0, false) }
+        self.canvas = canvas
+        metal.device = canvas.renderer.resources.device
+        if canvas.loops != nil { metal.maximumDrawableCount = 2 }   // 30 帧用两张就够
+        update()
     }
 
-    func updateUIView(_ view: MTKView, context: Context) {
-        if context.coordinator.parent?.renderer !== renderer { context.coordinator.restart() }
-        context.coordinator.parent = self
-        // 播放时由屏幕刷新驱动，暂停时只在有变化时重画
-        view.enableSetNeedsDisplay = !isPlaying
-        view.isPaused = !isPlaying
-        if !isPlaying { context.coordinator.stop(); view.setNeedsDisplay() }
+    /// 播放时由屏幕刷新驱动，暂停时只在有变化时重画
+    private func update() {
+        if canvas?.isPlaying == true, window != nil {
+            guard link == nil else { return }
+            let link = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick))
+            let fps: Float = canvas?.loops != nil || MotionBudget.now.fps < 30 ? 30 : 60
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: fps, preferred: fps)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        } else {
+            stop()
+            setNeedsLayout()
+        }
+    }
+    func stop() {
+        link?.invalidate()
+        (link, lastFrame) = (nil, nil)
+    }
+    /// 屏幕刷新会一直抓着它的目标，隔一层，画布才放得掉
+    private final class Ticker: NSObject {
+        weak var view: MotionCanvasView?
+        init(_ view: MotionCanvasView) { self.view = view }
+        @MainActor @objc func tick(_ link: CADisplayLink) { if let view { view.draw() } else { link.invalidate() } }
     }
 
-    final class Coordinator: NSObject, MTKViewDelegate, UIGestureRecognizerDelegate {
-        var parent: MotionCanvas?
-        private var elapsed: Double?
-        private var lastFrame: CFTimeInterval?
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        contentScaleFactor = window?.screen.scale ?? contentScaleFactor
+        update()
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = CGSize(width: (bounds.width * contentScaleFactor).rounded(), height: (bounds.height * contentScaleFactor).rounded())
+        if metal.drawableSize != size { metal.drawableSize = size }
+        if link == nil { draw() }
+    }
 
-        private var played = 0.0
-        private var hasFrame = false
-
-        func stop() { lastFrame = nil }
-        func restart() { (elapsed, lastFrame, played, hasFrame) = (nil, nil, 0, false) }
-
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
-
-        func draw(in view: MTKView) {
-            // 退到后台时系统会换着外观各画一遍，那时不能用 GPU，回来后页面会再叫它画
-            guard MainActor.assumeIsolated({ MotionGate.shared.isOpen }), let parent, view.drawableSize.width > 0, view.drawableSize.height > 0, let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-                  let commands = parent.renderer.resources.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-            let motion = parent.renderer.motion
-            // 从封面姿势开始，和列表缩略图对得上
-            var time = elapsed ?? Double(motion.time(ofKey: motion.cover))
-            if parent.isPlaying {
-                let now = CACurrentMediaTime()
-                // 切回前台等长时间没画时不跳帧
-                let step = min(now - (lastFrame ?? now), 0.1)
-                time += step
-                played += step
-                lastFrame = now
-                if let loops = parent.loops, played >= Double(motion.duration) * Double(loops) {
-                    time = Double(motion.time(ofKey: motion.cover))
-                    DispatchQueue.main.async(execute: parent.onEnd)
-                }
+    private func draw() {
+        // 退到后台时系统会换着外观各画一遍，那时不能用 GPU，回来后页面会再叫它画
+        guard let canvas, window != nil, metal.drawableSize.width >= 1, metal.drawableSize.height >= 1, MotionGate.shared.isOpen else { return }
+        let motion = canvas.renderer.motion, resources = canvas.renderer.resources
+        // 从封面姿势开始，和列表缩略图对得上
+        var time = elapsed ?? Double(motion.time(ofKey: motion.cover))
+        if canvas.isPlaying {
+            let now = CACurrentMediaTime()
+            // 切回前台等长时间没画时不跳帧
+            let step = min(now - (lastFrame ?? now), 0.1)
+            time += step
+            played += step
+            lastFrame = now
+            if let loops = canvas.loops, played >= Double(motion.duration) * Double(loops) {
+                time = Double(motion.time(ofKey: motion.cover))
+                DispatchQueue.main.async(execute: canvas.onEnd)
             }
-            time = motion.duration > 0 ? time.truncatingRemainder(dividingBy: Double(motion.duration)) : 0
-            elapsed = time
-            parent.renderer.encode(encoder, time: Float(time), yaw: motion.yaw + parent.turn.yaw, pitch: min(80, max(-10, motion.pitch + parent.turn.pitch)),
-                                   aspect: Float(view.drawableSize.width / view.drawableSize.height), colors: parent.colors)
-            encoder.endEncoding()
-            commands.present(drawable)
-            commands.addCompletedHandler { [weak self, weak view] done in
-                let isDone = done.status == .completed
-                DispatchQueue.main.async { self?.drew(isDone, parent, view) }
-            }
-            commands.commit()
         }
+        time = motion.duration > 0 ? time.truncatingRemainder(dividingBy: Double(motion.duration)) : 0
+        elapsed = time
+        guard let drawable = metal.nextDrawable(), let target = resources.target(drawable.texture), let commands = resources.queue.makeCommandBuffer() else { return }
+        // 没画成的不往屏幕上放
+        guard canvas.renderer.draw(commands, to: target, time: Float(time), yaw: motion.yaw + canvas.turn.yaw, pitch: min(80, max(-10, motion.pitch + canvas.turn.pitch)), colors: canvas.colors) else { return drew(false, canvas) }
+        commands.present(drawable)
+        commands.addCompletedHandler { [weak self] done in
+            let isDone = done.status == .completed
+            DispatchQueue.main.async { self?.drew(isDone, canvas) }
+        }
+        _ = MotionGate.shared.commit(commands)
+    }
 
-        private func drew(_ isDone: Bool, _ drawn: MotionCanvas, _ view: MTKView?) {
-            guard drawn.renderer === parent?.renderer else { return }
-            if isDone, !hasFrame {
-                hasFrame = true
-                drawn.onFrame()
-            }
-            // 停着的时候没有下一帧来补，隔一会儿自己再画
-            if !isDone, !drawn.isPlaying { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak view] in view?.setNeedsDisplay() } }
+    private func drew(_ isDone: Bool, _ drawn: MotionCanvas) {
+        guard drawn.renderer === canvas?.renderer else { return }
+        if isDone, !hasFrame {
+            hasFrame = true
+            drawn.onFrame()
         }
+        // 停着的时候没有下一帧来补，隔一会儿自己再画
+        if !isDone, link == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.setNeedsLayout() } }
+    }
 
-        @objc func tap() { parent?.onTap() }
-        @objc func doubleTap() { parent?.onDoubleTap() }
-        @objc func pan(_ g: UIPanGestureRecognizer) {
-            let d = g.translation(in: g.view)
-            g.setTranslation(.zero, in: g.view)
-            parent?.onDrag(d)
-        }
+    @objc private func tap() { canvas?.onTap() }
+    @objc private func doubleTap() { canvas?.onDoubleTap() }
+    @objc private func pan(_ g: UIPanGestureRecognizer) {
+        let d = g.translation(in: self)
+        g.setTranslation(.zero, in: self)
+        canvas?.onDrag(d)
+    }
 
-        /// 竖着滑留给页面滚动
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
-            guard let pan = g as? UIPanGestureRecognizer else { return true }
-            let v = pan.velocity(in: pan.view)
-            return abs(v.x) > abs(v.y)
-        }
-        /// iOS 26 在页面任何位置右滑都能返回，在示范上滑动时优先转动人物；屏幕边缘的返回手势不受影响
-        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            g is UIPanGestureRecognizer && other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer) && !(other.view is UIScrollView)
-        }
+    /// 竖着滑留给页面滚动
+    override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer else { return true }
+        let v = pan.velocity(in: self)
+        return abs(v.x) > abs(v.y)
+    }
+    /// iOS 26 在页面任何位置右滑都能返回，在示范上滑动时优先转动人物；屏幕边缘的返回手势不受影响
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        g is UIPanGestureRecognizer && other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer) && !(other.view is UIScrollView)
     }
 }
 

@@ -23,12 +23,13 @@ extension MotionLibrary {
         case "hammer_shrug":
             return shrugs(.joint(10, 90, elbow: 4), props: .dHandle(.left) + .dHandle(.right) + [Float(-1), 1].flatMap { s -> [Prop] in
                 // 摇臂转轴在身前，配重片挂在手和转轴之间
-                [.link(.world(s * 0.38, 0.78, 0.85), .on(.hands, V3(s * 0.38, 0, -0.04)), 0.02, .frame), .link(.on(.hands, V3(s * 0.38, 0, 0)), .grip(s > 0 ? .left : .right), 0.014, .metal), .tube(0.17, 0.05, at: V3(s * 0.43, 0, 0.36), .plate, on: .hands),
+                [.link(.world(s * 0.38, 0.78, 0.85), .on(.hands, V3(s * 0.38, 0, -0.04)), 0.02, .frame), .link(.on(.hands, V3(s * 0.38, 0, 0)), .grip(s > 0 ? .left : .right), 0.014, .metal), .plate(0.17, 0.05, at: V3(s * 0.43, 0, 0.36), on: .hands), .plate(0.12, 0.034, at: V3(s * 0.473, 0, 0.36), .frame, on: .hands),
                  .beam(V3(s * 0.38, 0, 0.85), V3(s * 0.38, 0.80, 0.85), 0.025), .beam(V3(s * 0.38, 0.03, -0.2), V3(s * 0.38, 0.03, 0.85), 0.025)]
             } + [.beam(V3(-0.38, 0.78, 0.85), V3(0.38, 0.78, 0.85), 0.025)], yaw: -140)
         case "y_raise":
             let base = Pose(0.86, -0.24, lean: 66, neck: -16, legs: .plant(0.13, 0, turn: 10))
-            return .rep(base.with { $0.arms = [Arm](repeating: .joint(66, 5, elbow: 8), count: 2) }, base.with { $0.arms = [Arm](repeating: .joint(150, 75, elbow: 6), count: 2) }, top: 0.8, props: .dumbbells(size: 0.04), yaw: -128, pitch: 22)
+            // 肩胛先往后下收，再把手抬成 Y 字
+            return .rep(base.with { $0.reach = 0.015 }.with(arms: .joint(66, 5, elbow: 8)), base.with { $0.reach = -0.015; $0.shrug = -0.005 }.with(arms: .joint(150, 75, elbow: 6)), down: 1.7, top: 0.8, props: .dumbbells(size: 0.04), yaw: -128, pitch: 22)
         default: return nil
         }
     }

@@ -15,7 +15,8 @@ let shader = option("-shader")!, meshPath = option("-mesh")!
 
 let device = MTLCreateSystemDefaultDevice()!
 let library = try! device.makeLibrary(source: String(contentsOfFile: shader, encoding: .utf8), options: nil)
-let resources = MotionResources(device: device, library: library, mesh: try! Data(contentsOf: URL(fileURLWithPath: meshPath)))!
+let meshData = try! Data(contentsOf: URL(fileURLWithPath: meshPath))
+let resources = MotionResources(device: device, library: library, mesh: meshData)!
 
 let items = Dictionary(uniqueKeysWithValues: ExerciseCatalog.items.map { ($0.key, $0) })
 if args.first == "missing" {
@@ -48,36 +49,17 @@ for (i, key) in keys.enumerated() {
     }
     let text = NSAttributedString(string: "\(key) \(item.name)", attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: dark ? NSColor.white : NSColor.black])
     text.draw(at: CGPoint(x: x0 + 6, y: y0 + cell))
-    check(key, motion)
 }
 
-/// 找出够不到、穿进地面的地方
-func check(_ key: String, _ motion: Motion) {
-    var problems: [String: (Float, Float)] = [:]
-    func note(_ name: String, _ v: Float, _ t: Float) { if v > (problems[name]?.0 ?? 0) { problems[name] = (v, t) } }
-    let names = ["左手", "右手", "左脚", "右脚"]
-    for i in 0..<24 {
-        let u = Float(i) / 24, s = Skeleton(motion.pose(at: motion.duration * u))
-        for (j, m) in s.miss.enumerated() where m > 0.012 { note("\(names[j])够不到目标", m, u) }
-        for side in Side.allCases {
-            let side0 = side == .left ? "左" : "右"
-            for (name, p, r) in [("\(side0)脚跟", s[.foot.on(side)].point(V3(0, -0.085, -0.07)), Float(0)), ("\(side0)脚尖", s[.toes.on(side)].point(V3(0, -0.022, 0.06)), 0), ("\(side0)膝", s[.knee.on(side)].p, 0.05),
-                                 ("\(side0)肘", s[.elbow.on(side)].p, 0.034), ("\(side0)手", s.grip(side).p, 0.01)] where r - p.y > 0.015 { note("\(name)低于地面", r - p.y, u) }
-            let knee = s[.thigh.on(side)].q.inverse * s[.shin.on(side)].q, bend = 2 * acos(min(1, abs(knee.real))) * 180 / .pi
-            if bend > 150 { note("\(side0)膝弯曲度数超过 150", bend, u) }
-        }
-        for (name, bone, r) in [("骨盆", Bone.pelvis, Float(0.10)), ("胸", .chest, 0.10), ("头", .head, 0.05)] where r - s[bone].p.y > 0.02 { note("\(name)低于地面", r - s[bone].p.y, u) }
-    }
-    // 某一帧的速度远高于前后几帧，说明关节弹了一下（多半是胳膊、腿快伸直时方向突变）
-    let step: Float = 1 / 60, n = max(8, Int(motion.duration / step)), all = (0...n + 3).map { Skeleton(motion.pose(at: Float($0) * step)) }
-    let speed = (0..<n + 3).map { i in Side.allCases.flatMap { side in [Bone.forearm, .hand, .shin, .foot].map { b in simd_distance(all[i][b.on(side)].p, all[i + 1][b.on(side)].p) } } }
-    for i in 2..<n { for j in speed[i].indices {
-        let around = max(speed[i - 2][j], speed[i + 2][j])
-        if speed[i][j] > 0.035, speed[i][j] > around * 2.5 { note("\(j < 4 ? "左" : "右")\(["肘", "手", "膝", "脚"][j % 4])突然弹动", speed[i][j], Float(i) * step / motion.duration) }
-    } }
+// 和单元测试用同一份规则
+let skin = MotionCheck.Skin(MotionBody(meshData)!, level: 1)
+var bad = 0
+for key in keys {
+    let motion = MotionLibrary.motion(for: key)!, problems = MotionCheck.run(key, motion, skin: skin)
     if motion.props.count + Bone.allCases.count > 255 { print("\(key)：器械零件太多") }
-    for (name, v) in problems.sorted(by: { $0.key < $1.key }) { print("\(key)：\(name) \(v.0 > 20 ? "\(Int(v.0))" : String(format: "%.3f 米", v.0))，在 \(Int(v.1 * 100))% 处") }
+    if !problems.isEmpty { bad += 1; print("\(key)：" + problems.map(\.description).joined(separator: "；")) }
 }
+print(bad == 0 ? "检查没有发现问题" : "\(bad) 个动作有问题")
 
 let image = context.makeImage()!
 try! NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))

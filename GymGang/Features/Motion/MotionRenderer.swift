@@ -2,37 +2,33 @@ import CoreGraphics
 import Metal
 import simd
 
-/// 所有示范共用的 GPU 资源：着色器和人体模型
+/// 所有示范共用的 GPU 资源：着色器、人体模型、画的过程中要用的贴图
 final class MotionResources: @unchecked Sendable {
-    /// 一段网格在共用缓冲区里的位置
-    struct Part { let vertices: MTLBuffer, indices: MTLBuffer, count: Int }
+    /// 一段网格：索引从第几个开始、有几个
+    typealias Part = Range<Int>
+    /// 画到哪里。color、depth 只在画的过程中用，见 targets(_:_:)
+    struct Target { let color: MTLTexture, depth: MTLTexture, output: MTLTexture }
+    /// 一种精细度要的管线和深度图大小
+    struct Quality { let main: MTLRenderPipelineState, ground: MTLRenderPipelineState, mapSize: Int, level: Int, shadowLevel: Int }
 
     let device: MTLDevice, queue: MTLCommandQueue
-    let body: Part
-    /// 画小图用的身体，三角形只有四分之一，看不出差别。第一次用到时算，约几毫秒
-    var smallBody: Part {
-        lock.withLock {
-            if let small { return small }
-            let part = MotionResources.simplified(body, cell: 0.015, device) ?? body
-            small = part
-            return part
-        }
-    }
-    private var small: Part?
-    private let lock = NSLock()
-    /// 左右各一个
-    let fists: [Part], openHands: [Part]
-    let main: MTLRenderPipelineState, shadow: MTLRenderPipelineState
-    let depthOn: MTLDepthStencilState, depthOff: MTLDepthStencilState
+    let vertices: MTLBuffer, indices: MTLBuffer
+    let body: MotionBody
+    let page: Quality, small: Quality
+    let shadow: MTLRenderPipelineState
+    let depthOn: MTLDepthStencilState, depthTest: MTLDepthStencilState
     static let samples = 4
     static let color = MTLPixelFormat.bgra8Unorm, depth = MTLPixelFormat.depth32Float
 
+    private let lock = NSLock()
+    private var maps: [Int: MTLTexture] = [:], buffers: [SIMD2<Int>: (color: MTLTexture, depth: MTLTexture)] = [:]
+
     init?(device: MTLDevice, library: MTLLibrary, mesh data: Data) {
-        self.device = device
-        guard let queue = device.makeCommandQueue(),
-              let parts = MotionResources.parse(data, device), parts.count == 5 else { return nil }
-        self.queue = queue
-        (body, fists, openHands) = (parts[0], Array(parts[1...2]), Array(parts[3...4]))
+        guard let queue = device.makeCommandQueue(), var body = MotionBody(data),
+              let vertices = device.makeBuffer(bytes: body.mesh.vertices, length: body.mesh.vertices.count * MemoryLayout<MotionVertex>.stride),
+              let indices = device.makeBuffer(bytes: body.mesh.indices, length: body.mesh.indices.count * 2) else { return nil }
+        body.mesh = MotionMesh()   // 已经交给 GPU 了
+        (self.device, self.queue, self.vertices, self.indices, self.body) = (device, queue, vertices, indices, body)
 
         let layout = MTLVertexDescriptor()
         let formats: [(MTLVertexFormat, Int)] = [(.short3Normalized, 0), (.char3Normalized, 6), (.ucharNormalized, 9), (.uchar4, 10), (.uchar4Normalized, 14), (.uchar2, 18), (.uchar2Normalized, 20), (.ucharNormalized, 22)]
@@ -42,77 +38,83 @@ final class MotionResources: @unchecked Sendable {
             layout.attributes[i].bufferIndex = 0
         }
         layout.layouts[0].stride = MemoryLayout<MotionVertex>.stride
-        func pipeline(_ vertex: String, _ fragment: String) -> MTLRenderPipelineState? {
-            let d = MTLRenderPipelineDescriptor()
-            d.vertexFunction = library.makeFunction(name: vertex)
-            d.fragmentFunction = library.makeFunction(name: fragment)
-            d.vertexDescriptor = layout
-            d.colorAttachments[0].pixelFormat = Self.color
-            d.depthAttachmentPixelFormat = Self.depth
-            d.rasterSampleCount = Self.samples
-            do { return try device.makeRenderPipelineState(descriptor: d) } catch {
+        func pipeline(_ vertex: String, _ fragment: String?, isSmall: Bool = false, blends: Bool = false) -> MTLRenderPipelineState? {
+            let d = MTLRenderPipelineDescriptor(), constants = MTLFunctionConstantValues()
+            constants.setConstantValue([isSmall], type: .bool, index: 0)
+            if vertex != "groundVertex" { d.vertexDescriptor = layout }
+            do {
+                d.vertexFunction = library.makeFunction(name: vertex)
+                if let fragment {
+                    d.fragmentFunction = try library.makeFunction(name: fragment, constantValues: constants)
+                    d.colorAttachments[0].pixelFormat = Self.color
+                    d.depthAttachmentPixelFormat = Self.depth
+                    d.rasterSampleCount = Self.samples
+                    d.colorAttachments[0].isBlendingEnabled = blends
+                    d.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    d.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+                } else { d.depthAttachmentPixelFormat = .depth16Unorm }
+                return try device.makeRenderPipelineState(descriptor: d)
+            } catch {
                 assertionFailure("动作示范的着色器建不起来：\(error)")
                 return nil
             }
         }
-        func depth(_ on: Bool) -> MTLDepthStencilState? {
+        func depth(writes: Bool) -> MTLDepthStencilState? {
             let d = MTLDepthStencilDescriptor()
-            d.depthCompareFunction = on ? .less : .always
-            d.isDepthWriteEnabled = on
+            d.depthCompareFunction = .less
+            d.isDepthWriteEnabled = writes
             return device.makeDepthStencilState(descriptor: d)
         }
-        guard let main = pipeline("motionVertex", "motionFragment"), let shadow = pipeline("shadowVertex", "shadowFragment"), let on = depth(true), let off = depth(false) else { return nil }
-        (self.main, self.shadow, depthOn, depthOff) = (main, shadow, on, off)
+        func quality(isSmall: Bool) -> Quality? {
+            guard let main = pipeline("motionVertex", "motionFragment", isSmall: isSmall), let ground = pipeline("groundVertex", "groundFragment", isSmall: isSmall, blends: true) else { return nil }
+            return Quality(main: main, ground: ground, mapSize: isSmall ? 384 : 1024, level: isSmall ? 1 : 0, shadowLevel: isSmall ? 2 : 1)
+        }
+        guard let page = quality(isSmall: false), let small = quality(isSmall: true), let shadow = pipeline("shadowVertex", nil), let on = depth(writes: true), let test = depth(writes: false) else { return nil }
+        (self.page, self.small, self.shadow, depthOn, depthTest) = (page, small, shadow, on, test)
     }
 
-    /// 边长 cell 米的小格里，所有点并成最靠中间的那个。点还是原来的，只换索引
-    private static func simplified(_ part: Part, cell: Float, _ device: MTLDevice) -> Part? {
-        let count = part.vertices.length / MemoryLayout<MotionVertex>.stride, size = Int(cell * 16000), side = 65536 / size + 1
-        let vertices = part.vertices.contents().bindMemory(to: MotionVertex.self, capacity: count), indices = part.indices.contents().bindMemory(to: UInt16.self, capacity: part.count)
-        let points = (0..<count).map { V3(Float(vertices[$0].x), Float(vertices[$0].y), Float(vertices[$0].z)) + 32768 }
-        // 每个点属于第几组，每组的中心
-        var numbers: [Int: Int] = [:], sums: [SIMD4<Float>] = []
-        numbers.reserveCapacity(count / 2)
-        let groups = points.map { p -> Int in
-            let c = SIMD3<Int>(p) / size, key = (c.x * side + c.y) * side + c.z, number = numbers[key] ?? sums.count
-            if number == sums.count {
-                numbers[key] = number
-                sums.append(.zero)
-            }
-            sums[number] += SIMD4(p, 1)
-            return number
+    /// 测试用：当成显存不够，影子的贴图建不出来
+    var isStarved = false
+
+    /// 从光那边看的深度图。一格画完才画下一格，大家轮流用同一张
+    func map(_ size: Int) -> MTLTexture? {
+        lock.withLock {
+            if isStarved { return nil }
+            if let map = maps[size] { return map }
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth16Unorm, width: size, height: size, mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]
+            d.storageMode = .private
+            maps[size] = device.makeTexture(descriptor: d)
+            return maps[size]
         }
-        var nearest = [(index: UInt16, distance: Float)](repeating: (0, .infinity), count: sums.count)
-        for i in 0..<count {
-            let sum = sums[groups[i]], d = simd_distance_squared(points[i], V3(sum.x, sum.y, sum.z) / sum.w)
-            if d < nearest[groups[i]].distance { nearest[groups[i]] = (UInt16(i), d) }
-        }
-        var kept: [UInt16] = []
-        kept.reserveCapacity(part.count / 3)
-        for i in stride(from: 0, to: part.count, by: 3) {
-            let a = nearest[groups[Int(indices[i])]].index, b = nearest[groups[Int(indices[i + 1])]].index, c = nearest[groups[Int(indices[i + 2])]].index
-            if a != b, b != c, a != c { kept += [a, b, c] }
-        }
-        return device.makeBuffer(bytes: kept, length: kept.count * 2).map { Part(vertices: part.vertices, indices: $0, count: kept.count) }
     }
 
-    /// 文件格式见 Tools/Motion/bake.swift
-    private static func parse(_ data: Data, _ device: MTLDevice) -> [Part]? {
-        data.withUnsafeBytes { raw in
-            var offset = 0, parts: [Part] = []
-            while offset + 8 <= raw.count {
-                let v = Int(raw.loadUnaligned(fromByteOffset: offset, as: UInt32.self)), n = Int(raw.loadUnaligned(fromByteOffset: offset + 4, as: UInt32.self))
-                let vBytes = v * MemoryLayout<MotionVertex>.stride, iBytes = n * 2
-                offset += 8
-                guard v > 0, n > 0, offset + vBytes + iBytes <= raw.count,
-                      let vb = device.makeBuffer(bytes: raw.baseAddress! + offset, length: vBytes),
-                      let ib = device.makeBuffer(bytes: raw.baseAddress! + offset + vBytes, length: iBytes) else { return nil }
-                parts.append(Part(vertices: vb, indices: ib, count: n))
-                offset += vBytes + iBytes
-            }
-            return parts
+    /// 画一帧时临时用的颜色和深度，大小一样的轮流用同一份。真机上不占内存，模拟器没有这种贴图
+    func target(_ output: MTLTexture) -> Target? {
+        let size = SIMD2(output.width, output.height)
+        func texture(_ format: MTLPixelFormat) -> MTLTexture? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size.x, height: size.y, mipmapped: false)
+            d.usage = .renderTarget
+            #if targetEnvironment(simulator)
+            d.storageMode = .private
+            #else
+            d.storageMode = device.supportsFamily(.apple2) ? .memoryless : .private
+            #endif
+            d.sampleCount = Self.samples
+            d.textureType = .type2DMultisample
+            return device.makeTexture(descriptor: d)
+        }
+        return lock.withLock {
+            if let b = buffers[size] { return Target(color: b.color, depth: b.depth, output: output) }
+            guard let color = texture(Self.color), let depth = texture(Self.depth) else { return nil }
+            if buffers.count >= 6 { buffers = [:] }
+            buffers[size] = (color, depth)
+            return Target(color: color, depth: depth, output: output)
         }
     }
+
+    /// 退到后台、内存紧张时放掉，下次用到再建
+    func trim() { lock.withLock { (maps, buffers) = ([:], [:]) } }
 }
 
 /// 颜色，随外观和主题色变化
@@ -146,29 +148,34 @@ struct MotionColors: Hashable {
 
 /// 画一个动作的某一刻。创建后同一时间只在一个线程上使用
 final class MotionRenderer: @unchecked Sendable {
+    /// 布局要和 Motion.metal 里的一致
     struct Uniforms {
-        var viewProjection = matrix_identity_float4x4
+        var viewProjection = matrix_identity_float4x4, sun = matrix_identity_float4x4
         var light = SIMD4<Float>.zero, eye = SIMD4<Float>.zero
         var skin = SIMD4<Float>.zero, shorts = SIMD4<Float>.zero, accent = SIMD4<Float>.zero, shadow = SIMD4<Float>.zero
-        var tints: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>) = (.zero, .zero, .zero, .zero, .zero, .zero)
-        var muscles: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
-                      SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>,
-                      SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
-            = (.zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero, .zero)
+        var more = SIMD4<Float>.zero
+    }
+    /// 角度和比例没变就不用重算：要把上千个点过一遍
+    private struct Camera {
+        var view: V3, matrix: simd_float4x4, eye: V3
+        /// 离人那么远的地方，一个单位的画面高度是几米
+        var height: Float
+        /// 光、从光看过去的矩阵、横向和前后各几米、影子落在地上的四个角
+        var light: V3, sun: simd_float4x4, width: Float, depth: Float, corners: [SIMD4<Float>]
     }
 
     let resources: MotionResources
     let motion: Motion
-    private let props: MotionResources.Part?
-    private var uniforms = Uniforms()
-    private let bind: [simd_float4x4]
-    /// 取景要包住的点，覆盖整个动作过程
+    private let props: (vertices: MTLBuffer, indices: MTLBuffer, count: Int)?
+    private static let bind = Skeleton.bind.bones.map { $0.matrix.inverse }
+    private let framing: Framing
+    /// 取景要包住的点，覆盖整个动作过程。详情页能转着看，留着；格子和封面机位固定，算完相机就不留了
     private let extent: [V3]
-    /// 角度和比例没变就不用重算机位：要把上千个点过一遍
-    private var lastCamera: (view: V3, matrix: simd_float4x4, eye: V3)?
-    private let isSmall: Bool
+    private var last: Camera?
+    private let quality: MotionResources.Quality
+    private let muscles: [SIMD2<Float>]
     /// 生成封面时用：镜头还在 aspect 该在的地方，但画面放宽到 reach 倍，边上露出来的也画进去
-    var wide: (aspect: Float, reach: Float)? { didSet { lastCamera = nil } }
+    var wide: (aspect: Float, reach: Float)? { didSet { last = nil } }
 
     /// 取景：page 是详情页，包住整个动作；tile 是列表里会动的格子，也包住整个动作，只是 close 里说了缩略图画全身的还画全身；still 只画封面那一刻，贴得更近
     enum Framing: Int, CaseIterable { case page, tile, still }
@@ -177,21 +184,15 @@ final class MotionRenderer: @unchecked Sendable {
     init(_ motion: Motion, resources: MotionResources, framing: Framing = .page, isSmall: Bool = false, highlight: (MuscleID) -> SIMD2<Float>) {
         self.motion = motion
         self.resources = resources
-        self.isSmall = isSmall
-        bind = Skeleton.bind.bones.map { $0.matrix.inverse }
+        quality = isSmall ? resources.small : resources.page
+        self.framing = framing
         var mesh = MotionMesh()
+        mesh.isSmall = isSmall
         for (i, prop) in motion.props.enumerated() { mesh.add(prop, joint: UInt8(Bone.allCases.count + i)) }
-        if mesh.vertices.isEmpty { props = nil } else {
-            props = resources.device.makeBuffer(bytes: mesh.vertices, length: mesh.vertices.count * MemoryLayout<MotionVertex>.stride).flatMap { v in
-                resources.device.makeBuffer(bytes: mesh.indices, length: mesh.indices.count * 2).map { MotionResources.Part(vertices: v, indices: $0, count: mesh.indices.count) }
-            }
-        }
-        extent = MotionRenderer.extent(motion, framing)
-        withUnsafeMutableBytes(of: &uniforms.muscles) { raw in
-            let m = raw.bindMemory(to: SIMD4<Float>.self)
-            for id in MuscleID.allCases { let v = highlight(id); m[Int(id.rawValue)] = SIMD4(v.x, v.y, 0, 0) }
-        }
-        uniforms.light = SIMD4(simd_normalize(V3(-0.35, 1, 0.55)), 0)
+        if !mesh.vertices.isEmpty, let v = resources.device.makeBuffer(bytes: mesh.vertices, length: mesh.vertices.count * MemoryLayout<MotionVertex>.stride),
+           let i = resources.device.makeBuffer(bytes: mesh.indices, length: mesh.indices.count * 2) { props = (v, i, mesh.indices.count) } else { props = nil }
+        extent = framing == .page ? MotionRenderer.extent(motion, framing) : []
+        muscles = MuscleID.allCases.sorted { $0.rawValue < $1.rawValue }.map(highlight)
     }
 
     private static func extent(_ motion: Motion, _ framing: Framing) -> [V3] {
@@ -219,26 +220,38 @@ final class MotionRenderer: @unchecked Sendable {
         return points
     }
 
-    /// 由机位角度和画面比例算出相机位置，刚好装下整个动作
-    private func camera(yaw: Float, pitch: Float, aspect: Float) -> (matrix: simd_float4x4, eye: V3) {
+    /// 由机位角度和画面比例算出相机位置，刚好装下整个动作；光跟着镜头走，转到哪边都亮
+    private func camera(yaw: Float, pitch: Float, aspect: Float) -> Camera {
         let wanted = V3(yaw, pitch, aspect)
-        if let last = lastCamera, last.view == wanted { return (last.matrix, last.eye) }
-        let q = Quat.y(yaw) * .x(-pitch), view = self.view(yaw: yaw, pitch: pitch), distance = view.distance(wide?.aspect ?? aspect)
-        let tanV = MotionView.spread * (wide?.reach ?? 1), tanH = tanV * aspect
-        let eye = q.act(V3(view.center.x, view.center.y, distance))
-        let world = Frame(q: q, p: eye).matrix.inverse
+        if let last, last.view == wanted { return last }
+        func bounds(_ points: [V3]) -> (V3, V3) { points.reduce((V3(repeating: .infinity), V3(repeating: -.infinity))) { (simd_min($0.0, $1), simd_max($0.1, $1)) } }
+        let extent = points, seen = extent.map(MotionRenderer.turn(yaw, pitch).inverse.act), (front, back) = bounds(seen)
+        let framed = MotionView(seen), distance = framed.distance(wide?.aspect ?? aspect), tanV = MotionView.spread * (wide?.reach ?? 1), tanH = tanV * aspect
+        let q = MotionRenderer.turn(yaw, pitch), eye = q.act(V3(framed.center.x, framed.center.y, distance))
+        let view = Frame(q: q, p: eye).matrix.inverse
         let near: Float = 0.1, far = distance + 12
         let projection = simd_float4x4(SIMD4(1 / tanH, 0, 0, 0), SIMD4(0, 1 / tanV, 0, 0), SIMD4(0, 0, far / (near - far), -1), SIMD4(0, 0, near * far / (near - far), 0))
-        lastCamera = (wanted, projection * world, eye)
-        return (projection * world, eye)
+
+        // 光从镜头左上方来。从光那边看，把整个动作框住
+        let light = simd_normalize(Quat.y(yaw).act(V3(-0.30, 1, 0.42))), sq = Quat(y: V3.forward.perp(to: light), z: light), si = sq.inverse
+        var (a, b) = bounds(extent.map { si.act($0) })
+        a -= 0.12; b += 0.12
+        let width = max(b.x - a.x, b.y - a.y), mid = (a + b) / 2, depth = b.z - a.z + 1.2
+        let scale = simd_float4x4(SIMD4(1 / width, 0, 0, 0), SIMD4(0, -1 / width, 0, 0), SIMD4(0, 0, -1 / depth, 0), SIMD4(0.5 - mid.x / width, 0.5 + mid.y / width, b.z / depth, 1))
+        let corners = [SIMD2<Float>(-1, -1), SIMD2(1, -1), SIMD2(-1, 1), SIMD2(1, 1)].map { k -> SIMD4<Float> in
+            let p = sq.act(V3(mid.x + k.x * width / 2, mid.y + k.y * width / 2, 0))
+            return SIMD4(p - light * (p.y / light.y), 1)
+        }
+        let camera = Camera(view: wanted, matrix: projection * view, eye: eye, height: 2 * tanV * (distance - (front.z + back.z) / 2), light: light, sun: scale * Frame(q: sq).matrix.inverse, width: width, depth: depth, corners: corners)
+        last = camera
+        return camera
     }
+    private var points: [V3] { framing == .page ? extent : MotionRenderer.extent(motion, framing) }
+    private static func turn(_ yaw: Float, _ pitch: Float) -> Quat { .y(yaw) * .x(-pitch) }
     /// 从这个角度看，要装下哪些点
     func view(yaw: Float, pitch: Float) -> MotionView { MotionView(facing(yaw: yaw, pitch: pitch)) }
     /// 要装下的点，转到镜头的方向
-    func facing(yaw: Float, pitch: Float) -> [V3] {
-        let turn = (Quat.y(yaw) * .x(-pitch)).inverse
-        return extent.map { turn.act($0) }
-    }
+    func facing(yaw: Float, pitch: Float) -> [V3] { points.map(MotionRenderer.turn(yaw, pitch).inverse.act) }
 
     /// 封面姿势、器械、练到的肌肉、机位，各算成一个数。封面文件里记着生成时的，对不上就是改过动作、没重新生成
     var fingerprint: SIMD4<Float> {
@@ -246,70 +259,130 @@ final class MotionRenderer: @unchecked Sendable {
         func columns(_ m: simd_float4x4) -> [SIMD4<Float>] { [m.columns.0, m.columns.1, m.columns.2, m.columns.3] }
         let time = motion.time(ofKey: motion.cover), s = Skeleton(motion.pose(at: time)), moment = motion.moment(at: time)
         let props = motion.props.flatMap { prop in columns(prop.matrix(s, at: moment)) + prop.corners.map { SIMD4($0, Float(prop.tint.rawValue)) } }
-        let muscles = withUnsafeBytes(of: uniforms.muscles) { Array($0.bindMemory(to: SIMD4<Float>.self)) }
-        return SIMD4(sum(s.bones.flatMap { columns($0.matrix) }), sum(props), sum(muscles), motion.yaw * 7 + motion.pitch)
+        return SIMD4(sum(s.bones.flatMap { columns($0.matrix) }), sum(props), sum(muscles.map { SIMD4($0.x, $0.y, 0, 0) }), motion.yaw * 7 + motion.pitch)
     }
 
-    func encode(_ encoder: MTLRenderCommandEncoder, time: Float, yaw: Float, pitch: Float, aspect: Float, colors: MotionColors) {
-        let pose = motion.pose(at: time), s = Skeleton(pose)
-        var palette = zip(s.bones, bind).map { $0.matrix * $1 }
-        let moment = motion.moment(at: time)
-        palette += motion.props.map { $0.matrix(s, at: moment) }
-        let cam = camera(yaw: yaw, pitch: pitch, aspect: aspect)
-        uniforms.viewProjection = cam.matrix
-        uniforms.eye = SIMD4(cam.eye, colors.rim)
-        // 光从镜头左上方来，转到哪边都亮
-        uniforms.light = SIMD4(simd_normalize(Quat.y(yaw).act(V3(-0.30, 1, 0.42))), 0)
-        (uniforms.skin, uniforms.shorts, uniforms.accent, uniforms.shadow) = (colors.skin, colors.shorts, colors.accent, colors.shadow)
-        let t = colors.tints
-        uniforms.tints = (t[0], t[1], t[2], t[3], t[4], t[5])
-        guard let bones = resources.device.makeBuffer(bytes: palette, length: palette.count * MemoryLayout<simd_float4x4>.stride) else { return }
-        encoder.setVertexBuffer(bones, offset: 0, index: 2)
-        encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
-        for pass in 0..<2 {
-            encoder.setRenderPipelineState(pass == 0 ? resources.shadow : resources.main)
-            encoder.setDepthStencilState(pass == 0 ? resources.depthOff : resources.depthOn)
-            draw(isSmall ? resources.smallBody : resources.body, encoder)
-            if let props { draw(props, encoder) }
-            for i in 0..<2 { draw(pose.arms[i].open ? resources.openHands[i] : resources.fists[i], encoder) }
+    /// 身体粗略当成 17 个胶囊，算贴着器械和地面的阴影用
+    private static func capsules(_ s: Skeleton) -> [SIMD4<Float>] {
+        var list: [SIMD4<Float>] = []
+        func add(_ a: V3, _ b: V3, _ r: Float) { list += [SIMD4(a, r), SIMD4(b, 1 / max(simd_length_squared(b - a), 1e-6))] }
+        let top = s[.head].point(V3(0, 0.11, 0))
+        add(s[.head].point(V3(0, 0.06, 0.01)), top, 0.085)
+        for side in Side.allCases {
+            let x = side.sign, foot = s[.foot.on(side)]
+            add(s[.pelvis].point(V3(0.055 * x, 0.02, -0.01)), s[.lumbar].point(V3(0.045 * x, 0.06, 0)), 0.095)
+            add(s[.chest].point(V3(0.060 * x, 0.02, 0)), s[.chest].point(V3(0.075 * x, 0.22, -0.01)), 0.100)
+            add(s[.upperArm.on(side)].p, s[.elbow.on(side)].p, 0.042)
+            add(s[.elbow.on(side)].p, s[.hand.on(side)].p, 0.034)
+            add(s[.hand.on(side)].p, s.grip(side).p, 0.026)
+            add(s[.thigh.on(side)].p, s[.knee.on(side)].p, 0.066)
+            add(s[.knee.on(side)].p, foot.p, 0.044)
+            add(foot.point(V3(0, -0.052, -0.045)), foot.point(V3(0, -0.058, 0.135)), 0.030)
         }
+        return list
     }
 
-    private func draw(_ part: MotionResources.Part, _ encoder: MTLRenderCommandEncoder) {
-        encoder.setVertexBuffer(part.vertices, offset: 0, index: 0)
-        encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint16, indexBuffer: part.indices, indexBufferOffset: 0)
-    }
-    /// 画成一张图（缩略图和预览工具用）。会等 GPU 画完，不要在主线程调用。
-    func image(width: Int, height: Int, time: Float, yaw: Float, pitch: Float, colors: MotionColors) -> CGImage? {
-        func texture(_ format: MTLPixelFormat, _ samples: Int, _ storage: MTLStorageMode) -> MTLTexture? {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
-            d.usage = .renderTarget
-            d.storageMode = storage
-            d.sampleCount = samples
-            d.textureType = samples > 1 ? .type2DMultisample : .type2D
-            return resources.device.makeTexture(descriptor: d)
+    /// 画一帧：先画光那边的深度图，再画人和器械，最后画地上的影子。显存不够、有一步没画成时返回假，这一帧不能拿去用
+    func draw(_ commands: MTLCommandBuffer, to target: MotionResources.Target, time: Float, yaw: Float, pitch: Float, colors: MotionColors) -> Bool {
+        guard let map = resources.map(quality.mapSize) else { return false }
+        let moment = motion.moment(at: time), pose = motion.pose(at: time), s = Skeleton(pose)
+        let cam = camera(yaw: yaw, pitch: pitch, aspect: Float(target.output.width) / Float(target.output.height)), effort = motion.effort(at: moment), breath = motion.breath(at: moment)
+
+        // 骨头和器械的矩阵，只要前三行。胸口随呼吸微微张开
+        var bones: [SIMD4<Float>] = []
+        bones.reserveCapacity((s.bones.count + motion.props.count) * 3)
+        func add(_ m: simd_float4x4) { let t = m.transpose; bones += [t.columns.0, t.columns.1, t.columns.2] }
+        for (i, frame) in s.bones.enumerated() {
+            var f = frame.matrix
+            let bone = Bone(rawValue: i)!, full = s.fullness(bone), k = bone == .chest ? V3(1 + 0.012 * breath, 1, 1 + 0.028 * breath) : V3(repeating: full)
+            (f.columns.0, f.columns.1, f.columns.2) = (f.columns.0 * k.x, f.columns.1 * k.y, f.columns.2 * k.z)
+            add(f * Self.bind[i])
         }
-        let bytes = width * 4
-        guard let color = texture(MotionResources.color, MotionResources.samples, .private), let depth = texture(MotionResources.depth, MotionResources.samples, .private),
-              let resolved = texture(MotionResources.color, 1, .private), let output = resources.device.makeBuffer(length: bytes * height),
-              let commands = resources.queue.makeCommandBuffer() else { return nil }
+        // 很细的绳索在小图里至少画一个多像素宽，才不会断断续续地闪
+        let thinnest = cam.height / Float(target.output.height) * 0.7
+        for prop in motion.props {
+            var m = prop.matrix(s, at: moment)
+            if case let .link(_, _, r) = prop.shape, r < thinnest { (m.columns.1, m.columns.2) = (m.columns.1 * (thinnest / r), m.columns.2 * (thinnest / r)) }
+            add(m)
+        }
+        var uniforms = Uniforms(viewProjection: cam.matrix, sun: cam.sun, light: SIMD4(cam.light, cam.width), eye: SIMD4(cam.eye, colors.rim), skin: colors.skin, shorts: colors.shorts, accent: colors.accent, shadow: colors.shadow,
+                                more: SIMD4(effort, cam.depth, 0, 0))
+        let paint = colors.tints + muscles.map { SIMD4($0.x, $0.y, $0.x * effort * 0.0035, 0) }, capsules = MotionRenderer.capsules(s)
+
+        func start(_ pass: MTLRenderPassDescriptor) -> MTLRenderCommandEncoder? {
+            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            set(bones, encoder)
+            return encoder
+        }
+        func drawAll(_ encoder: MTLRenderCommandEncoder, level: Int) {
+            encoder.setVertexBuffer(resources.vertices, offset: 0, index: 0)
+            for part in [resources.body.body[level]] + (0..<2).map({ (pose.arms[$0].open ? resources.body.openHands : resources.body.fists)[$0][level] }) {
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: part.count, indexType: .uint16, indexBuffer: resources.indices, indexBufferOffset: part.lowerBound * 2)
+            }
+            guard let props else { return }
+            encoder.setVertexBuffer(props.vertices, offset: 0, index: 0)
+            encoder.drawIndexedPrimitives(type: .triangle, indexCount: props.count, indexType: .uint16, indexBuffer: props.indices, indexBufferOffset: 0)
+        }
+
+        let depth = MTLRenderPassDescriptor()
+        depth.depthAttachment.texture = map
+        depth.depthAttachment.loadAction = .clear
+        depth.depthAttachment.storeAction = .store
+        depth.depthAttachment.clearDepth = 1
+        guard let encoder = start(depth) else { return false }
+        encoder.setRenderPipelineState(resources.shadow)
+        encoder.setDepthStencilState(resources.depthOn)
+        encoder.setDepthClipMode(.clamp)
+        drawAll(encoder, level: quality.shadowLevel)
+        encoder.endEncoding()
+
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = color
-        pass.colorAttachments[0].resolveTexture = resolved
+        pass.colorAttachments[0].texture = target.color
+        pass.colorAttachments[0].resolveTexture = target.output
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .multisampleResolve
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.depthAttachment.texture = depth
+        pass.depthAttachment.texture = target.depth
         pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
         pass.depthAttachment.clearDepth = 1
-        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        encode(encoder, time: time, yaw: yaw, pitch: pitch, aspect: Float(width) / Float(height), colors: colors)
+        guard let encoder = start(pass) else { return false }
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+        encoder.setFragmentBytes(capsules, length: capsules.count * 16, index: 2)
+        encoder.setFragmentBytes(paint, length: paint.count * 16, index: 3)
+        encoder.setVertexBytes(paint, length: paint.count * 16, index: 3)
+        encoder.setFragmentTexture(map, index: 0)
+        encoder.setRenderPipelineState(quality.main)
+        encoder.setDepthStencilState(resources.depthOn)
+        drawAll(encoder, level: quality.level)
+        if motion.hasGround {
+            encoder.setRenderPipelineState(quality.ground)
+            encoder.setDepthStencilState(resources.depthTest)
+            encoder.setVertexBytes(cam.corners, length: 64, index: 2)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
         encoder.endEncoding()
-        guard let blit = commands.makeBlitCommandEncoder() else { return nil }
+        return true
+    }
+
+    /// 不超过 4 KB 的直接写进命令里，不用另建缓冲
+    private func set(_ bones: [SIMD4<Float>], _ encoder: MTLRenderCommandEncoder) {
+        let length = bones.count * 16
+        if length <= 4096 { encoder.setVertexBytes(bones, length: length, index: 2) } else { encoder.setVertexBuffer(resources.device.makeBuffer(bytes: bones, length: length), offset: 0, index: 2) }
+    }
+
+    /// 画成一张图（缩略图和预览工具用）。会等 GPU 画完，不要在主线程调用。commit 把命令交给 GPU，返回假就是没交
+    func image(width: Int, height: Int, time: Float, yaw: Float, pitch: Float, colors: MotionColors, commit: (MTLCommandBuffer) -> Bool = { $0.commit(); return true }) -> CGImage? {
+        let bytes = width * 4, d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: MotionResources.color, width: width, height: height, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .private
+        guard let resolved = resources.device.makeTexture(descriptor: d), let target = resources.target(resolved), let output = resources.device.makeBuffer(length: bytes * height),
+              let commands = resources.queue.makeCommandBuffer() else { return nil }
+        guard draw(commands, to: target, time: time, yaw: yaw, pitch: pitch, colors: colors), let blit = commands.makeBlitCommandEncoder() else { return nil }
         blit.copy(from: resolved, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: width, height: height, depth: 1), to: output, destinationOffset: 0, destinationBytesPerRow: bytes, destinationBytesPerImage: bytes * height)
         blit.endEncoding()
-        commands.commit()
+        guard commit(commands) else { return nil }
         commands.waitUntilCompleted()
         guard commands.status == .completed, let provider = CGDataProvider(data: Data(bytes: output.contents(), count: bytes * height) as CFData) else { return nil }
         return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: bytes, space: CGColorSpace(name: CGColorSpace.sRGB)!,

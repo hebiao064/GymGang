@@ -80,10 +80,10 @@ struct ExerciseFigure: View {
 /// 示范封面图。在后台逐张画，滚过去的不画
 @MainActor
 enum MotionThumbs {
-    /// 一整个动作库约 70 MB；日夜两套都看过时也不会一直涨。App 退到后台时系统会清空它
+    /// 够放一百张左右。滚远了清掉的，再滚回来先放打包的封面，马上重画。App 退到后台时系统会清空它
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
-        cache.totalCostLimit = 100 << 20
+        cache.totalCostLimit = 32 << 20
         return cache
     }()
     private static let queue = DispatchQueue(label: "motion-thumbs", qos: .userInitiated)
@@ -92,6 +92,8 @@ enum MotionThumbs {
     static func key(_ subject: MotionSubject, size: CGSize, scale: CGFloat, colors: MotionColors, moves: Bool = false) -> String {
         "\(subject.key)-\(subject.hashValue)-\(size.width)x\(size.height)-\(scale)-\(colors.hashValue)\(moves ? "-moves" : "")"
     }
+    /// 内存紧张时清掉。屏幕上的图由页面自己拿着，不受影响
+    static func trim() { cache.removeAllObjects() }
     static func cached(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
 
     /// 画好才返回；没画成会等机会再画，见 MotionGate。任务取消时返回空
@@ -101,14 +103,19 @@ enum MotionThumbs {
         let image: CGImage? = await MotionGate.shared.draw(on: queue, keepsTrying: keepsTrying) {
             guard let renderer = subject.renderer(moves ? .tile : .still, isSmall: moves && MotionSubject.isSmall(width)) else { return nil }
             let m = renderer.motion
-            return renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors)
+            return renderer.image(width: width, height: height, time: m.time(ofKey: m.cover), yaw: m.yaw, pitch: m.pitch, colors: colors, commit: MotionGate.shared.commit)
         }
+        // 画好了，打包的那张就用不着了
+        if image != nil { cache.removeObject(forKey: coverKey(subject, size, scale, colors.look, moves ? .tile : .still) as NSString) }
         return image.map { keep($0, key, scale) }
     }
 
+    private static func coverKey(_ subject: MotionSubject, _ size: CGSize, _ scale: CGFloat, _ look: MotionColors.Look, _ framing: MotionRenderer.Framing) -> String {
+        "cover-\(subject.key)-\(size.width)x\(size.height)-\(scale)-\(look)-\(framing)"
+    }
     /// 打包在 App 里的那张，马上就有
     static func cover(_ subject: MotionSubject, size: CGSize, scale: CGFloat, look: MotionColors.Look, framing: MotionRenderer.Framing) -> UIImage? {
-        let key = "cover-\(subject.key)-\(size.width)x\(size.height)-\(scale)-\(look)-\(framing)"
+        let key = coverKey(subject, size, scale, look, framing)
         return cached(key) ?? MotionCovers.shared?.image(subject.key, look, framing, width: Int(size.width * scale), height: Int(size.height * scale)).map { keep($0, key, scale) }
     }
 

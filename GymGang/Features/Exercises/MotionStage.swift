@@ -113,11 +113,10 @@ final class MotionSurface: @unchecked Sendable {
 final class MotionPress: @unchecked Sendable {
     struct Job { let renderer: MotionRenderer, time: Float, colors: MotionColors, target: MotionSurface }
     let queue = DispatchQueue(label: "motion-stage", qos: .userInitiated)
-    private var buffers: [SIMD2<Int>: (color: MTLTexture, depth: MTLTexture)] = [:]
     private let lock = NSLock(), gate: MotionGate
-    private var state: Bool? = true
-    /// 上一拍画好了没有；还在画时为空
-    private(set) var result: Bool? {
+    private var state: [Bool]? = []
+    /// 上一拍每一格画好了没有；还在画时为空
+    private(set) var result: [Bool]? {
         get { lock.withLock { state } }
         set { lock.withLock { state = newValue } }
     }
@@ -127,47 +126,16 @@ final class MotionPress: @unchecked Sendable {
     func draw(_ jobs: [Job]) {
         result = nil
         queue.async { [self] in
-            guard gate.isOpen, let resources = MotionResources.shared, let commands = resources.queue.makeCommandBuffer() else { return result = false }
-            for job in jobs {
-                let size = SIMD2(job.target.texture.width, job.target.texture.height)
-                guard let buffer = buffers[size] ?? makeBuffer(size, resources.device) else { continue }
-                buffers[size] = buffer
-                let pass = MTLRenderPassDescriptor()
-                pass.colorAttachments[0].texture = buffer.color
-                pass.colorAttachments[0].resolveTexture = job.target.texture
-                pass.colorAttachments[0].loadAction = .clear
-                pass.colorAttachments[0].storeAction = .multisampleResolve
-                pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-                pass.depthAttachment.texture = buffer.depth
-                pass.depthAttachment.loadAction = .clear
-                pass.depthAttachment.storeAction = .dontCare
-                pass.depthAttachment.clearDepth = 1
-                guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { continue }
-                let motion = job.renderer.motion
-                job.renderer.encode(encoder, time: job.time, yaw: motion.yaw, pitch: motion.pitch, aspect: Float(size.x) / Float(size.y), colors: job.colors)
-                encoder.endEncoding()
+            let none = jobs.map { _ in false }
+            guard gate.isOpen, let resources = MotionResources.shared, let commands = resources.queue.makeCommandBuffer() else { return result = none }
+            // 没画成的那格还留着别的动作的旧画面，不能拿去用
+            let drawn = jobs.map { job in
+                guard let target = resources.target(job.target.texture) else { return false }
+                return job.renderer.draw(commands, to: target, time: job.time, yaw: job.renderer.motion.yaw, pitch: job.renderer.motion.pitch, colors: job.colors)
             }
-            commands.addCompletedHandler { [self] in result = $0.status == .completed }
-            commands.commit()
+            commands.addCompletedHandler { [self] in result = $0.status == .completed ? drawn : none }
+            if !gate.commit(commands) { result = none }
         }
-    }
-
-    /// 大小一样的格子轮流用同一份
-    private func makeBuffer(_ size: SIMD2<Int>, _ device: MTLDevice) -> (color: MTLTexture, depth: MTLTexture)? {
-        func texture(_ format: MTLPixelFormat) -> MTLTexture? {
-            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size.x, height: size.y, mipmapped: false)
-            d.usage = .renderTarget
-            #if targetEnvironment(simulator)
-            d.storageMode = .private
-            #else
-            d.storageMode = .memoryless
-            #endif
-            d.sampleCount = MotionResources.samples
-            d.textureType = .type2DMultisample
-            return device.makeTexture(descriptor: d)
-        }
-        guard let color = texture(MotionResources.color), let depth = texture(MotionResources.depth) else { return nil }
-        return (color, depth)
     }
 }
 
@@ -185,6 +153,8 @@ final class MotionStage: NSObject {
     private var link: CADisplayLink?
     private var observer: CFRunLoopObserver?
     private var last: CFTimeInterval?
+    /// 清过几次。清之前就在准备的示范，准备好了也不留
+    private var trims = 0
     /// 没画成，歇到这时再试
     private var restsUntil: CFTimeInterval = 0
     /// 每个滚动区上一拍滚到哪、是不是滑得很快
@@ -197,20 +167,26 @@ final class MotionStage: NSObject {
 
     override init() {
         super.init()
-        renderers.countLimit = 40
+        renderers.countLimit = 24
         let center = NotificationCenter.default
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.didReceiveMemoryWarningNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.trim() } }
+        }
         for (name, isInFront) in [(UIApplication.willResignActiveNotification, false), (UIApplication.didEnterBackgroundNotification, false), (UIApplication.didBecomeActiveNotification, true)] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.isInFront = isInFront } }
         }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.use(.now) } }
         }
-        center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.spare = []
-                self?.renderers.removeAllObjects()
-            }
-        }
+    }
+
+    /// 退到后台、内存紧张时放掉能再算出来的
+    func trim() {
+        spare = []
+        trims += 1
+        renderers.removeAllObjects()
+        MotionThumbs.trim()
+        press.queue.async { MotionResources.current?.trim() }
     }
 
     func use(_ budget: MotionBudget) {
@@ -270,6 +246,7 @@ final class MotionStage: NSObject {
         let now = link.timestamp, seconds = min(max(now - (last ?? now), 0), 0.1)
         last = now
         present(now)
+        spare.removeAll { now - $0.freed > 0.5 }   // 停下来的格子多了，用不着这么多
 
         let open = tiles.allObjects.filter { $0.isOn && !$0.isCovered }
         guard !open.isEmpty else { return update() }
@@ -299,9 +276,9 @@ final class MotionStage: NSObject {
 
     /// 上一拍画好的，这一拍换上去
     private func present(_ now: CFTimeInterval) {
-        guard !pending.isEmpty, let isDone = press.result else { return }
-        if !isDone { restsUntil = now + 1 }
-        for (tile, turn, frame, surface) in pending {
+        guard !pending.isEmpty, let result = press.result, result.count == pending.count else { return }
+        if result.contains(false) { restsUntil = now + 1 }
+        for ((tile, turn, frame, surface), isDone) in zip(pending, result) {
             // 画的时候格子滑走了、换了动作，就不要了
             let unused = isDone && tile.turn == turn && tile.isOnScreen ? tile.show(surface, frame) : surface
             if let unused { give(unused, now) }
@@ -332,10 +309,12 @@ final class MotionStage: NSObject {
         }
         guard !tile.isLoading, CACurrentMediaTime() >= restsUntil else { return false }
         tile.isLoading = true
+        let trims = trims
         press.queue.async { [weak self, weak tile] in
             let renderer = subject.renderer(.tile, isSmall: isSmall)
             DispatchQueue.main.async {
-                if let renderer { self?.renderers.setObject(renderer, forKey: key as NSString) } else { self?.restsUntil = CACurrentMediaTime() + 1 }
+                guard let self, self.trims == trims else { tile?.isLoading = false; return }
+                if let renderer { self.renderers.setObject(renderer, forKey: key as NSString) } else { self.restsUntil = CACurrentMediaTime() + 1 }
                 tile?.isLoading = false
                 if let renderer, tile?.subject == subject { tile?.start(renderer) }
             }
@@ -351,7 +330,8 @@ final class MotionStage: NSObject {
         return MotionSurface(device, width: size.x, height: size.y)
     }
     fileprivate func give(_ surface: MotionSurface, _ now: CFTimeInterval = CACurrentMediaTime()) {
-        guard isRunning, spare.count < 32 else { return }
+        // 最多留 6 MB，再多的用不上
+        guard isRunning, spare.reduce(surface.surface.allocationSize, { $0 + $1.surface.allocationSize }) < 6 << 20 else { return }
         surface.freed = now
         spare.append(surface)
     }

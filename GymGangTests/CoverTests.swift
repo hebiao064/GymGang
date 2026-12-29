@@ -1,3 +1,4 @@
+import Metal
 import SwiftUI
 import simd
 import XCTest
@@ -136,6 +137,42 @@ final class CoverTests: XCTestCase {
         XCTAssertNil(MotionThumbs.cached(key()))
         MotionGate.shared.set(true)
         try await wait("补画") { MotionThumbs.cached(key()) != nil }
+    }
+
+    // MARK: 没画成的不拿出来，后台不碰 GPU
+
+    /// 显存不够、画到一半失败时，不能把上一个动作的旧画面当成画好的
+    func testFailedDrawingIsNeverShown() async throws {
+        let renderer = try XCTUnwrap(try subject("squat").renderer(.tile, isSmall: true)), m = renderer.motion, press = MotionPress(), size = CGSize(width: 318, height: 264)
+        func image() -> CGImage? { renderer.image(width: Int(size.width), height: Int(size.height), time: 0, yaw: m.yaw, pitch: m.pitch, colors: colors(.day)) }
+        let target = try XCTUnwrap(MotionSurface(renderer.resources.device, width: 318, height: 264))
+        renderer.resources.trim()
+        renderer.resources.isStarved = true
+        defer { renderer.resources.isStarved = false }
+        XCTAssertNil(image())
+        press.draw([.init(renderer: renderer, time: 0, colors: colors(.day), target: target)])
+        try await wait("有结果") { press.result != nil }
+        XCTAssertEqual(press.result, [false])
+        renderer.resources.isStarved = false
+        XCTAssertNotNil(image(), "有显存了照样画")
+    }
+
+    /// 命令都写好了，交出去之前刚好退到后台：不交
+    func testNothingIsSentAfterLeaving() throws {
+        let renderer = try XCTUnwrap(try subject("squat").renderer(.tile, isSmall: true)), m = renderer.motion, gate = gate()
+        var sent: [MTLCommandBuffer] = []
+        func image(leaves: Bool) -> CGImage? {
+            renderer.image(width: 318, height: 264, time: 0, yaw: m.yaw, pitch: m.pitch, colors: colors(.day)) { commands in
+                sent.append(commands)
+                if leaves { gate.set(false) }
+                return gate.commit(commands)
+            }
+        }
+        XCTAssertNotNil(image(leaves: false))
+        XCTAssertNil(image(leaves: true))
+        XCTAssertEqual(sent.map(\.status), [.completed, .notEnqueued])
+        gate.set(true)
+        XCTAssertNotNil(image(leaves: false), "回到前台接着画")
     }
 
     // MARK: 再试

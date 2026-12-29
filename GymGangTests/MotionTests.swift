@@ -45,6 +45,53 @@ final class MotionTests: XCTestCase {
         }
     }
 
+    // MARK: 做得像不像
+
+    private func skin() throws -> MotionCheck.Skin {
+        let file = try XCTUnwrap(Bundle.main.url(forResource: "body", withExtension: "mesh")), body = try XCTUnwrap(MotionBody(Data(contentsOf: file)))
+        return MotionCheck.Skin(body, level: 2)
+    }
+
+    /// 全部动作逐帧看：脚踩着不打滑，手握着不离开也不来回滑，硬杆不伸缩，皮肤不穿进器械、地面和自己，关节在人做得到的范围里，首尾接得上
+    func testMotionsLookRight() throws {
+        let skin = try skin(), motions = motions, lock = NSLock()
+        nonisolated(unsafe) var found: [String] = []
+        DispatchQueue.concurrentPerform(iterations: motions.count) { i in
+            let (key, motion) = motions[i], problems = MotionCheck.run(key, motion, skin: skin, shots: 10)
+            if !problems.isEmpty { lock.withLock { found.append("\(key)：" + problems.map(\.description).joined(separator: "；")) } }
+        }
+        XCTAssertEqual(found.sorted(), [])
+    }
+
+    /// 把好好的动作改坏一点，每条规则都要看得出来
+    func testCheckCatchesBrokenMotions() throws {
+        let skin = try skin()
+        func motion(_ key: String) throws -> Motion { try XCTUnwrap(MotionLibrary.motion(for: key)) }
+        func caught(_ rule: MotionCheck.Rule, _ broken: Motion, line: UInt = #line) {
+            let problems = MotionCheck.run("broken", broken, skin: skin, shots: 10)
+            XCTAssertTrue(problems.contains { $0.rule == rule }, "没看出\(rule.rawValue)，只看到：\(problems.map(\.description))", line: line)
+        }
+        /// 走到一半时把姿势改掉
+        func bent(_ key: String, _ change: @escaping (inout Pose, Float) -> Void) throws -> Motion { try motion(key).mapPoses { pose, u in pose.with { change(&$0, u) } } }
+
+        XCTAssertEqual(MotionCheck.run("squat", try motion("squat"), skin: skin).map(\.description), [])
+        caught(.reach, try bent("pull_up") { p, _ in p.hip.y -= 0.15 })
+        caught(.slide, try bent("squat") { p, u in p.legs = [.plant(0.16, 0.05 * u, turn: 20), .plant(0.16, 0.05 * u, turn: 20)] })
+        caught(.grip, try bent("pull_up") { p, u in p.hip.z += 0.3 * u; p.arms = p.arms.map { var a = $0; if case let .to(v, elbow, space) = a.reach { a.reach = .to(v + V3(0, -0.05 * u, 0), elbow: elbow, space) }; return a } })
+        caught(.inside, try { var m = try motion("bench_press"); m.props = m.props.map { var p = $0; if p.tint == .pad { p.at.y += 0.06 }; return p }; return m }())
+        // 架在前肩的杠往后挪两厘米，就压进脖子里了
+        caught(.inside, try { var m = try motion("clean_and_jerk"); m.props = m.props.map { var p = $0; p.at.z -= 0.02; return p }; return m }())
+        // 撑在地上的手掌、跪着的膝盖慢慢往前蹭
+        caught(.slide, try bent("push_up") { p, u in p.arms = p.arms.map { var a = $0; if case let .to(v, elbow, space) = a.reach { a.reach = .to(v + V3(0, 0, 0.04 * u), elbow: elbow, space) }; return a } })
+        caught(.slide, try bent("ab_wheel") { p, u in p.hip.z += 0.05 * u; p.legs = p.legs.map { var l = $0; if case let .ankle(v, pitch, turn, knee) = l.reach { l.reach = .ankle(v + V3(0, 0, 0.05 * u), pitch: pitch, turn: turn, knee: knee) }; return l } })
+        caught(.ground, try bent("squat") { p, _ in p.hip.y -= 0.06; p.legs = [.joint(4), .joint(4)] })
+        caught(.rigid, try { var m = try motion("squat"); m.props.append(.link(.world(0, 0, 1), .on(.bone(.pelvis), .zero), 0.02, .metal)); return m }())
+        caught(.body, try bent("lateral_raise") { p, u in p.arms = p.arms.map { _ in .to(0.02, 1.2, 0.02, elbow: .out, .thumb(.up)) } })
+        caught(.joint, try bent("squat") { p, _ in p.hip.y = 0.20; p.hip.z = 0 })
+        let squat = try motion("squat"), low = squat.keys[squat.keys.count / 2].pose
+        caught(.jump, Motion([.init(squat.keys[0].pose, move: 0.04, hold: 0.5), .init(low, move: 1)], props: squat.props))
+    }
+
     func testPrimaryMuscleIsHighlighted() {
         for item in ExerciseCatalog.items {
             let lit = MuscleID.allCases.filter { $0.highlight(item.muscle, focus: item.sub, secondary: item.secondary).x > 0 }

@@ -1,3 +1,4 @@
+import Metal
 import os
 import UIKit
 
@@ -7,16 +8,20 @@ import UIKit
 final class MotionGate {
     static let shared = MotionGate()
 
-    /// 后台线程交活之前看一眼用的
-    private let open: OSAllocatedUnfairLock<Bool>
+    /// last 是最后交给 GPU 的活
+    private struct State {
+        var isOpen: Bool
+        var last: MTLCommandBuffer?
+    }
+    private let state: OSAllocatedUnfairLock<State>
     private var waiting: [AsyncStream<Never>.Continuation] = []
     private let pauses: [Duration]
-    nonisolated var isOpen: Bool { open.withLock { $0 } }
+    nonisolated var isOpen: Bool { state.withLock { $0.isOpen } }
 
     /// isOpen 为空时跟着 App 的前后台走
     init(isOpen: Bool? = nil, pauses: [Duration] = [.milliseconds(300), .seconds(1), .seconds(3), .seconds(10)]) {
         self.pauses = pauses
-        open = .init(initialState: isOpen ?? (UIApplication.shared.applicationState != .background))
+        state = .init(uncheckedState: State(isOpen: isOpen ?? (UIApplication.shared.applicationState != .background)))
         guard isOpen == nil else { return }
         for (name, isOpen) in [(UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true), (UIApplication.didBecomeActiveNotification, true)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.set(isOpen) } }
@@ -25,10 +30,24 @@ final class MotionGate {
 
     func set(_ isOpen: Bool) {
         guard isOpen != self.isOpen else { return }
-        open.withLock { $0 = isOpen }
-        guard isOpen else { return }
+        let last = state.withLockUnchecked { state in
+            defer { state = State(isOpen: isOpen) }
+            return state.last
+        }
+        // 已经交出去的，等系统排好队再退到后台；不等画完
+        guard isOpen else { last?.waitUntilScheduled(); return }
         waiting.forEach { $0.finish() }
         waiting = []
+    }
+
+    /// 把画好的命令交给 GPU。所有人偶图都从这里交：看是不是在前台和交出去用同一把锁，算到一半退到后台的就不会再交。没交成时返回假
+    nonisolated func commit(_ commands: MTLCommandBuffer) -> Bool {
+        state.withLockUnchecked { state in
+            guard state.isOpen else { return false }
+            commands.commit()
+            state.last = commands
+            return true
+        }
     }
 
     /// 等下一次回到前台。任务取消了也会醒

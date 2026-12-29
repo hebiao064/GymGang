@@ -73,7 +73,7 @@ final class LibraryMotionTests: XCTestCase {
             let target = try XCTUnwrap(MotionSurface(renderer.resources.device, width: 212, height: 176))
             press.draw([.init(renderer: renderer, time: beat.time, colors: day, target: target)])
             try await wait("画好") { press.result != nil }
-            XCTAssertEqual(press.result, true)
+            XCTAssertEqual(press.result, [true])
             let image = try XCTUnwrap(cover(subject, day).cgImage), still = try XCTUnwrap(image.dataProvider?.data as Data?)
             target.surface.lock(options: .readOnly, seed: nil)
             defer { target.surface.unlock(options: .readOnly, seed: nil) }

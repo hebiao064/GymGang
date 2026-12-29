@@ -8,10 +8,12 @@ The exercise animations in the app are not videos. They show a 3D figure drawn i
 |---|---|
 | `GymGang/Features/Motion/Library/*Motions.swift` | Poses, equipment and camera for every exercise, grouped by muscle. **To change an exercise, edit only these files** |
 | `Gear.swift` | Common equipment: barbells, dumbbells, benches, cable stations, Smith machine and so on |
-| `Motion.swift` | Timeline, interpolation and equipment parts (`Prop`) |
+| `Motion.swift` | Timeline, interpolation, tempo and equipment parts (`Prop`) |
 | `Skeleton.swift` | Skeleton dimensions, pose parameters (`Pose / Arm / Leg`), hands and feet reaching for targets automatically |
-| `Tools/Motion/bake.swift` + `bake.sh` | Generate the body model `body.mesh`. Use these to change the body shape |
-| `Tools/Motion/preview.sh` | Draw exercises as a contact sheet on your Mac, in a few seconds |
+| `MotionMesh.swift`, `MotionRenderer.swift`, `Motion.metal` | Read the model, build equipment meshes and draw: shadows on the body, darker contact areas, working muscles that brighten with effort. Small images use a simplified body and equipment |
+| `Tools/Motion/bake.swift` + `bake.sh` | Generate the body model `body.mesh`. Use these to change the body shape. The file stores only the left half at three levels of detail and is under 200 KB compressed |
+| `Tools/Motion/preview.sh` | Draw exercises as a contact sheet on your Mac and run the automatic checks, in about a minute |
+| `GymGangTests/MotionCheck.swift` | Rules for the automatic checks. The unit tests and `preview.sh` share this file |
 | `Tools/Motion/covers.sh` | Regenerate the cover pictures bundled in the app, `covers.pack` (about 6 MB). They show until the live drawing is ready, so a picture is never blank |
 
 **Run `Tools/Motion/covers.sh` before you commit any change to an exercise, equipment, the body model, the camera, the shaders or the figure's colors.** It takes about a minute. If you forget, the `CoverTests` unit tests fail.
@@ -43,11 +45,15 @@ There are three ways to describe a leg:
 ## Motions
 
 - `Motion.rep(start, peak, props:, yaw:, cover:)` is one rep. Write the starting pose first, then the pose at the end of the effort. cover picks the pose for the thumbnail (0 start, 1 peak); choose the more recognizable one.
+- With only two poses, the hands travel in a straight line between them. For arcs, bars that stay close to the body, planted feet or machine arms that turn around a pivot, use `Motion.sweep(out:, back:, start:, end:, props:, …) { u in pose }`. u goes from 0 to 1 and extra points are sampled in between. You set the seconds for each direction and the pause at each end.
+- `Motion.loop(seconds, keys:, props:, …) { t in pose }` is one cycle, for running, cycling, rowing and jump rope. For walking feet use `Gait`: the planted foot moves at the speed of the ground and pivots on the heel, then on the ball of the foot.
 - `Motion.alternating(a, b)` alternates left and right. `Motion.hold(pose)` is a static hold.
+- Fast effort, slower lowering, a short pause at the top and soft starts and stops are built in. `effort` (0 to 1) says how hard a pose is, and the working muscles brighten with it. If you leave it out, the cover pose counts as the hardest.
+- When an arm should be almost straight, do not guess the distance. `Pose.fit(8, range) { … }` solves for the hip or hand height that bends the elbow exactly 8 degrees. `Swing(a, b, around: pivot)` gives an arc around a pivot.
 - `Motion([.init(pose, move: seconds to the next pose, hold: seconds to pause), …], smooth: true)` chains several poses. smooth is for continuous movements such as running and power cleans. The last pose leads back to the first.
 - Camera `yaw`: 0 front, -90 side view (figure facing right), -50 the default three-quarter view, -130 to -140 from behind (for back, glutes and hamstrings), 180 back. `pitch` is the downward angle, 10 by default. Choose an angle that shows the main working muscles and the range of motion, with no equipment in the way.
-- Only `props` parts with a different `anchor` follow the figure: `.hands` (the line between both hands, for barbells), `.grip(.left)` (one hand, for dumbbells), `.bone(.shin)` (attached to a bone, such as the roller of a leg extension). `.link(a, b)` is a cable or rod between two points.
-- Equipment only needs to be recognizable. A few boxes and cylinders that show the structure are enough.
+- Only `props` parts with a different `anchor` follow the figure: `.hands` (the line between both hands, for barbells), `.grip(.left)` (one hand, for dumbbells), `.bone(.shin)` (attached to a bone, such as the roller of a leg extension), `.swing(pivot, to: hand)` (a machine arm of fixed length) and `.pulled` (a handle pulled by a cable). `.link(a, b)` is a cable or rod between two points. The ends of a rigid rod must stay the same distance apart, and the automatic checks measure this.
+- Equipment only needs to show its structure. Parts that carry load must connect, and pivots, rails and weight stacks must move correctly. Skip decoration.
 - For equipment that moves by itself, use `drive`: `.spin` rotates (wheels, jump ropes), `.slide` is a conveyor (treadmill belts, stair climber steps), `.tilt` turns in the hand (kettlebells). `.track(travel:)` is a floor marking that moves backward, for walking and running. travel must equal the distance the foot moves back in one cycle, or the feet will appear to slide.
 - For very small movements, `.closeUp([bones…], margin:)` frames only that area. With `thumb: false`, the list thumbnail still shows the whole body.
 
@@ -56,6 +62,6 @@ There are three ways to describe a leg:
 1. Add a line to `Core/ExerciseCatalog.swift` and the instructions to `ExerciseGuideText+*.swift`.
 2. Add a `case` to the matching `Library/*Motions.swift`. Check it with `preview.sh` and fix every problem it reports.
 3. Run `Tools/Motion/covers.sh` to make its cover.
-4. The `MotionTests` unit tests check that every exercise has a demo, that hands and feet can reach, that nothing goes through the floor, that no frames jump, and that it renders.
+4. The `MotionTests` unit tests check every exercise frame by frame: hands and feet reach their targets, planted feet do not slide, gripping hands neither leave the handle nor slide along it, rigid rods keep their length, the body does not pass through equipment, the floor or itself, joint angles stay within human range, no frames jump, the loop closes, and it renders. List intentional exceptions in `MotionCheck.allowed` with the reason.
 
 Exercises created by users have no demo. The app shows a muscle map or the image the user added instead.
