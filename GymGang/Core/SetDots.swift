@@ -18,15 +18,18 @@ struct SetDots: View {
     let groups: [[Dot]]
     var size: CGFloat = 7
     var spacing: CGFloat = 4
+    /// 一段里的第几个点放多大。练完那一刻依次弹出来用，平时是原样
+    var scale: ((Int) -> Double)?
 
     var body: some View {
         FlowRow(spacing: spacing * 2.2) {
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 HStack(spacing: spacing) {
-                    ForEach(Array(group.enumerated()), id: \.offset) { _, dot in
+                    ForEach(Array(group.enumerated()), id: \.offset) { index, dot in
                         RoundedRectangle(cornerRadius: size * 0.36).fill(dot.color).frame(width: size, height: size)
                             // 现在这一组多一个圈，不靠颜色也认得出
                             .overlay { if dot == .now { RoundedRectangle(cornerRadius: size * 0.55).strokeBorder(Color.brand, lineWidth: 1.5).padding(-3) } }
+                            .scaleEffect(scale?(index) ?? 1)
                     }
                 }
             }

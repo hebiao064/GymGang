@@ -2,7 +2,7 @@
 import Foundation
 import SwiftData
 
-/// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-free YES] [-left 还剩几组没做] [-idle YES 没在训练，模板叫练胸日、练背日] [-screen 名称]`，数据只在内存里。
+/// 仅供开发预览和界面测试：启动参数 `-demo YES [-tab 0…4] [-openWorkout YES] [-free YES] [-left 还剩几组没做] [-record YES 第一个动作破了纪录] [-idle YES 没在训练，模板叫练胸日、练背日] [-screen 名称]`，数据只在内存里。
 @MainActor
 enum DemoData {
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -51,6 +51,8 @@ enum DemoData {
         // `-left 2`：只剩最后两组没做
         let sets = current.sortedEntries.flatMap(\.sortedSets), left = UserDefaults.standard.string(forKey: "left").flatMap(Int.init)
         sets.prefix(left.map { max(0, sets.count - $0) } ?? 2).forEach { $0.isCompleted = true; $0.completedAt = Date() }
+        // `-record YES`：第一个动作最后一组加了重量，破了纪录
+        if UserDefaults.standard.bool(forKey: "record"), let set = current.sortedEntries.first?.sortedSets.last { set.weightKg += 2.5 }
         try context.save()
     }
 }

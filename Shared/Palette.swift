@@ -40,6 +40,8 @@ extension Color {
     /// 新纪录
     static let gold = tone(0xB88200, 0xF2C94C, 0xF2C94C)
     static let onGold = tone(0x1C1300, 0x2E2200, 0x2E2200)
+    /// 破纪录那一行扫过的光。日间底色是白的，白光看不见，用金色
+    static let goldShine = pick(Color(hex: 0xF2B90F).opacity(0.5), Color(hex: 0xFFE7A3).opacity(0.38), .clear)
 
     static let ink = tone(0x14171A, 0xF7F5FB, 0x15101F)
     static let ink2 = tone(0x474C52, 0xB4AFC1, 0x5D576D)
@@ -86,6 +88,8 @@ extension Color {
     /// 话筒按钮；弹出的小面板和分段选择里浮起来的那块
     static let floatShadow = shade(0x000000, 0.2, night: 0.22)
     static let popShadow = shade(0x000000, 0.18, night: 0.2)
+    /// 液态玻璃键里垫的一点底色。不垫的话，压在很亮的照片上夜间的话筒只有 2.5:1；垫了日夜都在 3.2:1 以上，还是透的
+    static let glass = pick(Color.white.opacity(0.25), Color(hex: 0x3A3349).opacity(0.4), .clear)
     /// 按键上沿的反光
     static let shine = Color.white.opacity(0.35)
     /// 日间才有的细描边：按键、卡片

@@ -191,7 +191,7 @@ enum BodyFigure {
     // MARK: 绘制
 
     /// 把一面人像画进 rect。crop 用人像坐标指定只显示哪一块，nil 为全身。
-    static func draw(_ side: Side, in rect: CGRect, crop: CGRect? = nil, colors: Colors, shading: MuscleShading, cg: CGContext) {
+    static func draw(_ side: Side, in rect: CGRect, crop: CGRect? = nil, colors: Colors, shading: MuscleShading, lights: [Muscle: Double] = [:], cg: CGContext) {
         let region = crop ?? CGRect(x: -size.width / 2, y: 0, width: size.width, height: size.height)
         let scale = min(rect.width / region.width, rect.height / region.height)
         cg.saveGState()
@@ -201,15 +201,23 @@ enum BodyFigure {
         cg.setFillColor(colors.skin)
         cg.fillPath()
         for part in parts where part.side == side {
-            let value = shading.value(for: part)
+            let value = shading.value(for: part), light = value > 0 ? part.muscle.flatMap { lights[$0] } ?? 1 : 0
+            // 还没全亮的，先画没练到的样子，再把亮的淡淡叠上去
+            if light < 1 {
+                cg.addPath(part.path)
+                cg.setFillColor(colors.muscle)
+                cg.fillPath()
+            }
+            guard light > 0 else { continue }
+            cg.setAlpha(light)
             cg.addPath(part.path)
-            cg.setFillColor(value > 0 ? colors.backing : colors.muscle)
+            cg.setFillColor(colors.backing)
             cg.fillPath()
-            guard value > 0 else { continue }
             cg.addPath(part.path)
             // 最浅也有 0.25，避免和没练到的灰色混在一起
             cg.setFillColor(colors.accent.copy(alpha: 0.25 + 0.75 * value) ?? colors.accent)
             cg.fillPath()
+            cg.setAlpha(1)
         }
         cg.restoreGState()
     }
