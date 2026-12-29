@@ -141,7 +141,7 @@ final class GymGangUITests: XCTestCase {
     /// 「确定」连点两下只算一下：同一个位置换成「撤销」以后，第二下不能把刚记的撤掉
     @MainActor
     func testDoubleTapOnDoneKeepsTheSet() {
-        let app = launch("-openWorkout", "YES", "-say", "做了8个", "-undoSeconds", "10")
+        let app = launch("-openWorkout", "YES", "-say", "卧推每边20公斤做了8个", "-undoSeconds", "10")
         let microphone = app.buttons["说一组"], sure = app.buttons["确定"], undo = app.buttons["撤销"]
         XCTAssertTrue(microphone.waitForExistence(timeout: wait))
         let done = app.buttons.matching(NSPredicate(format: "label ENDSWITH '已完成'")), before = done.count
