@@ -1,7 +1,7 @@
 import Foundation
 
 /// 没连上或没答好的原因
-enum CloudError: Error, Equatable {
+enum CloudError: String, Error, Codable {
     case badKey, noCredit, busy, offline, slow, noModel, badAnswer
 
     func message(_ provider: VoiceProvider) -> String {
@@ -25,8 +25,11 @@ protocol CloudVoice {
     func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand]
     /// 训练以外的问题，返回按 schema 写的 JSON
     func answer(_ request: CloudRequest) async throws -> String
+    /// 开始听的时候先把连接接通
+    func warmUp()
 }
 extension CloudVoice {
+    func warmUp() {}
     func answer(_ request: CloudRequest) async throws -> String { throw CloudError.badAnswer }
 }
 
@@ -52,29 +55,26 @@ struct CloudAPI: CloudVoice {
         return CloudAPI(provider: provider, model: model, key: key)
     }
 
-    /// 不缓存、不存 Cookie，内容不落盘
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 10
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
-    }()
+    func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand] { try await actions(body(prompt)) }
 
-    func commands(_ prompt: CloudPrompt) async throws -> [CloudCommand] {
-        let data = try await send(provider == .claude ? "messages" : "responses", body: body(prompt))
-        guard let text = Self.text(data, provider), let answer = try? JSONDecoder().decode(CloudAnswer.self, from: Data(text.utf8)) else { throw CloudError.badAnswer }
-        return answer.actions
+    func answer(_ request: CloudRequest) async throws -> String { try await ask(body(request)) { $0 } }
+
+    /// 真的问一句很短的话，和说话时走同一条路。只查型号的话，没余额、答不出来都看不出来
+    func check() async throws { _ = try await actions(body(Self.trial)) }
+
+    func warmUp() {
+        guard let request = request("models/\(model.id)", timeout: CloudLine.patience.silence) else { return }
+        CloudLine.warmUp(request)
     }
 
-    func answer(_ request: CloudRequest) async throws -> String {
-        let data = try await send(provider == .claude ? "messages" : "responses", body: body(request))
-        guard let text = Self.text(data, provider) else { throw CloudError.badAnswer }
-        return text
+    private func actions(_ body: String) async throws -> [CloudCommand] {
+        try await ask(body) { try? JSONDecoder().decode(CloudAnswer.self, from: Data($0.utf8)).actions }
     }
 
-    /// 查一下型号信息，不花钱，能知道 key 对不对、能不能用这个型号
-    func check() async throws { _ = try await send("models/\(model.id)", body: nil) }
+    /// 改短了，花不到一美分；回答的格式和训练时一样。l10n: 给模型看的，不是界面文字
+    static let trial = CloudRequest(
+        system: "A lifter says one sentence to a gym app. Return the action for it. \"log\" is a set that is done, with one row in sets. Fill fields you do not use with \"\", [], -1, false or \"none\".",
+        user: "60 kg for 10 reps, done", schema: CloudPrompt.schema, name: "actions")
 
     // MARK: - 两家不同的地方
 
@@ -119,9 +119,9 @@ struct CloudAPI: CloudVoice {
 
     // MARK: - 请求
 
-    private func send(_ path: String, body: String?) async throws -> Data {
-        guard let url = URL(string: "\(root)/\(path)") else { throw CloudError.offline }
-        var request = URLRequest(url: url)
+    private func request(_ path: String, body: String? = nil, timeout: TimeInterval) -> URLRequest? {
+        guard let url = URL(string: "\(root)/\(path)") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         if provider == .claude {
             request.setValue(key, forHTTPHeaderField: "x-api-key")
             request.setValue("2026-10-21", forHTTPHeaderField: "anthropic-version")
@@ -133,13 +133,37 @@ struct CloudAPI: CloudVoice {
             request.httpBody = Data(body.utf8)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let data: Data, response: URLResponse
-        do { (data, response) = try await Self.session.data(for: request) } catch {
-            throw (error as? URLError)?.code == .timedOut ? CloudError.slow : .offline
+        return request
+    }
+
+    /// 问一次，读出回答。连接断了就换条新的再问一次；只有读出来的这一份回答会用，不会记两次
+    private func ask<Answer>(_ body: String, _ read: (String) -> Answer?) async throws -> Answer {
+        let start = Date()
+        var attempt = 1
+        func failed(_ reason: CloudError, code: Int? = nil, status: Int? = nil) -> CloudError {
+            CloudFailure.last = .init(provider: provider.rawValue, reason: reason, code: code, status: status, seconds: Date().timeIntervalSince(start), attempt: attempt, date: Date())
+            return reason
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw Self.problem(status, data) }
-        return data
+        while true {
+            let left = CloudLine.patience.total - Date().timeIntervalSince(start)
+            guard let request = request(provider == .claude ? "messages" : "responses", body: body, timeout: min(CloudLine.patience.silence, left)) else { throw failed(.offline) }
+            let data: Data, response: URLResponse
+            do { (data, response) = try await CloudLine.data(for: request) } catch {
+                let code = (error as? URLError)?.code
+                // 是我们自己不要了，不是没连上
+                if Task.isCancelled || code == .cancelled || error is CancellationError { throw CancellationError() }
+                guard attempt == 1, CloudLine.isBroken(error), Date().timeIntervalSince(start) < CloudLine.patience.total * 0.8 else { throw failed(code == .timedOut ? .slow : .offline, code: code?.rawValue ?? (error as NSError).code) }
+                attempt = 2
+                CloudLine.renew()
+                // 正在从 Wi-Fi 换到蜂窝，给它一点时间
+                if code == .notConnectedToInternet { try await Task.sleep(for: .seconds(0.5)) }
+                continue
+            }
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status) else { throw failed(Self.problem(status, data), status: status) }
+            guard let text = Self.text(data, provider), let answer = read(text) else { throw failed(.badAnswer, status: status) }
+            return answer
+        }
     }
 
     private static func quoted(_ text: String) -> String {

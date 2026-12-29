@@ -4,6 +4,7 @@ import SwiftUI
 struct VoiceProviderView: View {
     @AppStorage(Pref.voiceProvider) private var provider = VoiceProvider.onDevice
     @AppStorage(Pref.voiceProblem) private var problem = ""
+    @AppStorage(Pref.voiceFailure) private var failure: Data?
     @State private var asking: VoiceProvider?
     @State private var sendsHome = false
 
@@ -18,10 +19,11 @@ struct VoiceProviderView: View {
                     }
                 }
             } footer: {
-                Text(tr("把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个」这种简单的话都在本机直接记下，不联网也不花钱。"))
+                Text(tr("把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个，做完了」这种简单的话都在本机直接处理，不用等，也不花钱。"))
             }
             if provider != .onDevice {
                 VoiceKeySection(provider: provider, problem: problem).id(provider)
+                if failure != nil, let last = CloudFailure.last, last.provider == provider.rawValue { FailureSection(failure: last, provider: provider, isOver: problem.isEmpty) }
                 VoiceModelSection(provider: provider).id(provider)
                 Section(tr("会发送什么")) {
                     Text(VoiceProvider.sentContent(to: provider)).font(.subheadline)
@@ -60,7 +62,29 @@ extension VoiceProvider {
     }
     /// 以前同意过训练中的，再问没在训练时的
     static func homeQuestion(_ provider: VoiceProvider) -> String {
-        tr("这句话手机没听懂，要让 \(provider.title) 来听吗？会把这句话、模板和训练日的名字、动作名单直接发给 \(provider.company)，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。")
+        tr("要让 \(provider.title) 来听这句吗？\(provider.title) 已经接好了，只是没在训练时还没用过，先问你一次。会把这句话、模板和训练日的名字、动作名单直接发给 \(provider.company)，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。")
+    }
+}
+
+/// 上一次为什么没问成。之后问成了也留着，写明是之前的
+private struct FailureSection: View {
+    let failure: CloudFailure
+    let provider: VoiceProvider
+    let isOver: Bool
+    var body: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(failure.reason.message(provider))
+                Text(failure.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                Text(failure.detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("voiceFailure")
+        } header: {
+            Text(isOver ? tr("之前没成功的一次") : tr("上一次没成功"))
+        } footer: {
+            Text(isOver ? tr("之后已经连上了。只记原因，不记说了什么，也不上传。") : tr("只记原因，不记说了什么，也不上传。"))
+        }
     }
 }
 
@@ -140,7 +164,10 @@ private struct VoiceKeySection: View {
                 LabeledContent(tr("API key"), value: tr("已保存"))
                 Button(action: test) {
                     HStack {
-                        Text(tr("测试"))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(tr("测试"))
+                            cost
+                        }
                         Spacer()
                         if check == .running { ProgressView() }
                     }
@@ -156,7 +183,13 @@ private struct VoiceKeySection: View {
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .onSubmit(save)
-                Button(tr("保存并测试"), action: save).disabled(cleaned.isEmpty)
+                Button(action: save) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tr("保存并测试"))
+                        cost
+                    }
+                }
+                .disabled(cleaned.isEmpty)
             }
             if let page = provider.keyPage { Link(tr("到 \(provider.company) 网站申请 key"), destination: page) }
         } header: {
@@ -167,13 +200,15 @@ private struct VoiceKeySection: View {
                 case .passed: Label(tr("可以用"), systemImage: "checkmark.circle.fill").foregroundStyle(Color.good)
                 case .failed(let reason): Label(reason, systemImage: "exclamationmark.circle.fill").foregroundStyle(Color.bad)
                 default:
-                    if !isSaved { Text(tr("还没填 key，现在仍由本机判断。")) } else if !problem.isEmpty { Text(tr("上一次：\(problem)")) }
+                    if !isSaved { Text(tr("还没填 key，现在仍由本机判断。")) }
                 }
                 Text(tr("key 只存在这台手机的钥匙串里，不进备份，也不同步。连不上时会自动改由本机判断，并告诉你。"))
             }
         }
         .onAppear { isSaved = provider.key.read() != nil }
     }
+
+    private var cost: some View { Text(tr("会真的问一句很短的话，花不到 1 美分")).font(.caption).foregroundStyle(.secondary) }
 
     private var cleaned: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -193,7 +228,11 @@ private struct VoiceKeySection: View {
                 try await api.check()
                 check = .passed
                 UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
-            } catch { check = .failed((error as? CloudError ?? .offline).message(provider)) }
+            } catch {
+                let reason = (error as? CloudError ?? .badAnswer).message(provider)
+                check = .failed(reason)
+                UserDefaults.standard.set(reason, forKey: Pref.voiceProblem)
+            }
         }
     }
 
@@ -201,6 +240,7 @@ private struct VoiceKeySection: View {
         provider.key.delete()
         isSaved = false
         check = .none
+        CloudFailure.last = nil
         UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)
     }
 }

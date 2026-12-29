@@ -30,6 +30,8 @@ struct VoiceQuestion: Error { var text: String }
 struct CloudResolver {
     let interpreter: VoiceInterpreter
     let unit: WeightUnit
+    /// 原话。没说要加，就不能当成要加
+    var said = ""
 
     private var entries: [WorkoutEntry] { interpreter.workout?.sortedEntries ?? [] }
 
@@ -43,6 +45,12 @@ struct CloudResolver {
 
         case .correct:
             let named = command.exercise.isEmpty ? nil : entry(try exercise(command.exercise))
+            // 刚填好的那组还没做，「不对，应该是 75」改的是它
+            if let set = interpreter.fixesFilled(said, named), let entry = set.entry {
+                let values = try values(command.sets.first ?? .init(), base: set.values, mode: entry.mode, context: SpokenSetWriter.context(for: entry))
+                guard values != set.values || SpokenDone.says(said) else { throw VoiceQuestion(text: tr("改成多少重量、多少次？")) }
+                return .log(.init(sets: [values]), entry)
+            }
             guard let set = interpreter.lastDone(named), let entry = set.entry else { throw VoiceError.nothingDone }
             var values = try values(command.sets.first ?? .init(), base: set.values, mode: entry.mode, context: SpokenSetWriter.context(for: entry))
             if (1...10).contains(command.number) { values.rpe = command.number }
@@ -52,6 +60,13 @@ struct CloudResolver {
         case .add:
             let exercise = try exercise(command.exercise), count = try count(command.number, 1...20)
             if let entry = entry(exercise) {
+                // 「深蹲 3 组 10 个 35 磅」没说要加：填进这个动作还没做的组
+                if !interpreter.logsRightAway, !interpreter.saysAdd(said), let row = command.sets.first, row != .init() {
+                    var each = command
+                    each.sets = Array(repeating: row, count: count ?? 1)
+                    each.number = -1
+                    return .log(try result(each, for: entry), entry)
+                }
                 guard let count else { throw VoiceQuestion(text: tr("训练里已经有\(exercise.displayName)了，要再加几组？")) }
                 return .addSets(count, entry)
             }

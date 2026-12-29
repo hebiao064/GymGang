@@ -1643,8 +1643,8 @@
 "这一组的重量和次数？" = "What were the weight and reps?";
 "，再说一次重量和次数" = ". Say the weight and reps again.";
 "记好了，%@" = "Logged %@";
-"例如「每边 20，10 个」「加深蹲，4 组 8 个」" = "Try “45 each side for 10” or “add squats, 4 sets of 8”";
-"说出重量和次数，记到正在进行的训练里。" = "Say the weight and reps to log them in your current workout.";
+"例如「每边 20，10 个」。说「做完了」才打勾" = "Try “45 each side for 10”. Say “done” to check it off";
+"说出重量和次数，先填好正要做的那一组；说「做完了」就打勾。" = "Say the weight and reps to fill in your next set. Say “done” to check it off.";
 "操作" = "Action";
 "你说的话由苹果的语音识别转成文字：手机支持时在本机完成，不支持时会发给苹果处理。我们收不到录音，App 也不保存录音。" = "When you record a set, Apple’s speech recognition turns what you say into text: on your iPhone when it supports that, or on Apple’s servers when it doesn’t. We never receive the audio, and the app doesn’t keep it.";
 "新加这个动作，记下 %@" = "New exercise, log %@";
@@ -1702,7 +1702,7 @@
 "本 App 提供的训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。" = "Training plans, calories, and strength levels in this app come from general formulas. They’re for reference only, not medical advice, and must not be used for diagnosis or treatment.";
 "备份包含训练、动作、模板、计划、身体数据和设置。照片指进度照片和动作的配图。视频文件和正在进行的训练不包含在内。\n备份文件没有加密，请存放在只有你能打开的地方。" = "Backups include workouts, exercises, templates, plans, body data, and settings. Photos means progress photos and exercise pictures. Video files and the workout in progress aren’t included.\nBackup files aren’t encrypted. Keep them somewhere only you can open.";
 "训练中会发送：转成文字的这句话、正在练的训练、长期计划和动作名单。没在训练时会发送：这句话、模板和训练日的名字、动作名单。都从手机直接发给 %@，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。" = "Sent during a workout: the text of what you said, your current workout, your long-term plan, and the exercise list. Sent when you’re not training: the text of what you said, the names of your templates and program days, and the exercise list. It all goes straight from your phone to %@, not through our server. Not sent: recordings, body data, your name, or your account.";
-"这句话手机没听懂，要让 %@ 来听吗？会把这句话、模板和训练日的名字、动作名单直接发给 %@，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。" = "Your phone didn’t understand that. Ask %@? This sends the text of what you said, the names of your templates and program days, and the exercise list straight to %@, never recordings or body data. The same goes for later requests your phone can’t work out when you’re not training. You can turn it off in “Understood by”.";
+"要让 %@ 来听这句吗？%@ 已经接好了，只是没在训练时还没用过，先问你一次。会把这句话、模板和训练日的名字、动作名单直接发给 %@，不发录音和身体数据。以后没在训练时听不懂的话也这样，可以在「由谁听懂」里关掉。" = "Ask %@ about this one? %@ is set up. It just hasn’t been used outside a workout yet, so this is a one-time question. It sends the text of what you said, the names of your templates and program days, and the exercise list straight to %@, never recordings or body data. The same goes for later requests your phone can’t work out when you’re not training. You can turn it off in “Understood by”.";
 "没在训练时也用 %@" = "Use %@ outside workouts too";
 
 /* 朋友圈和新版界面 */
@@ -1882,7 +1882,7 @@
 "名字和头像会显示在朋友圈里。" = "Your name and photo are shown in Moments.";
 "名字和头像" = "Name and photo";
 "把全部记录存成一个文件，或从文件恢复。也可以导入和导出表格。" = "Save all your data to a file, or restore from one. You can also import and export spreadsheets.";
-"每一页右下角都有话筒。没在训练时可以说「开始推日」「上次深蹲多少」。也可以说「新建推日模板，卧推 5 组 60 公斤 8 次，再加侧平举」「推日模板加上侧平举」，看过再存。训练时说出重量和次数就会记下，例如「每边 20，做了 8 个」「四组都是 60 公斤 10 个」「跟刚才一样」。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。选了 Claude 或 GPT 后，训练时一句话可以说好几件事，也能改长期计划，例如「以后周一卧推改成 5 组」，改计划前会先让你确认。\n\n也可以对 Siri 说「用 GymGang 记一组」，或把「说一组」放到操作按钮、控制中心和锁屏底部。" = "There’s a microphone in the bottom corner of every page. When you’re not training, try “start push day” or “what did I squat last time”. You can also say “new push day template, bench press 5 sets of 8 at 135, then lateral raises” or “add lateral raises to push day template”, and check it before saving. During a workout, say the weight and reps to log them, for example “45 each side for 8”, “all four sets were 135 for 10” or “same as last set”.\n\nYou can also say “add squats, 4 sets of 8”, “one more set of bench press” or “what did I squat last time”. iPhones with Apple Intelligence also understand “swap bench press for push-ups”, “rest two minutes” and “I’m done”. Changes are made right away. Tap Undo within 3 seconds, or say “undo” later. With Claude or GPT you can ask for several things at once during a workout and change your plan, like “from now on do 5 sets of bench on Mondays”. You confirm plan changes first.\n\nYou can also tell Siri “Log a set with GymGang”, or put Record a set on the Action button, in Control Center or at the bottom of the Lock Screen.";
+"每一页右下角都有话筒。没在训练时可以说「开始推日」「上次深蹲多少」。也可以说「新建推日模板，卧推 5 组 60 公斤 8 次，再加侧平举」「推日模板加上侧平举」，看过再存。训练时说「每边 20，8 个」，会先填好正要做的那一组；说「做完了」「做了 8 个」才打勾、开始休息。\n\n还可以说「加深蹲，4 组 8 个」「卧推再加一组」「上次深蹲做了多少」。支持 Apple 智能的手机也听得懂「把卧推换成俯卧撑」「休息改成两分钟」「练完了」。说完就直接改，3 秒内可以点「撤销」，之后说「撤销」也行。选了 Claude 或 GPT 后，训练时一句话可以说好几件事，也能改长期计划，例如「以后周一卧推改成 5 组」，改计划前会先让你确认。\n\n也可以对 Siri 说「用 GymGang 记一组」，这样说的会直接记上。还可以把「说一组」放到操作按钮、控制中心和锁屏底部。" = "There’s a microphone in the bottom corner of every page. When you’re not training, try “start push day” or “what did I squat last time”. You can also say “new push day template, bench press 5 sets of 8 at 135, then lateral raises” or “add lateral raises to push day template”, and check it before saving. During a workout, “45 each side for 8” fills in the set you’re about to do. Say “done” or “did 8” to check it off and start the rest timer.\n\nYou can also say “add squats, 4 sets of 8”, “one more set of bench press” or “what did I squat last time”. iPhones with Apple Intelligence also understand “swap bench press for push-ups”, “rest two minutes” and “I’m done”. Changes are made right away. Tap Undo within 3 seconds, or say “undo” later. With Claude or GPT you can ask for several things at once during a workout and change your plan, like “from now on do 5 sets of bench on Mondays”. You confirm plan changes first.\n\nYou can also tell Siri “Log a set with GymGang”, which logs the set right away. Or put Record a set on the Action button, in Control Center or at the bottom of the Lock Screen.";
 "休息开始和结束时念出来，念的时候会压低正在播放的音乐。" = "Announces when rest starts and ends, and lowers your music while speaking.";
 "默认休息时间用于新加入训练的动作，也可以给每个动作单独设置。" = "The default rest applies to exercises you add to a workout. You can also set it for each exercise.";
 "接下来%@" = "Next: %@";
@@ -1953,11 +1953,12 @@
 "%@，记了 %@" = "%@, logged %@";
 "说话" = "Speak";
 "还是没听懂，直接点屏幕吧" = "Still didn’t catch that. Tap the screen instead.";
-"说重量和次数" = "Say the weight and reps";
+"说重量和次数，我先填好。说「做完了」才打勾" = "Say the weight and reps and I’ll fill them in. Say “done” to check the set off";
+"%@，做完了##spoken" = "%@, done";
+"做完了##spoken" = "Done";
 "你说" = "I’m listening";
 "不说了" = "Stop";
 "加深蹲，4 组 8 个" = "Add squats, 4 sets of 8";
-"再来一组" = "One more set";
 "取消##unlike" = "Unlike";
 "登录后，练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看到，知道链接的人在网页上也能看到你的名字、文字和训练成绩。点「结束」、什么都没点就离开，或者在手表、锁屏上结束的，都只保存，不会发。发出去的有训练名称、组数、时长、总重量、每个动作（你自己建的会带上名称）和做完的每一组的重量、次数、时长或距离，以及你在总结页写的文字和选的照片。谁能看到这条动态，谁就能看到每一组，网页上只有摘要。没做的组、训练里写的心得、体重、心率和位置不会发，总重量不算体重，自重动作只写另外加的重量，照片里的拍摄位置会先去掉。可以在「我的 → 朋友圈」里改成默认只给朋友看，发出去的也可以随时删除。" = "Once you sign in, tapping Finish & share posts the workout in Moments. It is public by default, so everyone can see it. Anyone with the link can also see your name, text and results on the web. If you tap Finish, leave without tapping either button, or finish on your watch or the lock screen, the workout is only saved, never posted. A post contains the workout name, sets, time, volume, every exercise (with the name of ones you made) and the weight, reps, time or distance of each set you completed, plus the text and photos you add on the summary page. Whoever can see the post can see every set; the web page shows only a summary. Sets you didn’t do, workout notes, body weight, heart rate and location are never posted, volume does not count body weight, bodyweight exercises show only the weight you added, and the location is removed from photos first. In Profile → Moments you can make friends the default audience, and you can delete posts at any time.";
 "服务器版本太旧，还没有朋友圈。更新服务器后就能用。" = "This server is too old for Moments. It will work once the server is updated.";
@@ -2061,7 +2062,7 @@
 "改计划" = "Change plan";
 "改前：%@" = "Before: %@";
 "改后：%@" = "After: %@";
-"把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个」这种简单的话都在本机直接记下，不联网也不花钱。" = "Apple’s speech recognition always turns your speech into text. Here you choose what works out the meaning. Simple sets like “80 kilos for 8” are always logged on this phone, offline and free.";
+"把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个，做完了」这种简单的话都在本机直接处理，不用等，也不花钱。" = "Apple’s speech recognition always turns your speech into text. Here you choose what works out the meaning. Simple sets like “80 kilos for 8, done” are always handled on this phone, with no wait and no cost.";
 "会发送什么" = "What is sent";
 "%@ 的隐私政策" = "%@ privacy policy";
 "把说的话发给 %@？" = "Send what you say to %@?";
@@ -2086,7 +2087,15 @@
 "到 %@ 网站申请 key" = "Get a key from %@";
 "可以用" = "It works";
 "还没填 key，现在仍由本机判断。" = "No key yet, so this phone still handles requests.";
-"上一次：%@" = "Last time: %@";
+"会真的问一句很短的话，花不到 1 美分" = "Asks one short question for real. Costs less than 1¢";
+"上一次没成功" = "Last request failed";
+"之前没成功的一次" = "Earlier failure";
+"只记原因，不记说了什么，也不上传。" = "Only the reason is kept, never what you said. It isn’t uploaded.";
+"之后已经连上了。只记原因，不记说了什么，也不上传。" = "It has worked since then. Only the reason is kept, never what you said. It isn’t uploaded.";
+"网络错误 %@" = "Network error %@";
+"状态码 %@" = "Status %@";
+"用了 %@ 秒" = "%@ s";
+"试了 %@ 次" = "%@ tries";
 "key 只存在这台手机的钥匙串里，不进备份，也不同步。连不上时会自动改由本机判断，并告诉你。" = "The key stays in this phone’s keychain. It isn’t backed up or synced. If the service can’t be reached, this phone takes over and tells you.";
 "没能存进钥匙串" = "Couldn’t save to the keychain";
 "如果你在语音设置里改由 Claude 或 GPT 听懂，转好的文字、正在练的训练、长期计划和动作名会从手机直接发给 Anthropic 或 OpenAI，不经过我们的服务器。你填的 key 只存在这台手机的钥匙串里。默认不开启。" = "If you choose Claude or GPT in the voice settings, the text of what you say, your current workout, your plan and exercise names go straight from your phone to Anthropic or OpenAI, not through our server. Your key stays in this phone’s keychain. This is off by default.";
@@ -2192,6 +2201,8 @@
 "恢复默认 %@" = "Reset to %@";
 "自己填" = "Custom";
 "%@改成 %@" = "%@ changed to %@";
+"%@起，改成 %@" = "From %@, changed to %@";
+"加了%@，%@" = "Added %@, %@";
 
 /* 字体和大小 */
 "字体大小" = "Text Size";

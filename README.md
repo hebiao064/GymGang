@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md)
 
-GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side for 8” and it logs 135 lb for 8 reps. If the weight and reps are already right on screen, just tap Done.
+GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side, did 8” and it logs 135 lb for 8 reps. Without “did” or “done”, it only fills in the next set. If the weight and reps are already right on screen, just tap Done.
 
 ![Today’s push workout, the third set of bench press, the public feed and the training calendar in Profile](Design/Screenshots/screens-en.png)
 

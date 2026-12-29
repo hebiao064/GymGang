@@ -10,13 +10,13 @@ enum VoiceCommand: String {
 
 /// 提示用户可以怎么说
 enum VoiceExample {
-    static var text: String { tr("例如「每边 20，10 个」「加深蹲，4 组 8 个」") }
+    static var text: String { tr("例如「每边 20，10 个」。说「做完了」才打勾") }
 }
 
 /// 开始听。系统要求录音期间一直显示实时活动。
 struct RecordSetIntent: AudioRecordingIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "说一组"
-    static let description = IntentDescription("说出重量和次数，记到正在进行的训练里。")
+    static let description = IntentDescription("说出重量和次数，先填好正要做的那一组；说「做完了」就打勾。")
 
     @MainActor func perform() async throws -> some IntentResult {
         try await VoiceCommand.handler?(.record)

@@ -18,6 +18,10 @@ struct VoiceInterpreter {
     let library: [Exercise]
     /// 没说动作名时指的是哪个
     let current: WorkoutEntry?
+    /// Siri 的「用 GymGang 记一组」说的就是要记，不用再说做完
+    var logsRightAway = false
+    /// 刚按说的填好、还没做的那组。接着说「不对，应该是 75」改的是它
+    var justFilled: SetEntry?
 
     init(workout: Workout?, current: WorkoutEntry?, context: ModelContext) {
         self.workout = workout
@@ -78,6 +82,12 @@ struct VoiceInterpreter {
         /// 「加一点，8 个」：前半句
         static let someMore = #"(加|加上|加了|加重|加重了)\s*一?(点|些)儿?(重量)?|\badd(ed)? (a (little|bit)( more)?( weight)?|some( more)? weight)\b"#
         static let someLess = #"(减|减了|减掉|减轻|减轻了)\s*一?(点|些)儿?(重量)?|\b(drop|dropped|took off|take off) (a (little|bit)( weight)?|some weight)\b"#
+        /// 只说再来一组、跟刚才一样，没说别的
+        static let sameAgain = #"^\s*(好了?|ok|okay)?[，,\s]*((再|又)(来|做)\s*(一|1)?\s*组(一样的)?|((跟|和|与)?\s*(刚才|刚刚|上一?组|上次)\s*(的|那组)?\s*)?(一样|相同|同样)(的)?(重量|次数)?|照旧|不变|(the )?same( again| thing| weight| (as )?(before|last time|the last one|last set))?|one more( set)?|another( set| one)?)(吧|了)?\s*[。.!！]?\s*$"#
+        /// 明说的是已经做完的那组，不是刚填好的
+        static let lastSet = #"上一?组|刚做|刚才(做|那组)|\b(last|previous) set\b"#
+        /// 比刚才重多少、轻多少，不是整句的重量和次数
+        static let compared = #"比|重(?!量)|轻|[加减多少]|更|\b(heavier|lighter|heavy|light|more|less|plus|minus|add|added|drop|dropped|up|down)\b"#
         static let aMinute = #"\b(another|a|one more|1 more)\s+minute\b"#
     }
 
@@ -92,8 +102,67 @@ struct VoiceInterpreter {
         if says(Say.finish, text) != nil { return .finishWorkout }
         if let action = move(text) ?? nudge(text) { return action }
         guard says(Say.plan, text) == nil, says(Say.change, text) == nil, says(Say.question, text) == nil, says(Say.correct, text) == nil, says(Say.add, text) == nil, says(Say.time, text) == nil,
-              case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return nil }
+              case .log(let result, let entry)? = log(text), !result.isUnsure, entry === current, result.sets.count == 1, SpokenSetParser.saysOnlyLoadAndReps(text) else { return oneSet(text) }
         return .log(result, entry)
+    }
+
+    /// 「35 磅 10 个，做完了」「准备做 10 个」「下一组 35 磅」「再来一组」：去掉这些说法，剩下的就是一组的重量和次数
+    private func oneSet(_ text: String) -> VoiceAction? {
+        // 「做完了，下一组 70 公斤」是两件事，不能并成一组
+        guard !logsRightAway, SpokenDone.split(text) == nil, let entry = current, says(Say.plan, text) == nil, says(Say.question, text) == nil, says(Say.time, text) == nil else { return nil }
+        if says(Say.sameAgain, text) != nil, case .log(let result, let found)? = log(text), found === entry { return .log(result, entry) }
+        let isFixing = says(Say.correct, text) != nil
+        guard says(Say.change, text) == nil, !isFixing || justFilled?.entry === entry && says(Say.lastSet, text) == nil else { return nil }
+        let core = SpokenDone.core(isFixing ? text.replacingOccurrences(of: Say.correct, with: " ", options: [.regularExpression, .caseInsensitive]) : text)
+        guard says(Say.add, core) == nil, says(Say.compared, core) == nil, SpokenSetParser.isOneSet(core, allowsBare: isFixing),
+              case .log(let result, let found)? = log(core), found === entry, result.sets.count == 1, !result.isUnsure || result.guessesReps else { return nil }
+        return .log(result, entry)
+    }
+
+    /// 「35 磅 10 个做完了，下一组 40 磅」：前一件记上，后一件只填好
+    func doneThenNext(_ text: String) -> (done: VoiceAction, next: VoiceAction)? {
+        guard !logsRightAway, let said = SpokenDone.split(text) else { return nil }
+        let first = said.done.trimmingCharacters(in: .whitespaces.union(.punctuationCharacters))
+        guard case .log? = move(first) ?? oneSet(first), let done = move(first) ?? oneSet(first), let next = oneSet(said.next) else { return nil }
+        return (done, next)
+    }
+
+    /// 再来一组、跟刚才一样
+    func saysAgain(_ text: String) -> Bool { says(Say.again, text) != nil }
+    /// 说了要加。「深蹲 3 组 10 个」没说，是在定这几组怎么做
+    func saysAdd(_ text: String) -> Bool { says(Say.add, text) != nil || says(Say.addWord, text) != nil }
+    /// 要改的是刚填好的那组，不是上一组做完的
+    func fixesFilled(_ text: String, _ entry: WorkoutEntry?) -> SetEntry? { justFilled.flatMap { (entry == nil || $0.entry === entry) && says(Say.lastSet, text) == nil ? $0 : nil } }
+
+    /// 云端的回答里每件事是不是做完了，只看原话里说这件事的那一段。不是记成绩的都算 true，照做
+    func areDone(_ commands: [CloudCommand], in text: String) -> [Bool] {
+        let logs = commands.indices.filter { [.log, .correct, .add].contains(commands[$0].kind) }
+        var result = commands.map { _ in true }
+        guard !logsRightAway, !logs.isEmpty else { return result }
+        let clauses = SpokenDone.clauses(text)
+        var starts: [Int?] = [], from = 0
+        for i in logs {
+            let start = place(commands[i], in: clauses, from: from)
+            starts.append(start)
+            if let start { from = start + 1 }
+        }
+        let done = logs.count == 1 && starts[0] == nil ? [SpokenDone.says(text)] : SpokenDone.each(clauses, starts: starts)
+        for (i, isDone) in zip(logs, done) { result[i] = isDone }
+        return result
+    }
+
+    /// 这件事是从第几段开始说的：提到了那个动作，或者有一样的数
+    private func place(_ command: CloudCommand, in clauses: [String], from: Int) -> Int? {
+        let exercise = command.exercise.isEmpty ? nil : exerciseNamed(command.exercise)?.exercise
+        let numbers = command.sets.flatMap { [$0.weight, $0.reps, $0.seconds, $0.meters] }.filter { $0 > 0 }
+        func score(_ clause: String) -> Int {
+            let named = exercise == nil ? nil : mentionBySound(in: clause)
+            let isNamed = named != nil && (named?.exercise ?? named?.entry?.exercise) === exercise
+            return (isNamed ? 2 : 0) + (SpokenSetParser.numbers(clause).contains(where: numbers.contains) ? 1 : 0)
+        }
+        let scores = clauses.indices.filter { $0 >= from }.map { (at: $0, score: score(clauses[$0])) }
+        guard let top = scores.map(\.score).max(), top > 0 else { return numbers.isEmpty ? clauses.indices.first { $0 >= from && (SpokenDone.says(clauses[$0]) || saysAgain(clauses[$0])) } : nil }
+        return scores.first { $0.score == top }?.at
     }
 
     /// 整句话就是「完成」或「下一个动作」
@@ -207,7 +276,9 @@ struct VoiceInterpreter {
         // 没有要做的组了还说「做完了」，不是又做了一组，也不是要结束训练
         if TrainingFlow.pending(entry) == nil, says(Say.done, rest) != nil, says(Say.again, rest) == nil, !SpokenSetParser.hasNumber(rest) { return .next }
         // 「上一组其实只做了 6 个」是改刚才那组，不是又做了一组
-        if says(Say.correct, text) != nil, let set = lastDone(named?.entry) {
+        if says(Say.correct, text) != nil, let set = fixesFilled(text, named?.entry) {
+            context = SpokenSetWriter.context(for: set.entry ?? entry)
+        } else if says(Say.correct, text) != nil, let set = lastDone(named?.entry) {
             context = SpokenSetWriter.context(for: set.entry ?? entry)
             (context.planned, context.last) = (set.values, set.values)
             guard let result = SpokenSetParser.parse(rest, in: context), result.sets.count == 1, var values = result.sets.first else { return nil }

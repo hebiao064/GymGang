@@ -227,7 +227,7 @@ struct RecordSetControl: ControlWidget {
             }
         }
         .displayName(LocalizedStringResource("说一组"))
-        .description(LocalizedStringResource("说出重量和次数，记到正在进行的训练里。"))
+        .description(LocalizedStringResource("说出重量和次数，先填好正要做的那一组；说「做完了」就打勾。"))
     }
 }
 
@@ -242,7 +242,7 @@ struct RestStatusRow: View {
                     if let logged = context.state.voice {
                         Text(logged.exercise.flatMap { $0.isEmpty ? nil : $0 } ?? context.attributes.workoutName).font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
                         HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.done).accessibilityLabel(tr("完成"))
+                            if logged.isFilled == true { Image(systemName: "pencil").foregroundStyle(Color.brand).accessibilityHidden(true) } else { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.done).accessibilityLabel(tr("完成")) }
                             Text(logged.text).lineLimit(2).minimumScaleFactor(0.6)
                         }
                         .font(.subheadline.weight(.semibold))

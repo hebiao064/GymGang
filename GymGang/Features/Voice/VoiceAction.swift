@@ -4,6 +4,8 @@ import SwiftData
 /// 说一句话能让 App 做的事。规则和大模型都只能从这里选，由 App 检查、执行。听懂了就直接做，做完都能撤销。
 enum VoiceAction {
     case log(SpokenSetParser.Result, WorkoutEntry)
+    /// 只说了重量和次数，没说做完：填进还没做的组，不打勾，不开始休息
+    case fill(SpokenSetParser.Result, WorkoutEntry)
     /// 说的动作不在训练里：加进来并记下
     case logNew(SpokenSetParser.Result, Exercise)
     /// 改刚做完的那一组
@@ -27,7 +29,7 @@ enum VoiceAction {
     /// 话可能还没说全，或者听错了
     var isUnsure: Bool {
         switch self {
-        case .log(let result, _), .logNew(let result, _): result.isUnsure
+        case .log(let result, _), .fill(let result, _), .logNew(let result, _): result.isUnsure
         case .add(_, _, _, let isGuess): isGuess
         default: false
         }
@@ -80,8 +82,10 @@ struct RestChange {
 struct VoiceOutcome {
     var note: VoiceLogger.Note
     var entry: WorkoutEntry?
-    /// 刚记上的第一组
+    /// 刚记上或填好的第一组
     var set: SetEntry?
+    /// 这一组原来没有，是新加的
+    var isAdded = false
     /// 休息不用管，由 VoiceLogger 按整句话恢复
     var undo: (() -> VoiceUndo)?
     /// 过了撤销时间才做的事
@@ -108,7 +112,7 @@ struct VoiceActionRunner {
 
     func describe(_ action: VoiceAction) -> VoiceLogger.Note {
         switch action {
-        case .log(let result, let entry): .init(exercise: entry.title, detail: summary(result.sets, entry.mode))
+        case .log(let result, let entry), .fill(let result, let entry): .init(exercise: entry.title, detail: summary(result.sets, entry.mode))
         case .logNew(let result, let exercise): .init(exercise: exercise.displayName, detail: tr("新加这个动作，记下 \(summary(result.sets, exercise.mode))"))
         case .correct(let values, let set): .init(exercise: set.entry?.title ?? "", detail: tr("改成 \(summary([values], set.entry?.mode ?? .weightReps))"))
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
@@ -164,6 +168,13 @@ struct VoiceActionRunner {
             guard isHere(entry) else { return nil }
             let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer)
             return .init(note: note, entry: entry, set: written.first) { SpokenSetWriter.revert(written, rebuilt: rebuilt, in: context) }
+
+        case .fill(let result, let entry):
+            guard isHere(entry) else { return nil }
+            let written = SpokenSetWriter.write(result, to: entry, in: context, timer: timer, isDone: false)
+            var outcome = VoiceOutcome(note: note, entry: entry, set: written.first) { SpokenSetWriter.revert(written, rebuilt: rebuilt, in: context) }
+            outcome.isAdded = written.addsFirst
+            return outcome
 
         case .logNew(let result, let exercise):
             let entry = WorkoutService.add(exercise, to: workout, in: context)
