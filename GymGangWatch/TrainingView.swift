@@ -17,7 +17,7 @@ struct TrainingView: View {
                 EntryListPage { page = .record }.tag(Page.entries)
             }
             .tabViewStyle(.page)
-            .navigationTitle(training.workout?.displayName ?? "")
+            .navigationTitle(page == .record && training.rest != nil && training.fixing == nil ? tr("休息") : training.workout?.displayName ?? "")
             .navigationBarTitleDisplayMode(.inline)
         }
     }

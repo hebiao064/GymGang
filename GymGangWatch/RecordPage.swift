@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// 40、41 毫米的表盘上少放一行
+@MainActor private var isLargeScreen: Bool { WKInterfaceDevice.current().screenBounds.height > 210 }
+
 /// 当前这一组。休息和组内计时时换成对应的倒计时。
 struct RecordPage: View {
     @Environment(TrainingEngine.self) private var training
@@ -97,7 +100,7 @@ private struct SetPanel: View {
                 }
             }
             // 40 毫米的表盘放不下
-            if let plates, WKInterfaceDevice.current().screenBounds.height > 210 {
+            if let plates, isLargeScreen {
                 BarbellView(plates: plates, isPounds: store.unit == .lb).frame(height: 24).padding(.horizontal, 4)
             }
             HStack(spacing: 5) {
@@ -239,16 +242,16 @@ private struct RestPanel: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Text(tr("休息")).font(.caption).foregroundStyle(.secondary)
-                // 刚做完的那一组，点它就能改
-                if let workout = training.workout, let last = workout.lastDone, let i = workout.entryIndex(ofSet: last.id) { done(last, workout.entries[i]) }
+            // 小表盘少一行的位置，倒计时和刚做完的那一组排在一起
+            if isLargeScreen {
+                lastDone
+                clock(44)
+            } else {
+                HStack(spacing: 5) {
+                    clock(36)
+                    lastDone.layoutPriority(1)
+                }
             }
-            Text(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true)
-                .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .multilineTextAlignment(.center)
             ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
                 .tint(.brand)
                 .accessibilityHidden(true)
@@ -271,18 +274,41 @@ private struct RestPanel: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
+    private func clock(_ size: CGFloat) -> some View {
+        Text(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true)
+            .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// 刚做完的那一组，点它就能改
+    @ViewBuilder private var lastDone: some View {
+        if let workout = training.workout, let set = workout.lastDone, let i = workout.entryIndex(ofSet: set.id) { done(set, workout.entries[i]) }
+    }
+
     private func done(_ set: WatchSet, _ entry: WatchEntry) -> some View {
         let value = set.values.text(entry.trackingMode, unit: store.unit)
         return Button { training.fix(set.id) } label: {
-            Label("\(entry.title(of: set)) \(value)", systemImage: "checkmark")
-                .font(.caption.weight(.medium).monospacedDigit())
-                .foregroundStyle(Color.done)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .padding(.horizontal, 8)
-                .frame(minHeight: 28)
-                .background(.quaternary, in: .capsule)
-                .contentShape(.rect)
+            Group {
+                if isLargeScreen {
+                    Label("\(entry.title(of: set)) \(value)", systemImage: "checkmark").padding(.horizontal, 10).frame(minHeight: 30)
+                } else {
+                    VStack(spacing: 0) {
+                        Label(entry.title(of: set), systemImage: "checkmark").font(.caption2)
+                        Text(value)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 40)
+                }
+            }
+            .font(.caption.weight(.medium).monospacedDigit())
+            .foregroundStyle(Color.done)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .background(.quaternary, in: .rect(cornerRadius: 12))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(entry.displayName)\(tr("，"))\(entry.title(of: set))\(tr("，"))\(value)")
