@@ -39,11 +39,12 @@ enum ImageExport {
             .environment(\.locale, .app)
             .environment(\.dynamicTypeSize, .large)
         return TypeSettings.asShared {
-            let renderer = ImageRenderer(content: content)
+            var size = CGSize.zero
+            ImageRenderer(content: content).render { full, _ in size = full }
+            // 内容的高度常常不是整数，直接输出会在上下边缘留一条黑线，所以切掉不到一点的零头
+            let renderer = ImageRenderer(content: content.fixedSize().frame(width: size.width.rounded(.down), height: size.height.rounded(.down)))
             renderer.isOpaque = true
-            var height: CGFloat = 0
-            renderer.render { size, _ in height = size.height }
-            renderer.scale = min(scale, 12_000 / max(1, height))
+            renderer.scale = min(scale, 12_000 / max(1, size.height))
             return renderer.uiImage
         }
     }

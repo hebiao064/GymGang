@@ -83,6 +83,18 @@ final class TypefaceTests: XCTestCase {
         XCTAssertEqual(changed, ImageExport.render(SampleText(), dark: true)?.pngData())
     }
 
+    /// 高度不是整数的内容，图的上下边缘不能多出一条黑线
+    func testSharedImagesHaveNoBlackEdge() throws {
+        for height in [100.0, 100.1, 100.5, 100.9] {
+            let image = try XCTUnwrap(ImageExport.render(Color.white.frame(width: 60, height: height), dark: false)?.cgImage)
+            XCTAssertEqual([image.width, image.height], [180, 300])
+            var pixels = [UInt8](repeating: 0, count: image.width * image.height)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            XCTAssertGreaterThan(pixels.min() ?? 0, 250, "高 \(height)")
+        }
+    }
+
     /// 中文、英文和数字都要换，不能有一半还是系统字体
     func testFontsCoverTheApp() throws {
         let names = ExerciseCatalog.items.map(\.name).joined() + "第组次共磅公斤训练动作库朋友圈我的设置结束休息完成跳过" + "0123456789.:×−+/kglbRPEABCxyz，。、「」（）？！：·…“”"
