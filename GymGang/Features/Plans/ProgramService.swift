@@ -21,9 +21,9 @@ enum ProgramService {
     @discardableResult
     static func startNextCycle(of program: Program, start: Date, weekdays: Set<Int>, increase: Double, unit: WeightUnit, in context: ModelContext) -> Program {
         let old = program.sortedDays
-        let byKey = context.exercisesByKey()
+        let byKey = context.exercisesByKey(), history = WorkoutService.LastTime(in: context)
         let items = PlanLoad.nextCycle(old.map(\.items), increase: increase, unit: unit) { key in
-            WorkoutService.lastSets(byKey[key]).map(\.weightKg).max() ?? 0
+            byKey[key].map(history.sets)?.map(\.weightKg).max() ?? 0
         } isAssisted: { byKey[$0]?.mode == .assisted }
         let days = zip(old, items).map { (week: $0.week, title: $0.title, items: $1) }
         return insert(name: program.name, summary: program.summary, sourceKey: program.sourceKey, weeks: program.weeks, cycle: program.cycle + 1,

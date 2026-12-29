@@ -40,15 +40,8 @@ private struct TrainingView: View {
 
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
-        var id: String {
-            switch self {
-            case .all: "all"
-            case .pick: "pick"
-            case .more: "more"
-            case .settings(let entry): "settings-\(entry.persistentModelID.hashValue)"
-            case .demo(_, let subject): "demo-\(subject.key)"
-            }
-        }
+        /// 都算同一个弹窗：从「全部动作」点进设置时原地换内容，不用先收起来再开一个
+        var id: Int { 0 }
     }
     private enum Page {
         case empty
@@ -117,9 +110,9 @@ private struct TrainingView: View {
                     case .choose(let entry):
                         go(to: entry)
                         self.sheet = nil
-                    case .settings(let entry): closeSheet { self.sheet = .settings(entry) }
-                    case .add: closeSheet { self.sheet = .pick }
-                    case .more: closeSheet { self.sheet = .more }
+                    case .settings(let entry): self.sheet = .settings(entry)
+                    case .add: self.sheet = .pick
+                    case .more: self.sheet = .more
                     case .discard: closeSheet(then: discard)
                     }
                 }

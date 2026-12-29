@@ -6,9 +6,10 @@ import SwiftData
 enum WorkoutService {
     static func start(routine: Routine?, in context: ModelContext) -> Workout {
         let workout = begin(routine?.name ?? trKey("自由训练"), isFree: routine == nil, in: context)
+        let history = LastTime(in: context)
         for item in routine?.sortedItems ?? [] {
             guard let exercise = item.exercise else { continue }
-            append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: PlanNote.official(item.note), supersetID: item.supersetID, to: workout, in: context)
+            append(exercise, sets: item.planned.sets, rest: item.restSeconds, note: PlanNote.official(item.note), supersetID: item.supersetID, last: history.sets(exercise), to: workout, in: context)
         }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
@@ -27,10 +28,10 @@ enum WorkoutService {
     static func start(name: String, planned: [PlannedExercise], programDay: ProgramDay? = nil, in context: ModelContext) -> Workout {
         let workout = begin(name, isFree: false, in: context)
         workout.programDayID = programDay?.id
-        let byKey = context.exercisesByKey()
+        let byKey = context.exercisesByKey(), history = LastTime(in: context)
         for p in planned {
             guard let exercise = byKey[p.exerciseKey] else { continue }
-            append(exercise, sets: p.sets, rest: p.restSeconds, note: PlanNote.official(p.note), supersetID: p.supersetID, to: workout, in: context)
+            append(exercise, sets: p.sets, rest: p.restSeconds, note: PlanNote.official(p.note), supersetID: p.supersetID, last: history.sets(exercise), to: workout, in: context)
         }
         try? context.save()
         AppEvents.workoutStarted(workout, in: context)
@@ -51,9 +52,9 @@ enum WorkoutService {
     static func defaultSets(for exercise: Exercise, in workout: Workout) -> Int { workout.isFree && exercise.mode.usesReps ? strengthSets : 3 }
 
     /// 每组照上次同一组的重量和次数，上次没那么多组就照最后一组；没练过就是 10 次，重量空着
-    static func setsLikeLast(_ exercise: Exercise, count: Int) -> [PlannedSet] {
-        let last = lastSets(exercise)
-        return (0..<max(1, count)).map { i in
+    static func setsLikeLast(_ exercise: Exercise, count: Int) -> [PlannedSet] { setsLikeLast(exercise, lastSets(exercise), count: count) }
+    private static func setsLikeLast(_ exercise: Exercise, _ last: [SetEntry], count: Int) -> [PlannedSet] {
+        (0..<max(1, count)).map { i in
             let p = i < last.count ? last[i] : last.last
             return PlannedSet(reps: p?.reps ?? (exercise.mode.usesReps ? 10 : 0), weightKg: p?.weightKg ?? 0, durationSeconds: p?.durationSeconds ?? 0, distanceMeters: p?.distanceMeters ?? 0)
         }
@@ -62,7 +63,8 @@ enum WorkoutService {
     /// 训练中手动加动作
     @discardableResult
     static func add(_ exercise: Exercise, to workout: Workout, sets: Int? = nil, in context: ModelContext) -> WorkoutEntry {
-        let entry = append(exercise, sets: setsLikeLast(exercise, count: sets ?? defaultSets(for: exercise, in: workout)), rest: exercise.effectiveRest(), to: workout, in: context)
+        let last = lastSets(exercise)
+        let entry = append(exercise, sets: setsLikeLast(exercise, last, count: sets ?? defaultSets(for: exercise, in: workout)), rest: exercise.effectiveRest(), last: last, to: workout, in: context)
         // 立即保存：新对象保存后标识才固定，否则列表里的行会被当成另一行重建
         try? context.save()
         return entry
@@ -70,8 +72,7 @@ enum WorkoutService {
 
     /// 预填优先级：计划里写明的重量 > 上次训练同一组的重量；热身组没写重量时按第一个正式组推算
     @discardableResult
-    private static func append(_ exercise: Exercise, sets: [PlannedSet], rest: Int, note: String = "", supersetID: String = "", to workout: Workout, in context: ModelContext) -> WorkoutEntry {
-        let last = lastSets(exercise)
+    private static func append(_ exercise: Exercise, sets: [PlannedSet], rest: Int, note: String = "", supersetID: String = "", last: [SetEntry], to workout: Workout, in context: ModelContext) -> WorkoutEntry {
         let entry = WorkoutEntry(order: ((workout.entries ?? []).map(\.order).max() ?? -1) + 1, exercise: exercise, restSeconds: rest)
         entry.note = note
         entry.supersetID = supersetID
@@ -122,15 +123,24 @@ enum WorkoutService {
         try? context.save()
     }
 
-    /// 上次训练的正式组
+    /// 上次训练的正式组。一次要查好几个动作时用 LastTime，最近的训练只读一遍
     static func lastSets(_ exercise: Exercise?) -> [SetEntry] {
-        guard let exercise else { return [] }
-        // 大多数动作最近都练过，先看最近 30 次训练，避免把这个动作的全部历史读出来
-        var recent = FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt != nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
-        recent.fetchLimit = 30
-        let workouts = (try? exercise.modelContext?.fetch(recent)) ?? []
-        let entry = workouts.lazy.compactMap { $0.sortedEntries.first { $0.exercise === exercise } }.first ?? exercise.finishedEntries.first
-        return entry?.sortedSets.filter { $0.isCompleted && $0.kind != .warmup } ?? []
+        guard let exercise, let context = exercise.modelContext else { return [] }
+        return LastTime(in: context).sets(exercise)
+    }
+
+    @MainActor struct LastTime {
+        /// 大多数动作最近都练过，先看最近 30 次训练，避免把这个动作的全部历史读出来。新的在前
+        private let recent: [Workout]
+        init(in context: ModelContext) {
+            var descriptor = FetchDescriptor<Workout>(predicate: #Predicate { $0.endedAt != nil }, sortBy: [SortDescriptor(\.startedAt, order: .reverse)])
+            descriptor.fetchLimit = 30
+            recent = (try? context.fetch(descriptor)) ?? []
+        }
+        func sets(_ exercise: Exercise) -> [SetEntry] {
+            let entry = recent.lazy.compactMap { $0.sortedEntries.first { $0.exercise === exercise } }.first ?? exercise.finishedEntries.first
+            return entry?.sortedSets.filter { $0.isCompleted && $0.kind != .warmup } ?? []
+        }
     }
 
     /// 结束训练，丢弃没打勾的组和空动作；若来自计划则标记完成
@@ -227,7 +237,7 @@ enum WorkoutService {
         let fallback = PlannedSet(reps: exercise.mode.usesReps ? 10 : 0)
         let new = append(exercise, sets: planned.isEmpty ? [fallback] : planned,
                          rest: exercise.rest(replacing: entry.exercise, entry.restSeconds, inSuperset: !entry.supersetID.isEmpty),
-                         supersetID: entry.supersetID, to: workout, in: context)
+                         supersetID: entry.supersetID, last: lastSets(exercise), to: workout, in: context)
         // 先保存新记录让标识固定下来，再删旧的；删除留给自动保存，免得正在移除的行读到失效的对象
         try? context.save()
         var order = workout.sortedEntries.filter { $0 !== new }
