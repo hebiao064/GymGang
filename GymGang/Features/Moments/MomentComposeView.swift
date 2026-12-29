@@ -49,7 +49,7 @@ struct MomentComposeView: View {
                     if compose.text.count > limit - 60 { Text("\(compose.text.count) / \(limit)").font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .trailing) }
                     photos.padding(.top, 18)
                     if let card = compose.card {
-                        MomentCardView(card: card).overlay(alignment: .topTrailing) {
+                        MomentCardView(card: card, leavesCorner: true).overlay(alignment: .topTrailing) {
                             if !(compose.text.isEmpty && compose.photos.isEmpty) {
                                 Button { compose.card = nil } label: { Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.ink2).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(tr("去掉训练卡片"))
                             }

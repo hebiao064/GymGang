@@ -56,6 +56,8 @@ struct MomentMove: Codable, Equatable, Sendable {
     var key = "", name = "", equipment = "", mode = ""
     var superset: Int?
     var sets = 0, warmupSets = 0
+    /// 卡片上每组一根柱子的高度，热身在前。旧服务器没有
+    var bars: [Int]?
 }
 
 /// 动态里的训练卡片。只有这些字段会离开手机，体重、心率、位置和备注不在里面。

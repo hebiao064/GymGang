@@ -21,7 +21,7 @@ extension MomentMove {
 extension MomentCard {
     /// 练了哪些动作，一共几个。本机有明细就从明细数，没有就用列表带来的；都没有的是以前发的动态，或者服务器还没更新
     var listed: (moves: [MomentMove], count: Int)? {
-        let all = exercises?.map(MomentMove.init) ?? moves ?? []
+        let all = exercises.map { zip($0, SetBars.levels($0)).map { exercise, bars in var move = MomentMove(exercise); move.bars = bars; return move } } ?? moves ?? []
         return all.isEmpty ? nil : (all, max(all.count, exercises == nil ? moveCount ?? 0 : 0))
     }
 }
@@ -72,25 +72,20 @@ struct MomentGrid: Equatable {
 struct MomentMovesCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let card: MomentCard, moves: [MomentMove], count: Int
-    var isCompact = false
+    /// 写动态时右上角有个叉，要让开
+    var isCompact = false, leavesCorner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if typeSize.isAccessibilitySize { list } else {
                 let grid = MomentGrid(moves, count: count)
-                VStack(spacing: 8) { ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in line(row, grid.supersets[i], more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1).padding(.top, i > 0 && !grid.supersets[i].isEmpty ? 5 : 0) } }
+                VStack(spacing: 8) { ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in line(row, grid.supersets[i], more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1).padding(.top, i > 0 && !grid.supersets[i].isEmpty ? 3 : 0) } }
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            Surface(color: .fill2, radius: 18)
-                .overlay(alignment: .topTrailing) { BigPlate().frame(width: 150, height: 150).offset(x: 34, y: -52) }
-                .clipShape(.rect(cornerRadius: 18))
-                .shadow(color: .cardShadow, radius: 8, y: 5)
-        }
-        // 露在外面的半片杠铃片不算
+        .background { Surface(color: .fill2, radius: 18) }
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.spoken(moves, count: count))
@@ -99,12 +94,28 @@ struct MomentMovesCard: View {
     private var header: some View {
         let title = Text(trName(card.name)).font(.callout.weight(.semibold)).foregroundStyle(Color.ink)
         let stats = Text(.numerals("\(tr("\(card.sets) 组")) · \(PlanText.seconds(max(60, card.seconds / 60 * 60)))", size: 17, unit: .footnote))
+        let one = HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1), two = VStack(alignment: .leading, spacing: 1) { title; stats }
+        // 字很大时不画柱子
+        let bars = typeSize.isAccessibilitySize ? 0 : SetBars.narrowest(SetBars.levels(moves))
+        // 写成一行就放不下柱子的，写成两行；两行也放不下就不画
         return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1)
-            VStack(alignment: .leading, spacing: 1) { title; stats }
+            beside(one, bars)
+            beside(two, bars)
+            beside(one, 0)
+            beside(two, 0)
         }
         .padding(.leading, 2)
-        .padding(.trailing, 28) // 发表页右上角有个叉
+        .padding(.trailing, leavesCorner ? 28 : 0)
+    }
+
+    /// 柱子只用字右边剩下的地方，立在下面动作图的上沿，不撑高这一行
+    private func beside(_ text: some View, _ bars: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: bars > 0 ? 12 : 0) {
+            text.layoutPriority(1)
+            Color.clear.frame(minWidth: bars, idealWidth: bars, maxWidth: .infinity).frame(height: 0).overlay(alignment: .bottom) {
+                if bars > 0 { SetBarsView(moves).frame(height: 36).offset(y: 10) }
+            }
+        }
     }
 
     // MARK: 格子
@@ -114,7 +125,7 @@ struct MomentMovesCard: View {
         // 名称放不下就把长的断成两行，先断最长的；还放不下这一行就都不写，只留图和组数
         return VStack(spacing: 0) {
             EqualColumns {
-                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move) }
+                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move, top: supersets.isEmpty ? 5 : 10) }
                 if more > 0 { rest(more) }
             }
             .background { SupersetLinks(supersets: supersets, columns: columns, isFill: true) }
@@ -130,8 +141,8 @@ struct MomentMovesCard: View {
         }
     }
 
-    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有
-    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove) -> some View {
+    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有。有超级组的一行图往下挪一点，给边上的字让开
+    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove, top: CGFloat) -> some View {
         VStack(spacing: 2) {
             ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: size.width, height: size.height).frame(minWidth: 0, maxWidth: .infinity)
             ViewThatFits(in: .horizontal) {
@@ -142,7 +153,7 @@ struct MomentMovesCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, 5).padding(.bottom, 6).padding(.horizontal, 7)
+        .padding(.top, top).padding(.bottom, 6).padding(.horizontal, 7)
         .background(Color.well, in: .rect(cornerRadius: 12))
     }
     private func strip(_ move: MomentMove, dot: CGFloat, spacing: CGFloat) -> some View {
@@ -261,8 +272,8 @@ private struct SupersetLinks: View {
                 Group { if !isFill { shape.stroke(Self.line, lineWidth: 1.5) } else if superset.startsBefore, superset.continues { Color.well } else { shape.fill(Color.well) } }
                     .frame(width: span + left + right, height: proxy.size.height)
                     .offset(x: x - left)
-                // 两格以上的写在第一条缝上，不挡人偶
-                if !isFill { SupersetTag(letter: superset.letter).frame(width: cells.count > 1 ? nil : width).position(x: cells.count > 1 ? x + width + gap / 2 : x + width / 2, y: -2) }
+                // 两格以上的写在第一条缝上，不挡人偶。大半在格子里，少挡上面立着的柱子
+                if !isFill { SupersetTag(letter: superset.letter).frame(width: cells.count > 1 ? nil : width).position(x: cells.count > 1 ? x + width + gap / 2 : x + width / 2, y: 2) }
             }
         }
         .allowsHitTesting(false)
@@ -304,6 +315,9 @@ private struct SupersetTag: View {
         .foregroundStyle(Color.onPale)
         .padding(.vertical, 1)
         .background(Color.pale, in: .rect(cornerRadius: 6))
+        // 一圈卡片的底色，和柱子、描边隔开
+        .padding(1.5)
+        .background(Color.fill2, in: .rect(cornerRadius: 7.5))
         .fixedSize(horizontal: false, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }

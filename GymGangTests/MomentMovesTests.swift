@@ -13,7 +13,7 @@ final class MomentMovesTests: XCTestCase {
     func testCountsMatchTheDetail() throws {
         var mine = MomentCard()
         (mine.name, mine.sets, mine.seconds, mine.exercises) = ("推日", 6, 3720, [bench, own])
-        let json = #"{"name":"推日","sets":6,"seconds":3720,"volumeKg":0,"lift":"","liftKey":"","equipment":"","mode":"","weightKg":0,"reps":0,"isPounds":false,"hasExercises":true,"moveCount":2,"moves":[{"key":"bench_press","name":"杠铃卧推","equipment":"barbell","mode":"weightReps","sets":3,"warmupSets":2},{"key":"","name":"自己编的划船","equipment":"cable","mode":"weightReps","sets":1,"warmupSets":0}]}"#
+        let json = #"{"name":"推日","sets":6,"seconds":3720,"volumeKg":0,"lift":"","liftKey":"","equipment":"","mode":"","weightKg":0,"reps":0,"isPounds":false,"hasExercises":true,"moveCount":2,"moves":[{"key":"bench_press","name":"杠铃卧推","equipment":"barbell","mode":"weightReps","sets":3,"warmupSets":2,"bars":[58,75,100,100,100]},{"key":"","name":"自己编的划船","equipment":"cable","mode":"weightReps","sets":1,"warmupSets":0,"bars":[67]}]}"#
         let listed = try JSONDecoder().decode(MomentCard.self, from: Data(json.utf8))
         for card in [mine, listed] {
             let list = try XCTUnwrap(card.listed)
@@ -104,6 +104,66 @@ final class MomentMovesTests: XCTestCase {
         let one = #"{"key":"","name":"a","equipment":"cable","mode":"weightReps","sets":1,"warmupSets":0"#
         let json = #"{"name":"推日","sets":6,"seconds":3720,"volumeKg":0,"lift":"","liftKey":"","equipment":"","mode":"","weightKg":0,"reps":0,"isPounds":false,"hasExercises":true,"moveCount":3,"moves":["# + "\(one)},\(one),\"superset\":1},\(one),\"superset\":1}]}"
         XCTAssertEqual(try JSONDecoder().decode(MomentCard.self, from: Data(json.utf8)).listed?.moves.map(\.superset), [nil, 1, 1])
+    }
+
+    // MARK: 柱子
+
+    /// 和服务器用同一组例子，写动态时的预览和发出来的一样高
+    func testBarsMatchTheServer() throws {
+        struct Example: Decodable {
+            struct Exercise: Decodable { var mode: String, sets: [Values] }
+            struct Values: Decodable { var weightKg: Double?, reps: Int?, durationSeconds: Int?, distanceMeters: Double?, isWarmup: Bool? }
+            var name: String, exercises: [Exercise], bars: [[Int]]
+        }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "Server/test/bars.json")
+        let examples = try JSONDecoder().decode([Example].self, from: Data(contentsOf: file))
+        XCTAssertFalse(examples.isEmpty)
+        for example in examples {
+            let exercises = example.exercises.map { MomentExercise(name: "a", equipment: "other", mode: $0.mode, sets: $0.sets.map { .init(weightKg: $0.weightKg ?? 0, reps: $0.reps ?? 0, durationSeconds: $0.durationSeconds ?? 0, distanceMeters: $0.distanceMeters ?? 0, isWarmup: $0.isWarmup ?? false) }) }
+            XCTAssertEqual(SetBars.levels(exercises), example.bars, example.name)
+        }
+    }
+
+    /// 旧服务器没有、长度或数字不对的，都画一样高，一组还是一根
+    func testBarsWithoutHeights() {
+        var good = move(0), other = move(1)
+        (good.bars, good.warmupSets) = ([40, 60, 80, 100], 1)
+        other.bars = [50, 50, 50]
+        XCTAssertEqual(SetBars.levels([good, other]), [[40, 60, 80, 100], [50, 50, 50]])
+        for bars in [nil, [], [50], [50, 50, 50, 50], [0, 50, 50], [50, 50, 101]] {
+            other.bars = bars
+            XCTAssertEqual(SetBars.levels([good, other]), [[55, 55, 55, 55], [55, 55, 55]], "\(String(describing: bars))")
+        }
+        XCTAssertEqual(SetBars.levels([MomentMove]()), [])
+    }
+
+    /// 顺序和动作一致，同一个动作的挨在一起，靠右、底边对齐；放不下先变细，再放不下就不画
+    func testBarsFit() {
+        let levels = [[50, 100], [25, 25, 25]], size = CGSize(width: 200, height: 40)
+        let bars = SetBars.rects(levels, in: size)
+        XCTAssertEqual(bars.map { $0.map(\.height) }, [[20, 40], [10, 10, 10]])
+        XCTAssertTrue(bars.joined().allSatisfy { $0.maxY == 40 && $0.width == 4 })
+        XCTAssertEqual(bars.joined().map(\.minX), [168, 174, 184, 190, 196])
+        for width in stride(from: 0.0, through: 400, by: 7) {
+            for levels in [levels, Array(repeating: Array(repeating: 80, count: 5), count: 12), [[10], [], [20, 30]]] {
+                let all = SetBars.rects(levels, in: CGSize(width: width, height: 36)).flatMap { $0 }
+                guard !all.isEmpty else { continue }
+                XCTAssertEqual(all.count, levels.joined().count, "要么都画，要么都不画")
+                XCTAssertGreaterThanOrEqual(all[0].minX, -0.001, "不能压到左边的字")
+                XCTAssertEqual(try XCTUnwrap(all.last).maxX, width, accuracy: 0.001)
+                XCTAssertTrue(zip(all, all.dropFirst()).allSatisfy { $1.minX - $0.maxX > 0.99 }, "不挨在一起")
+            }
+        }
+        XCTAssertEqual(SetBars.rects(levels, in: CGSize(width: 12, height: 36)), [], "放不下就不画")
+        XCTAssertEqual(SetBars.rects(Array(repeating: Array(repeating: 80, count: 5), count: 12), in: CGSize(width: 150, height: 36)).flatMap { $0 }, [])
+        XCTAssertEqual(SetBars.rects([], in: size), [])
+        // 标题留够 narrowest 就一定画得出来
+        for levels in [levels, [[10], [], [20, 30]], [[], [5]]] {
+            let least = SetBars.narrowest(levels)
+            XCTAssertFalse(SetBars.rects(levels, in: CGSize(width: least, height: 36)).isEmpty)
+            XCTAssertTrue(SetBars.rects(levels, in: CGSize(width: least - 0.1, height: 36)).isEmpty)
+        }
+        XCTAssertEqual(SetBars.narrowest([[], []]), 0)
     }
 
     func testNamesBreakInTheMiddle() {

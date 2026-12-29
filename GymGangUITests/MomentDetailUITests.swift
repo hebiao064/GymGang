@@ -205,6 +205,34 @@ final class MomentDetailUITests: XCTestCase {
         }
     }
 
+    /// 卡片标题右边一组一根柱子，不压到字。看截图：普通的、名字很长组数很多的、不用重量的、只有一个动作的、以前发的
+    @MainActor
+    func testSetBars() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "阿哲")
+        _ = try await Person("me-\(id)", name: "小满")
+        func exercise(_ key: String, _ name: String, _ equipment: String, _ weights: [Double], warmups: Int = 0, superset: Int = 0, mode: String = "weightReps", seconds: Int = 0) -> [String: Any] {
+            ["key": key, "name": name, "equipment": equipment, "mode": mode, "superset": superset, "sets": weights.enumerated().map { ["weightKg": $1, "reps": seconds > 0 ? 0 : 12 - $0, "durationSeconds": seconds, "distanceMeters": 0, "isWarmup": $0 < warmups] as [String: Any] }]
+        }
+        let push = [exercise("bench_press", "杠铃卧推", "barbell", [20, 40, 60, 70, 80], warmups: 2), exercise("incline_db_bench", "上斜哑铃卧推", "dumbbell", [26, 26, 24]), exercise("db_fly", "哑铃飞鸟", "dumbbell", [12, 12, 10], superset: 1), exercise("triceps_pushdown", "绳索下压", "cable", [25, 25, 22.5], superset: 1), exercise("lateral_raise", "哑铃侧平举", "dumbbell", [8, 8, 8])]
+        let more = [exercise("deadlift", "传统硬拉", "barbell", [60, 80, 100, 120, 120], warmups: 2), exercise("squat", "杠铃深蹲", "barbell", [60, 90, 100, 100, 100], warmups: 1)] + push.dropFirst() + [exercise("face_pull", "面拉", "cable", [15, 15, 15, 15]), exercise("db_row", "单臂哑铃划船", "dumbbell", [30, 30, 32, 32])]
+        let light = [exercise("pull_up", "引体向上", "bodyweight", [0, 0, 0], superset: 1, mode: "bodyweight"), exercise("plank", "平板支撑", "bodyweight", [0, 0], superset: 1, mode: "duration", seconds: 60)]
+        let cards: [(String, String, [[String: Any]])] = [("以前的", "推日", []), ("一个", "只练卧推", [push[0]]), ("自重", "睡前", light), ("放不下", "胸肩三头大容量训练日 第三周 加量冲刺", more), ("很长", "胸肩三头大容量训练日 第三周", more), ("组多", "推日", more), ("普通", "推日", push)]
+        for (text, name, exercises) in cards {
+            try await other.post("\(text) \(id)", Self.summary.merging(["name": name, "sets": exercises.isEmpty ? 17 : exercises.reduce(0) { $0 + ($1["sets"] as? [Any] ?? []).count }].merging(exercises.isEmpty ? [:] : ["exercises": exercises]) { $1 }) { $1 })
+        }
+        for look in ["light", "dark"] {
+            let app = launch("me-\(id)", "-tab", "2", "-appearance", look)
+            XCTAssertTrue(app.staticTexts["普通 \(id)"].waitForExistence(timeout: wait))
+            sleep(1)
+            for i in 0..<6 {
+                snap("bars-\(look)-\(i)")
+                app.swipeUp(velocity: 400)
+                sleep(1)
+            }
+        }
+    }
+
     /// 自己练的：两个动作轮着做，总结页连在一起，发出去带着编号，卡片和详情都认得
     @MainActor
     func testPostMySuperset() async throws {
