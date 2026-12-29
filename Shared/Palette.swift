@@ -86,6 +86,8 @@ extension Color {
     /// 话筒按钮；弹出的小面板和分段选择里浮起来的那块
     static let floatShadow = shade(0x000000, 0.2, night: 0.22)
     static let popShadow = shade(0x000000, 0.18, night: 0.2)
+    /// 液态玻璃键里垫的一点底色。不垫的话，压在很亮的照片上夜间的话筒只有 2.5:1；垫了日夜都在 3.2:1 以上，还是透的
+    static let glass = pick(Color.white.opacity(0.25), Color(hex: 0x3A3349).opacity(0.4), .clear)
     /// 按键上沿的反光
     static let shine = Color.white.opacity(0.35)
     /// 日间才有的细描边：按键、卡片

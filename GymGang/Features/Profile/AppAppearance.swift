@@ -50,9 +50,16 @@ private struct AppearanceModifier: ViewModifier {
                 window.overrideUserInterfaceStyle = appearance.style
                 // 系统的灰字在浅底上只有 3.4:1，日间改用系统自带的高对比一档。夜间照旧，跟着系统的开关走
                 if window.traitCollection.userInterfaceStyle == .light { window.traitOverrides.accessibilityContrast = .high } else { window.traitOverrides.remove(UITraitAccessibilityContrast.self) }
+                // 高对比一档会把底栏的液态玻璃变得几乎不透，所以底栏单独留在普通档。主人自己打开了「增强对比度」的照系统的来
+                let isGlass = !UIAccessibility.isDarkerSystemColorsEnabled
+                for bar in window.rootViewController?.tabBars ?? [] { if isGlass { bar.traitOverrides.accessibilityContrast = .normal } else { bar.traitOverrides.remove(UITraitAccessibilityContrast.self) } }
             }
         }
     }
+}
+
+private extension UIViewController {
+    var tabBars: [UITabBar] { ((self as? UITabBarController).map { [$0.tabBar] } ?? []) + children.flatMap(\.tabBars) }
 }
 
 private extension UIStepper {

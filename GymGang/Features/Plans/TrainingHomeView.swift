@@ -155,6 +155,7 @@ private struct TrainingHome: View {
             Button(tr("从文件导入模板"), systemImage: "square.and.arrow.down") { importing = true }
         } label: { FloatingKey(symbol: "plus", color: .ink) }
             .menuOrder(.fixed)
+            .floats()
             .accessibilityLabel(tr("新建"))
             .accessibilityIdentifier("new")
     }

@@ -3,31 +3,59 @@ import Speech
 import SwiftData
 import SwiftUI
 
-/// 浮在底部的方形键：右下角的话筒，训练页左下角的加号，一样大、一样高
+/// 浮在底部的键：右下角的话筒，训练页左下角的加号，一样大、一样高。做成按钮或菜单以后还要加上 `.floats()`
 struct FloatingKey: View {
     let symbol: String
     var color = Color.link
+    var isFloating = true
     /// 离屏幕边和标签栏多远；页面底部要让出多高，内容才不会停在键下面
     static let margin: CGFloat = 16, room: CGFloat = 76
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 21, weight: .medium))
-            .foregroundStyle(color)
-            .frame(width: 52, height: 52)
-            .background { KeyCap(radius: 17).shadow(color: .floatShadow, radius: 8, y: 6) }
-            .contentShape(.rect(cornerRadius: 17))
+        let icon = Image(systemName: symbol).font(.system(size: 21, weight: .medium)).foregroundStyle(color).frame(width: 52, height: 52)
+        if isFloating, GlassSetting.shared.isOn { icon.contentShape(.circle) } else { icon.background { KeyCap(radius: 17).shadow(color: .floatShadow, radius: 8, y: 6) }.contentShape(.rect(cornerRadius: 17)) }
+    }
+}
+
+/// iOS 26 起，浮着的键是系统的液态玻璃，和底栏一样。以前的系统、打开了「降低透明度」或「增强对比度」时是实色的立体键
+@MainActor @Observable
+private final class GlassSetting {
+    static let shared = GlassSetting()
+    private(set) var isOn = GlassSetting.isWanted
+
+    /// 直接问系统设置：日间我们自己把窗口调成了高对比一档，从环境里读到的总是「增强」
+    private static var isWanted: Bool {
+        guard #available(iOS 26, *) else { return false }
+        return !UIAccessibility.isReduceTransparencyEnabled && !UIAccessibility.isDarkerSystemColorsEnabled
+    }
+    private init() {
+        for name in [UIAccessibility.reduceTransparencyStatusDidChangeNotification, UIAccessibility.darkerSystemColorsStatusDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { GlassSetting.shared.isOn = GlassSetting.isWanted } }
+        }
+    }
+}
+
+extension View {
+    /// 玻璃要加在按钮或菜单外面：加在菜单的图标上，弹出时影子会被切成方块
+    @ViewBuilder func floats(_ isFloating: Bool = true) -> some View {
+        if #available(iOS 26, *), isFloating, GlassSetting.shared.isOn {
+            // 日间窗口是高对比一档，玻璃会变得几乎不透，这里和底栏一样留在普通档
+            glassEffect(.regular.tint(.glass).interactive(), in: .circle).environment(\._colorSchemeContrast, .standard)
+        } else { self }
     }
 }
 
 /// 话筒：每一页都在右下角同一个位置
 struct MicKey: View {
+    /// 底下是实色面板、不是浮在内容上的，用立体键
+    var isFloating = true
     private var logger: VoiceLogger { .shared }
     @State private var isDenied = false
 
     var body: some View {
-        Button { Task { try? await logger.record() } } label: { FloatingKey(symbol: isDenied ? "mic.slash.fill" : "mic.fill", color: isDenied ? .ink3 : .link) }
+        Button { Task { try? await logger.record() } } label: { FloatingKey(symbol: isDenied ? "mic.slash.fill" : "mic.fill", color: isDenied ? .ink3 : .link, isFloating: isFloating) }
         .buttonStyle(.plain)
+        .floats(isFloating)
         .accessibilityLabel(logger.isTraining ? tr("说一组") : tr("说话"))
         .accessibilityIdentifier("mic")
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in check() }
