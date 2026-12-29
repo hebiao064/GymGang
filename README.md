@@ -20,7 +20,17 @@ Add or drop a set right under the weight. In a free workout, each strength exerc
 
 Start with a built-in plan, make one for the equipment you have or write your own template. You can also say it: “new push day template, bench press 5 sets of 8 at 135 pounds, then lateral raises.” Nothing is saved until you check the list and tap Save. Each set in a template can have its own weight and reps, like 135×10, 155×8, 175×5. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change.
 
-You can also log sets from Siri, the Action button or Apple Watch. Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
+You can also log sets from Siri, the Action button or [Apple Watch](#on-your-wrist). Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
+
+## On your wrist
+
+![On Apple Watch: turn the crown to change reps and weight, complete the set, rest, then fix the set you just did](Design/Screenshots/watch-en.gif)
+
+Start a workout on the phone and the watch shows the set you’re on. The crown changes whichever box has the blue outline. Tap the other box to switch. Tap Done to start resting. If you logged the last set wrong, tap the green line to fix it.
+
+You can also leave the phone behind and start a free workout on the watch. It keeps the log and sends it over when the phone is back in range. Tap Finish & share and the phone posts it to Moments. Tap Finish, save only and nothing is posted.
+
+![Left to right: picking up the phone’s workout, logging a set, resting between sets, and the summary at the end](Design/Screenshots/watch-screens-en.png)
 
 ## What leaves your phone
 
@@ -30,7 +40,7 @@ Under **Profile → Voice**, you can choose Claude or GPT to handle several chan
 
 Your API key stays in this iPhone’s Keychain, excluded from sync and backups. During a workout, the phone sends the transcript, current workout, plan and exercise list directly to the provider. Outside a workout, it sends the transcript, the names of your templates and plan days, and the exercise list, and only after you agree. It leaves out the recording, body measurements, name and account details.
 
-**Finish & share posts the workout to Moments, publicly by default,** including the weight and reps of every set. If you tap Finish, or leave without tapping either, it’s only saved. You can also share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
+**Finish & share posts the workout to Moments, publicly by default,** including the weight and reps of every set. The same goes for the watch. If you tap Finish, or leave without tapping either, it’s only saved. You can also share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
 
 Workout calories are estimates. GymGang doesn’t provide medical advice.
 

@@ -242,7 +242,11 @@ private struct ValueTile: View {
     let focus: FocusState<SetField?>.Binding
     let onTap: () -> Void
     let onChange: (Double) -> Void
+    /// 表冠转到第几格。系统的灵敏度是按「转过一个整数」算的，直接交给它重量的话，一格 5 磅要转的就是一次的五倍。
+    /// 所以一格永远是一个整数：一格是 1 次、5 磅还是 60 秒，转起来都一样
     @State private var crown = 0.0
+    /// 表冠刚把数字改到的那一格。转得快时，数字跟上来的那一刻表冠已经又往前走了，不能把它拉回来
+    @State private var turned: Double?
 
     private var value: Double { field.value(values, unit: unit) }
     private var step: Double { field.step(mode, unit: unit, weightStep: weightStep) }
@@ -252,6 +256,8 @@ private struct ValueTile: View {
         let rest = ((value * 100).rounded() / 100).truncatingRemainder(dividingBy: step)
         return rest < 0.005 || step - rest < 0.005 ? 0 : rest - step
     }
+    /// 现在的数在第几格。时长这些不一定正好在格子上，会带小数
+    private var position: Double { (value - origin) / step }
 
     var body: some View {
         VStack(spacing: -5) {
@@ -269,22 +275,26 @@ private struct ValueTile: View {
         .overlay { if isCalling { CallingBorder() } }
         .contentShape(.rect)
         .focusable(isActive)
-        .digitalCrownRotation($crown, from: origin, through: field.maximum, by: step, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+        .digitalCrownRotation($crown, from: 0, through: ((field.maximum - origin) / step).rounded(.down), by: 1, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
         .focused(focus, equals: field)
         .focusEffectDisabled()
         .onTapGesture {
             focus.wrappedValue = field
             onTap()
         }
-        .onAppear { crown = value }
+        .onAppear { crown = position }
         .onChange(of: crown) {
-            // 数值可能不在刻度上（如 62.25）；差距超过半格才算转动过表冠
-            let snapped = origin + ((crown - origin) / step).rounded() * step
-            guard abs(crown - value) > step * 0.6 else { return }
-            onChange(max(0, snapped))
-            if snapped < 0 { crown = 0 }
+            // 差距超过半格才算转动过表冠
+            guard abs(crown - position) > 0.6 else { return }
+            turned = crown.rounded()
+            onChange(max(0, origin + crown.rounded() * step))
         }
-        .onChange(of: value) { if abs(crown - value) > step * 0.6 { crown = value } }
+        .onChange(of: position) {
+            // 数字是别处改的（换了一组、手机上改了），表冠才跟过去
+            if let turned, abs(position - turned) < 0.01 { return }
+            turned = nil
+            if abs(crown - position) > 0.6 { crown = position }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(field.spokenName(mode))
         .accessibilityValue(field.text(values, unit: unit))
