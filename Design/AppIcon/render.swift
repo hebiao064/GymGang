@@ -19,7 +19,7 @@ for (k, _) in names {
     let png = bitmap(1024, 1024, alpha: false) { _ in svg.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024)) }
     try! png.write(to: URL(fileURLWithPath: "icon-\(k).png")); images.append(NSImage(data: png)!)
 }
-for k in ["E-dark", "E-tinted"] {
+for k in ["E-dark", "E-tinted", "F", "F-watch", "F-dark", "F-tinted"] {
     let svg = NSImage(contentsOf: URL(fileURLWithPath: "icon-\(k).svg"))!
     try! bitmap(1024, 1024, alpha: false) { _ in svg.draw(in: NSRect(x: 0, y: 0, width: 1024, height: 1024)) }.write(to: URL(fileURLWithPath: "icon-\(k).png"))
 }
