@@ -47,7 +47,7 @@ const pages: Record<string, Record<Language, Page>> = {
   },
   terms: {
     en: { title: "GymGang Terms of Use", updated: `Last updated ${updated}`, sections: [
-      ["Agreeing to these terms", "By signing in you agree to these terms. The app asks you once more before your first post or comment. You can record your workouts without signing in."],
+      ["Agreeing to these terms", "By signing in you agree to these terms. You can record your workouts without signing in."],
       ["Not medical advice", "Plans, calories and strength levels are estimates based on general formulas. They are not medical advice. If you are injured, ill or pregnant, or feel chest tightness, dizziness or severe pain, stop training and see a doctor."],
       ["Your account", "Keep your Google or Apple account secure. Do not use the service to store illegal content, attack the server or disrupt other people's use. We may close accounts that do."],
       ["Your content", "Your records belong to you. You allow us to store and transmit them only to provide backup and sync, and to show your posts and templates to the people you choose."],
@@ -57,7 +57,7 @@ const pages: Record<string, Record<Language, Page>> = {
       ["The service", "Sync is provided as is and may be interrupted or discontinued. Your phone keeps its own copy of your records, and you can export a backup in the app at any time."],
     ] },
     zh: { title: "GymGang 用户协议", updated: `更新日期：${updated}`, sections: [
-      ["同意这份协议", "登录就表示你同意这份协议。第一次发动态或评论前，App 会再请你确认一次。不登录也可以记录训练。"],
+      ["同意这份协议", "登录就表示你同意这份协议。不登录也可以记录训练。"],
       ["不是医疗建议", "训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议。如果你有伤病、正在怀孕，或训练时感到胸闷、头晕、剧烈疼痛，请停止训练并就医。"],
       ["你的账号", "请保管好你的 Google 或 Apple 账号。不要用本服务存放违法内容、攻击服务器或影响他人使用，否则我们可能关闭账号。"],
       ["你的内容", "你的记录属于你。你只允许我们为了备份和同步、以及把动态和模板给你选的人看，而保存、传输它们。"],
