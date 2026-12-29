@@ -55,7 +55,7 @@ final class GymGangUITests: XCTestCase {
         weight.typeText("62.5")
         XCTAssertEqual(weight.value as? String, "62.5")
         snap("keyboard")
-        app.buttons["收起键盘"].tap()
+        app.hideKeyboard()
         // 加减各按一次，回到原来的重量
         app.buttons["增加 5 kg"].tap()
         XCTAssertEqual(weight.value as? String, "67.5")
