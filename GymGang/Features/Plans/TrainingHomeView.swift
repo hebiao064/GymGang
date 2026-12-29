@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-enum TrainingRoute: Hashable { case day(ProgramDay), workout(UUID), routines, friendRoutines, program(Program), template(PlanTemplate), guide, past }
+enum TrainingRoute: Hashable { case day(ProgramDay), workout(UUID), routines, program(Program), template(PlanTemplate), guide, past }
 
 /// 「训练」：今天练什么，一个按钮开始；下面是模板
 struct TrainingHomeView: View {
@@ -19,7 +19,6 @@ struct TrainingHomeView: View {
                 case .day(let day): ProgramDayView(day: day)
                 case .workout(let id): HistoryWorkoutPage(id: id)
                 case .routines: RoutinesHomeView().pushed(tr("我的模板", "list"))
-                case .friendRoutines: FriendRoutinesView()
                 case .program(let program): ActiveProgramView(program: program).pushed(program.displayName)
                 case .template(let template): PlanTemplateView(template: template).pushed(template.displayName)
                 case .guide: PlanGuideView().pushed(tr("怎么选计划"))
@@ -61,7 +60,7 @@ private struct TrainingHome: View {
     @State private var afterPreview: (() -> Void)?
 
     /// 模板的几个来源
-    private enum Shelf: Hashable { case mine, favorites, official }
+    private enum Shelf: Hashable { case mine, favorites, friends, official }
 
     init(today: Date) {
         self.today = today
@@ -107,10 +106,11 @@ private struct TrainingHome: View {
                 .padding(.top, 16)
                 // 有自己模板的人先看模板，新用户先看官方的
                 let shown = shelf ?? (routines.isEmpty ? .official : .mine)
-                TextTabs(title: tr("模板"), options: [(.mine, tr("我的", "templates")), (.favorites, tr("收藏", "list")), (.official, tr("官方"))], selection: Binding(get: { shown }, set: { shelf = $0 })).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+                TextTabs(title: tr("模板"), options: [(.mine, tr("我的", "templates")), (.favorites, tr("收藏", "list")), (.friends, tr("朋友")), (.official, tr("官方"))], selection: Binding(get: { shown }, set: { shelf = $0 })).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
                 switch shown {
                 case .mine: mine
                 case .favorites: FavoriteShelf()
+                case .friends: FriendShelf()
                 case .official: PlanShelf(building: $building)
                 }
             }
@@ -118,6 +118,7 @@ private struct TrainingHome: View {
             .padding(.bottom, 20)
             .answersTouchesAtOnce()
         }
+        .figuresMove()
         .pageBackground()
         // 和右下角的话筒对称，同一条底线
         .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
@@ -226,7 +227,7 @@ private struct TrainingHome: View {
         // 先取出开始时间：每秒刷新时训练可能刚被放弃删除，不能再读它
         let start = workout.startedAt, step = TrainingFlow.next(in: workout), isFinishing = FinishFlow.shared.isFinishing(workout)
         let exercise = step?.entry.exercise ?? workout.sortedEntries.last?.exercise
-        return StageCard(subject: exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: exercise, kg: step?.set.weightKg, unit: unit)) {
+        return StageCard(subject: exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: exercise, kg: step?.set.weightKg, unit: unit), moves: true) {
             VStack(alignment: .leading, spacing: 8) {
                 TimelineView(.periodic(from: .now, by: 1)) { timeline in Text(durationText(timeline.date.timeIntervalSince(start))).font(.din(15, relativeTo: .subheadline)).foregroundStyle(Color.link) }
                     .accessibilityLabel(tr("训练时长"))
@@ -240,7 +241,7 @@ private struct TrainingHome: View {
 
     private func dueCard(_ day: ProgramDay) -> some View {
         let items = day.items, first = items.first
-        return StageCard(subject: first.flatMap { MotionSubject(key: $0.exerciseKey) }, load: GearLoad(kind: .barbell, kg: BarWeight.current(for: .barbell, unit: unit), unit: unit)) {
+        return StageCard(subject: first.flatMap { MotionSubject(key: $0.exerciseKey) }, load: GearLoad(kind: .barbell, kg: BarWeight.current(for: .barbell, unit: unit), unit: unit), moves: true) {
             VStack(alignment: .leading, spacing: 8) {
                 Menu {
                     Button(tr("顺延到明天"), systemImage: "calendar.badge.plus") { ProgramService.move(day, to: PlanSchedule.shift(today, days: 1), withFollowing: true, in: context) }
@@ -271,7 +272,7 @@ private struct TrainingHome: View {
     private func doneCard(_ workout: Workout) -> some View {
         let entry = MomentCard.mainEntry(workout), next = programs.first?.nextDay
         return NavigationLink(value: TrainingRoute.workout(workout.id)) {
-            StageCard(subject: entry?.exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: entry?.exercise, kg: entry.flatMap { MomentCard.best($0) }?.weightKg, unit: unit), minHeight: 168) {
+            StageCard(subject: entry?.exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: entry?.exercise, kg: entry.flatMap { MomentCard.best($0) }?.weightKg, unit: unit), minHeight: 168, moves: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(tr("练完了"), systemImage: "checkmark").font(.subheadline.weight(.medium)).foregroundStyle(Color.doneInk)
                     title(workout.displayName, tr("\(PlanText.seconds(max(60, Int(workout.duration) / 60 * 60)))，\(workout.completedSets.count) 组"))
@@ -285,7 +286,9 @@ private struct TrainingHome: View {
 
     private var freeCard: some View {
         let next = programs.first?.nextDay
-        return StageCard(subject: MotionSubject(key: "bench_press")) {
+        // 放最近一次练的第一个动作；还没练过就放卧推
+        let last = recent.first?.sortedEntries.lazy.compactMap { $0.exercise.flatMap { MotionSubject($0) } }.first
+        return StageCard(subject: last ?? MotionSubject(key: "bench_press"), moves: true) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(tr("今天没安排")).font(.subheadline).foregroundStyle(Color.ink2)
                 title(tr("自由训练"), next.map { tr("下次是\($0.date.relativePlanText)，\($0.displayTitle)") } ?? tr("边练边加动作"))

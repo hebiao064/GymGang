@@ -76,6 +76,8 @@ final class VoiceLogger {
     @ObservationIgnored var home: ((HomeCommand) -> Void)?
     /// 总结页开着时，说的话交给它；返回回什么话
     @ObservationIgnored var page: ((String) -> Note?)?
+    /// 那一页里可以说什么，点一下也行
+    @ObservationIgnored var pageExamples: [String] = []
     var isTraining: Bool { workout != nil && page == nil }
 
     /// 用户选了 Claude 或 GPT 时，由它理解整句话

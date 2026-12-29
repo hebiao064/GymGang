@@ -146,6 +146,7 @@ struct RootView: View {
         }
         .tint(Color.link)
         .id(language)
+        .asksTemplateUpdate()
         .showsWorkout(session)
         // 点进数字输入框时全选旧值，直接输入即可覆盖
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in

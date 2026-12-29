@@ -231,29 +231,41 @@ struct TextTabs<Value: Hashable>: View {
     @Namespace private var space
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 22) {
-                ForEach(options, id: \.value) { option in
-                    let on = option.value == selection
-                    Button { withAnimation(.snappy(duration: 0.2)) { selection = option.value } } label: {
-                        Text(option.title)
-                            .font(font.weight(on ? .semibold : .regular))
-                            .foregroundStyle(on ? Color.ink : .ink3)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 44)
-                            .overlay(alignment: .bottom) { if on { Capsule().fill(Color.brand).frame(height: 2.5).padding(.bottom, 6).matchedGeometryEffect(id: "line", in: space) } }
-                            .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .answersTouchesAtOnce()
+        // 一行都看得见：放不下先收紧，再把字缩小一档一档试，最后才左右滑
+        ViewThatFits(in: .horizontal) {
+            row(22)
+            row(14)
+            row(14).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            row(14).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            row(14).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            row(12).dynamicTypeSize(...DynamicTypeSize.large)
+            ScrollView(.horizontal) { row(22) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
+    }
+
+    private func row(_ spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(options, id: \.value) { option in
+                let on = option.value == selection
+                Button { withAnimation(.snappy(duration: 0.2)) { selection = option.value } } label: {
+                    Text(option.title)
+                        .font(font.weight(on ? .semibold : .regular))
+                        .foregroundStyle(on ? Color.ink : .ink3)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 44)
+                        .overlay(alignment: .bottom) { if on { Capsule().fill(Color.brand).frame(height: 2.5).padding(.bottom, 6).matchedGeometryEffect(id: "line", in: space) } }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .answersTouchesAtOnce()
     }
 }
 

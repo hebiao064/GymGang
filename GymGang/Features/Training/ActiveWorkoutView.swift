@@ -4,11 +4,16 @@ import SwiftUI
 /// 训练中页面。点「结束」后原地换成总结页，还能回来接着练。
 struct ActiveWorkoutView: View {
     @Environment(Session.self) private var session
+    @Environment(\.modelContext) private var context
     @Bindable var workout: Workout
 
     var body: some View {
         if workout.endedAt != nil || FinishFlow.shared.isFinishing(workout) {
-            WorkoutSummaryView(workout: workout) { session.presented = nil }
+            // 存好以后，和模板不一样就先问一句再收起来
+            WorkoutSummaryView(workout: workout) { if !TemplateAsk.shared.ask(in: context) { session.presented = nil } }
+                // 问的时候底下这页对读屏藏起来，不然字最大时读屏按不到问题里的按钮
+                .accessibilityHidden(TemplateAsk.shared.asking != nil)
+                .overlay { TemplateAskLayer { session.presented = nil } }
         } else {
             NextFrame(color: .page) { TrainingView(workout: workout) }
         }

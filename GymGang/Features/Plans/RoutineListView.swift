@@ -33,6 +33,7 @@ struct RoutineListView: View {
         .listSectionSpacing(12)
         .contentMargins(.top, 12, for: .scrollContent)
         .environment(\.editMode, .constant(sorting ? .active : .inactive))
+        .figuresMove(!sorting)
         .bottomBar { if sorting { Button(tr("排好了")) { withAnimation { sorting = false } } } }
         .startsTraining($request)
         .alert(tr("删除「\(deleting?.displayName ?? "")」？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { routine in
@@ -50,15 +51,18 @@ struct RoutineListView: View {
         let muscleNames = PlanMath.ranked(muscles).prefix(4).map(\.muscle.title).joined(separator: tr("、"))
         return HStack(spacing: 12) {
             Button { editing = routine } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(routine.displayName).font(.headline)
-                    MuscleLine(sets: muscles)
-                    Text(names.isEmpty ? tr("还没有动作") : names.joined(separator: tr("、"))).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    if !items.isEmpty {
-                        Text(tr("\(items.count) 个动作 · 约 \(PlanMath.minutes(items.map(\.planned))) 分钟")).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    ExerciseThumb(exercise: items.lazy.compactMap(\.exercise).first { MotionSubject($0) != nil } ?? items.first?.exercise, size: 64, moves: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(routine.displayName).font(.headline)
+                        MuscleLine(sets: muscles)
+                        Text(names.isEmpty ? tr("还没有动作") : names.joined(separator: tr("、"))).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        if !items.isEmpty {
+                            Text(tr("\(items.count) 个动作 · 约 \(PlanMath.minutes(items.map(\.planned))) 分钟")).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
+                    .multilineTextAlignment(.leading)
                 }
-                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(.rect)
             }

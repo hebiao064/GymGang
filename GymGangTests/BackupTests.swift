@@ -42,6 +42,7 @@ final class BackupTests: XCTestCase {
             w.endedAt = w.startedAt.addingTimeInterval(3600)
             w.bodyWeightKg = 70
             context.insert(w)
+            if n == 1 { w.routineID = routine.id }
             if n == 0 {
                 w.programDayID = day.id
                 day.workoutID = w.id

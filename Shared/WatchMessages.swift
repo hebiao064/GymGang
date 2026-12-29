@@ -198,6 +198,13 @@ struct WatchSet: Codable, Hashable, Identifiable {
     var stamp: Date { max(changedAt ?? .distantPast, doneAt ?? .distantPast) }
 }
 
+/// 一个动作几组，热身组分开数
+struct SetCount: Codable, Hashable {
+    var work = 0, warmup = 0
+    init(work: Int = 0, warmup: Int = 0) { (self.work, self.warmup) = (work, warmup) }
+    init(_ isWarmup: [Bool]) { self.init(work: isWarmup.count { !$0 }, warmup: isWarmup.count { $0 }) }
+}
+
 struct WatchEntry: Codable, Hashable, Identifiable {
     var id = UUID().uuidString
     var key: String
@@ -209,7 +216,10 @@ struct WatchEntry: Codable, Hashable, Identifiable {
     var superset = ""
     var sets: [WatchSet]
     var isSkipped = false
+    /// 从模板开始时几组、结束时一共几组（算上没做的）。手机上问要不要更新模板时用；自己加的动作没有 began
+    var began: SetCount?, ended: SetCount?
 
+    var count: SetCount { SetCount(sets.map(\.values.isWarmup)) }
     var displayName: String { trName(name) }
     var trackingMode: WatchMode { WatchMode(rawValue: mode) ?? .weightReps }
     var doneCount: Int { sets.filter(\.isDone).count }
@@ -229,6 +239,8 @@ struct WatchWorkout: Codable, Hashable, Identifiable {
     var entries: [WatchEntry] = []
     /// 来自计划时对应的 ProgramDay.id
     var dayID: UUID?
+    /// 来自个人模板时是哪一个
+    var routineID: UUID?
     /// 手机上正在进行、在手表继续记录的训练
     var isFromPhone = false
     var bodyWeightKg = 0.0
@@ -249,9 +261,12 @@ extension WatchWorkout {
         self.init(name: plan?.name ?? trKey("自由训练"), startedAt: now)
         bodyWeightKg = library.bodyWeightKg
         dayID = plan?.date == nil ? nil : plan?.id
+        routineID = plan?.date == nil ? plan?.id : nil
         for item in plan?.items ?? [] {
             guard let exercise = library.exercise(item.key) else { continue }
-            entries.append(Self.entry(exercise, sets: item.sets, rest: item.rest, note: item.note, superset: item.superset))
+            var entry = Self.entry(exercise, sets: item.sets, rest: item.rest, note: item.note, superset: item.superset)
+            if routineID != nil { entry.began = entry.count }
+            entries.append(entry)
         }
     }
 
@@ -413,6 +428,7 @@ extension WatchWorkout {
         var copy = self
         copy.entries = entries.compactMap { entry in
             var e = entry
+            if routineID != nil { e.ended = entry.ended ?? entry.count }
             e.sets = entry.sets.filter(\.isDone)
             return e.sets.isEmpty ? nil : e
         }

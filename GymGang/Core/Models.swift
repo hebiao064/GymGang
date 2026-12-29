@@ -243,6 +243,8 @@ final class Workout {
     var source: String = "app"
     var healthKitID: String = ""
     var programDayID: UUID?
+    /// 从哪个个人模板开始的。0.9.14 以前的训练、自由训练、计划和朋友的模板都是空的
+    var routineID: UUID?
     @Relationship(deleteRule: .cascade, inverse: \WorkoutEntry.workout) var entries: [WorkoutEntry]? = []
 
     init(name: String, startedAt: Date = Date()) {

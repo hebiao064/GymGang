@@ -499,6 +499,55 @@ final class SharedRoutineTests: XCTestCase {
         XCTAssertTrue(store.friends.isEmpty, "删朋友、拉黑后马上不显示，不等服务器")
     }
 
+    /// 「训练 → 朋友」要分得清：还在加载、真的没有、没连上（先看上次的）
+    func testFriendShelfKnowsWhy() async throws {
+        let cloud = FakeCloud(), name = UUID().uuidString, store = makeStore(cloud, name: name)
+        XCTAssertEqual(store.friendsLoad, .waiting)
+        await cloud.fail("offline")
+        await store.loadFriends()
+        XCTAssertEqual(store.friendsLoad, .failed, "第一次就没连上，不能说成朋友没有模板")
+        await cloud.fail(nil)
+        await store.loadFriends()
+        XCTAssertEqual(store.friendsLoad, .loaded)
+        XCTAssertTrue(store.friends.isEmpty)
+        var plan = shared("朋友的推日", id: ids[0])
+        await cloud.put(plan)
+        await store.loadFriends()
+        XCTAssertEqual(store.friends, [plan])
+        // 重开 App 又没网：上次的还在，也知道没连上
+        await cloud.fail("offline")
+        let again = makeStore(cloud, name: name)
+        XCTAssertEqual(again.friends, [plan])
+        XCTAssertEqual(again.friendsLoad, .waiting)
+        await again.loadFriends()
+        XCTAssertEqual(again.friends, [plan])
+        XCTAssertEqual(again.friendsLoad, .failed)
+        // 连上了：对方刚改过的排到最前，关掉的不见了
+        await cloud.fail(nil)
+        (plan.at, plan.content.name) = (9, "朋友的推日 新版")
+        await cloud.put(plan)
+        await cloud.put(shared("别的", id: ids[1]))
+        await again.loadFriends()
+        XCTAssertEqual(again.friends.map(\.content.name), ["朋友的推日 新版", "别的"])
+        await cloud.forget(ids[0])
+        await again.loadFriends()
+        XCTAssertEqual(again.friends.map(\.content.name), ["别的"])
+        XCTAssertEqual(again.friendsLoad, .loaded)
+        // 离开这个标签时会取消，不能因此显示没连上
+        await cloud.fail("offline")
+        let leaving = Task { await again.loadFriends() }
+        leaving.cancel()
+        await leaving.value
+        XCTAssertEqual(again.friendsLoad, .loaded)
+        // 旧服务器没有这个功能，当成没有模板，不显示没连上
+        let old = makeStore(FakeCloud())
+        await cloud.fail("not_found")
+        let quiet = makeStore(cloud)
+        await quiet.loadFriends()
+        XCTAssertEqual(quiet.friendsLoad, .loaded)
+        XCTAssertEqual(old.friendsLoad, .waiting)
+    }
+
     /// 收藏跟着朋友变，断网也看得到；看不到了就拿掉并说一声，自己取消的不用说
     func testFavorites() async throws {
         let cloud = FakeCloud(), name = UUID().uuidString, store = makeStore(cloud, name: name)

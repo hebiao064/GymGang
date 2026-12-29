@@ -27,6 +27,9 @@ final class SharedRoutineStore {
     /// 所有朋友的，新的在前
     private(set) var friends: [SharedRoutine] = []
     private(set) var hasMoreFriends = false
+    /// 朋友的这一份：还没拉过、拉到了，还是没连上（显示的是上次的）
+    enum Load { case waiting, loaded, failed }
+    private(set) var friendsLoad = Load.waiting
     private(set) var favorites: [SharedRoutine] = []
     /// 看不到了、从收藏里拿掉的，说明一次
     private(set) var gone: [String] = []
@@ -60,7 +63,7 @@ final class SharedRoutineStore {
 
     /// 登录、退出和启动时调用
     func accountChanged(updates: Bool = true) {
-        (mine, friends, favorites, gone, refused, next, hasMoreFriends) = (nil, [], [], [], [:], nil, false)
+        (mine, friends, favorites, gone, refused, next, hasMoreFriends, friendsLoad) = (nil, [], [], [], [:], nil, false, .waiting)
         // 朋友的东西不留给下一个账号
         guard let user = session()?.user else { return AccountFiles.delete(files[1]) }
         if let saved = AccountFiles.read(Mine.self, files[0]), saved.userID == user { mine = saved }
@@ -132,7 +135,8 @@ final class SharedRoutineStore {
         if reload {
             do { take(try await cloud.myRoutines(), user) } catch let error as AccountError where error.code == "not_found" {
                 guard session()?.user == user else { return false }
-                (mine, friends, favorites, gone, hasMoreFriends) = (nil, [], [], [], false)
+                // 服务器太旧，没有这个功能：当成朋友没有模板
+                (mine, friends, favorites, gone, hasMoreFriends, friendsLoad) = (nil, [], [], [], false, .loaded)
                 files.prefix(2).forEach(AccountFiles.delete)
                 return false
             }
@@ -200,13 +204,23 @@ final class SharedRoutineStore {
 
     /// 打开有「朋友的模板」的页面时
     func loadFriends() async {
-        if mine == nil { await update(reload: true) }
+        guard let user = session()?.user else { return }
+        if mine == nil {
+            friendsLoad = .waiting
+            await update(reload: true)
+            // 换到别的标签时会取消，不算没连上
+            if mine == nil, friendsLoad == .waiting, !Task.isCancelled, session()?.user == user { friendsLoad = .failed }
+        }
         await refreshFriends()
     }
     func refreshFriends() async {
-        guard mine != nil, let (user, cloud) = session(), let page = try? await cloud.friendRoutines(before: nil), session()?.user == user else { return }
-        (friends, next, hasMoreFriends) = (page.routines, page.next, page.next != nil)
-        keepOthers()
+        guard mine != nil, let (user, cloud) = session() else { return }
+        do {
+            let page = try await cloud.friendRoutines(before: nil)
+            guard session()?.user == user else { return }
+            (friends, next, hasMoreFriends, friendsLoad) = (page.routines, page.next, page.next != nil, .loaded)
+            keepOthers()
+        } catch { if !Task.isCancelled, session()?.user == user { friendsLoad = .failed } }
     }
     func moreFriends() async {
         guard let before = next, let (user, cloud) = session(), let page = try? await cloud.friendRoutines(before: before), session()?.user == user, next == before else { return }
@@ -246,6 +260,12 @@ final class SharedRoutineStore {
     }
 
     // MARK: 收藏
+
+    /// 打开「收藏」时
+    func loadFavorites() async {
+        if mine == nil { await update(reload: true) }
+        await refreshFavorites()
+    }
 
     func isFavorite(_ routine: SharedRoutine) -> Bool { favorites.contains { $0.id == routine.id } }
 
