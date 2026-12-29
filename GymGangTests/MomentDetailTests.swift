@@ -55,6 +55,28 @@ final class MomentDetailTests: XCTestCase {
         for secret in ["72.25", "151", "433", "8.5", "膝盖", "左肩", "握宽", "99"] { XCTAssertFalse(text.contains(secret), secret) }
     }
 
+    /// 轮着做的带同一个小数字，中间隔着别的动作也放到一起；只有一个动作做了的不算。内部编号不出手机
+    func testSupersets() throws {
+        let workout = workout(), keys = ["bench_press", "barbell_curl", "squat", "triceps_pushdown", "lateral_raise", "face_pull", "plank"]
+        for (key, group) in zip(keys, ["", "内部甲", "", "内部甲", "内部乙", "内部丙", "内部丙"]) {
+            let isSkipped = key == "face_pull"
+            add(try builtIn(key), [.init(weightKg: 20, reps: 10, durationSeconds: 30)], done: isSkipped ? 0 : 1, to: workout).supersetID = group
+        }
+        var card = MomentCard(workout, until: Date())
+        XCTAssertEqual(card.exercises?.map(\.key), ["bench_press", "barbell_curl", "triceps_pushdown", "squat", "lateral_raise", "plank"])
+        XCTAssertEqual(card.exercises?.map(\.superset), [nil, 1, 1, nil, nil, nil])
+        XCTAssertEqual(workout.doneGroups.map(\.count), [1, 2, 1, 1, 1], "总结页和发出去的一样")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(card), as: UTF8.self).contains("内部"))
+        // 卡片用的清单也带着
+        XCTAssertEqual(card.listed?.moves.map(\.superset), [nil, 1, 1, nil, nil, nil])
+
+        // 没做的补上了，就又是一组
+        workout.sortedEntries[5].sortedSets[0].isCompleted = true
+        card = MomentCard(workout, until: Date())
+        XCTAssertEqual(card.exercises?.map(\.superset), [nil, 1, 1, nil, nil, 2, 2])
+        XCTAssertEqual(SupersetRule.title("A", count: 2), "超级组 A · 2 个动作")
+    }
+
     /// 每种动作只带用得到的数；自己建的带名称，删掉的动作用当时的名称
     func testEachModeKeepsItsOwnNumbers() throws {
         let workout = workout(), messy = SetValues(weightKg: 10, reps: 8, durationSeconds: 90, distanceMeters: 1500, incline: 3)

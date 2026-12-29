@@ -196,9 +196,7 @@ struct WorkoutDetailView: View {
 
     private func entryCard(_ entries: [WorkoutEntry], marks: [PersistentIdentifier: [String]]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if entries.count > 1 {
-                Label(tr("超级组 · \(entries.count) 个动作"), systemImage: "link").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-            }
+            if entries.count > 1, let letter = SupersetRule.letters(workout.sortedEntries.map(\.supersetID))[entries[0].supersetID] { SupersetTitle(letter: letter, count: entries.count) }
             ForEach(entries) { entry in
                 if entry !== entries.first { Divider() }
                 VStack(alignment: .leading, spacing: 8) {

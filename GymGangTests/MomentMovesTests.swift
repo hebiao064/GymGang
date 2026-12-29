@@ -53,8 +53,57 @@ final class MomentMovesTests: XCTestCase {
             XCTAssertEqual(shown, moves(shown.count), "按训练顺序")
             XCTAssertEqual(shown.count + grid.more, count)
         }
-        let large = MomentGrid(moves(6), count: 6, limit: 3) { [$0] }
+        let large = MomentGrid(moves(6), count: 6, limit: 3) { [[$0]] }
         XCTAssertEqual([large.rows.flatMap { $0 }.count, large.more], [2, 4])
+    }
+
+    /// 每个数字是一个动作的超级组编号，0 不是
+    private func grouped(_ supersets: [Int]) -> [MomentMove] { supersets.enumerated().map { i, n in var move = move(i); move.superset = n == 0 ? nil : n; return move } }
+    /// 「A1-2」是第 1 到第 2 格，< 表示上一行还有，> 表示后面还有
+    private func marks(_ grid: MomentGrid) -> [[String]] { grid.supersets.map { $0.map { "\($0.startsBefore ? "<" : "")\($0.letter)\($0.cells.lowerBound + 1)-\($0.cells.upperBound + 1)\($0.continues ? ">" : "")" } } }
+
+    /// 超级组连着画，尽量不拆到两行；拆开了、收进「+N」了要看得出还有
+    func testGridKeepsSupersetsTogether() {
+        let expected: [(supersets: [Int], count: Int, rows: [Int], marks: [[String]])] = [
+            ([1, 1], 2, [2], [["A1-2"]]),
+            ([0, 1, 1], 3, [3], [["A2-3"]]),
+            ([1, 1, 2, 2], 4, [4], [["A1-2", "B3-4"]]),
+            // 照常排会拆开的，换一种排法
+            ([0, 1, 1, 0, 0], 5, [3, 2], [["A2-3"], []]),
+            ([0, 0, 1, 1, 0, 0], 6, [2, 4], [[], ["A1-2"]]),
+            ([0, 1, 1, 1, 0, 0], 6, [4, 2], [["A2-4"], []]),
+            ([0, 0, 1, 1, 0, 0, 0], 7, [4, 3], [["A3-4"], []]),
+            ([1, 1, 0, 2, 2, 0, 0], 7, [3, 4], [["A1-2"], ["B1-2"]]),
+            // 两排都是 4 格，只能拆开
+            ([0, 0, 0, 1, 1, 0, 0, 0], 8, [4, 4], [["A4-4>"], ["<A1-1"]]),
+            // 收进「+N」的
+            ([0, 0, 0, 0, 0, 0, 1, 1, 0], 9, [4, 3], [[], ["A3-3>"]]),
+            ([0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0], 13, [4, 3], [["A4-4>"], ["<A1-3>"]]),
+            ([0, 0, 0, 0, 0, 0, 0, 1, 1], 9, [4, 3], [[], []]),
+            // 只剩一个动作的不算
+            ([0, 1, 0], 3, [3], [[]]),
+        ]
+        for (supersets, count, rows, marks) in expected {
+            let grid = MomentGrid(grouped(supersets), count: count)
+            XCTAssertEqual(grid.rows.map(\.count), rows, "\(supersets)")
+            XCTAssertEqual(self.marks(grid), marks, "\(supersets)")
+            XCTAssertEqual(grid.rows.flatMap { $0 }, Array(grouped(supersets).prefix(grid.rows.reduce(0) { $0 + $1.count })), "顺序不变")
+        }
+        XCTAssertEqual(marks(MomentGrid(grouped([0, 1, 1, 0]), count: 4, limit: 3) { [[$0]] }), [["A2-2>"]], "字很大时只列前两个")
+    }
+
+    /// 读屏念得出哪几个是一组
+    func testSpokenSupersets() {
+        var card = MomentCard()
+        (card.name, card.sets, card.seconds) = ("推日", 12, 3600)
+        XCTAssertEqual(card.spoken(grouped([0, 1, 1, 2]), count: 6), "推日、12 组、60 分钟、动作 0 3 组、超级组 A 动作 1 3 组、超级组 A 动作 2 3 组、动作 3 3 组、还有 2 个动作")
+    }
+
+    /// 新服务器带来的编号认得，旧服务器和以前的动态没有也能读
+    func testDecodesSupersets() throws {
+        let one = #"{"key":"","name":"a","equipment":"cable","mode":"weightReps","sets":1,"warmupSets":0"#
+        let json = #"{"name":"推日","sets":6,"seconds":3720,"volumeKg":0,"lift":"","liftKey":"","equipment":"","mode":"","weightKg":0,"reps":0,"isPounds":false,"hasExercises":true,"moveCount":3,"moves":["# + "\(one)},\(one),\"superset\":1},\(one),\"superset\":1}]}"
+        XCTAssertEqual(try JSONDecoder().decode(MomentCard.self, from: Data(json.utf8)).listed?.moves.map(\.superset), [nil, 1, 1])
     }
 
     func testNamesBreakInTheMiddle() {

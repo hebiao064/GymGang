@@ -18,11 +18,16 @@ struct WorkoutSummaryView: View {
 
     /// 打开时一次算好，之后不再读会被删除的组
     private struct Facts {
-        var title: String, date: Date, card: MomentCard, muscles: [Muscle: Double], rows: [Row], canResume: Bool
+        var title: String, date: Date, card: MomentCard, muscles: [Muscle: Double], groups: [RowGroup], canResume: Bool
     }
     private struct Row: Identifiable {
         let id: Int
         var title: String, best: String, dots: [SetDots.Dot], bestIndex: Int?
+    }
+    /// 一个动作，或者轮着做的几个。顺序和分组跟发出去的动态一样
+    private struct RowGroup: Identifiable {
+        var superset: String?, rows: [Row]
+        var id: Int { rows[0].id }
     }
 
     var body: some View {
@@ -48,9 +53,16 @@ struct WorkoutSummaryView: View {
                 }
                 .tray()
                 VStack(spacing: 0) {
-                    ForEach(facts.rows) { row in
-                        if row.id > 0 { Divider() }
-                        line(row)
+                    ForEach(facts.groups) { group in
+                        if group.id > 0 { Divider() }
+                        if let letter = group.superset {
+                            VStack(alignment: .leading, spacing: 0) {
+                                SupersetTitle(letter: letter, count: group.rows.count).padding(.top, 10)
+                                ForEach(group.rows) { line($0) }
+                            }
+                            // 和编辑模板时一样，左边一条竖线把几个连起来
+                            .overlay(alignment: .leading) { Capsule().fill(Color.link).frame(width: 3).padding(.vertical, 8).offset(x: -10).accessibilityHidden(true) }
+                        } else { ForEach(group.rows) { line($0) } }
                     }
                 }
                 .padding(.horizontal, 10).padding(.top, 8)
@@ -218,14 +230,17 @@ struct WorkoutSummaryView: View {
         flow.begin(workout, at: workout.endedAt ?? Date())
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
-        let rows = workout.sortedEntries.enumerated().compactMap { index, entry -> Row? in
+        let entries = workout.doneGroups, letters = SupersetRule.letters(entries.joined().map(\.supersetID))
+        var count = 0
+        func row(_ entry: WorkoutEntry) -> Row {
+            defer { count += 1 }
             let done = entry.sortedSets.filter(\.isCompleted), best = MomentCard.best(entry)
-            guard !done.isEmpty else { return nil }
             let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg))×\($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
-            return Row(id: index, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best })
+            return Row(id: count, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best })
         }
+        let groups = entries.map { RowGroup(superset: letters[$0[0].supersetID], rows: $0.map(row)) }
         let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
-        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, rows: rows, canResume: workout.endedAt == nil)
+        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil)
     }
 
     private func finish(_ ending: FinishFlow.Ending) {

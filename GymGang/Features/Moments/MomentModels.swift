@@ -46,12 +46,15 @@ struct MomentSet: Codable, Equatable, Sendable {
 /// 做过的一个动作。内置动作带编号，自己建的编号为空，只有名称
 struct MomentExercise: Codable, Equatable, Sendable {
     var key = "", name = "", equipment = "", mode = ""
+    /// 同一个数字的是一个超级组，轮着做的。不是的没有；以前发的动态和旧服务器都没有
+    var superset: Int?
     var sets: [MomentSet] = []
 }
 
 /// 列表里的一个动作：做了什么，正式几组、热身几组。每组多重、几次要打开那一条才有
 struct MomentMove: Codable, Equatable, Sendable {
     var key = "", name = "", equipment = "", mode = ""
+    var superset: Int?
     var sets = 0, warmupSets = 0
 }
 
