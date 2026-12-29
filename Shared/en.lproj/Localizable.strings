@@ -1687,6 +1687,8 @@
 "点动作展开每一组，按住拖动可以排序。重量空着，就用上次练同一组的重量。" = "Tap an exercise to see each set. Touch and hold to reorder. If you leave the weight empty, last time’s weight for that set is used.";
 "先加动作，再一组一组定重量和次数。" = "Add exercises, then set the weight and reps for each set.";
 "重量空着，就用上次练同一组的重量。" = "If you leave the weight empty, last time’s weight for that set is used.";
+"重量空着，就用上次练同一组的重量。按住动作可以拖着换顺序。" = "If you leave the weight empty, last time’s weight for that set is used. Touch and hold an exercise to reorder.";
+"现在排第 %@" = "Now number %@";
 "按住右边的横线拖动。" = "Drag the handle on the right.";
 "收起每一组" = "Hide sets";
 "展开每一组" = "Show sets";

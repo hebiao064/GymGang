@@ -71,6 +71,14 @@ enum RoutineService {
         try? context.save()
     }
 
+    /// 换顺序。超级组被拆开、只剩一个动作的，就不再算一组
+    static func move(_ routine: Routine, from: IndexSet, to: Int) {
+        var items = routine.sortedItems
+        items.move(fromOffsets: from, toOffset: to)
+        for (i, item) in items.enumerated() where item.order != i { item.order = i }
+        normalizeSupersets(routine)
+    }
+
     static func normalizeSupersets(_ routine: Routine) { apply(Supersets.normalized(routine.sortedItems.map(\.supersetID)), to: routine) }
 
     static func apply(_ ids: [String], to routine: Routine) {

@@ -19,6 +19,9 @@ enum TrainingFlow {
     /// 刚做完的那一组
     static func lastDone(_ sets: [SetEntry]) -> SetEntry? { sets.filter(\.isCompleted).max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) } }
 
+    /// 是不是刚刚按下「完成」。隔一会儿再打开这一页，就不用再演一遍
+    static func isJustDone(_ set: SetEntry?) -> Bool { (set?.completedAt).map { abs($0.timeIntervalSinceNow) < 1 } ?? false }
+
     /// 每个动作都做完了。不会自动结束，由用户决定加动作还是结束
     static func isAllDone(_ workout: Workout) -> Bool {
         let entries = workout.entries ?? []

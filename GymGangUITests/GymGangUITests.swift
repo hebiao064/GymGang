@@ -531,6 +531,74 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '6 个动作'")).firstMatch.waitForExistence(timeout: wait))
     }
 
+    /// 编辑页里按住一个动作直接拖：旁边的让位，松手落下。只按不动、点格子、上下滑、「⋯」菜单都照旧
+    @MainActor
+    func testDragToReorder() {
+        let app = launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '拉日' AND label CONTAINS '个动作'")).firstMatch
+        func openEditor() {
+            for _ in 0..<4 where !(row.waitForExistence(timeout: 2) && row.isHittable) { app.swipeUp() }
+            tap(row, until: app.buttons["编辑"])
+            tap(app.buttons["编辑"], until: app.navigationBars["编辑模板"])
+        }
+        let menus = app.buttons.matching(NSPredicate(format: "label ENDSWITH '选项' AND NOT label BEGINSWITH '第 ' AND NOT label BEGINSWITH '热身'"))
+        func order() -> [String] { menus.allElementsBoundByIndex.map { ($0.label, $0.frame.minY) }.sorted { $0.1 < $1.1 }.map(\.0) }
+        func head(_ name: String) -> XCUICoordinate { app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 130, dy: app.buttons[name].frame.midY)) }
+        let cell = app.textFields.matching(NSPredicate(format: "label BEGINSWITH '第 1 组，重量'")).firstMatch
+
+        openEditor()
+        XCTAssertTrue(cell.waitForExistence(timeout: wait), "第一个动作是展开的")
+        let names = order()
+        XCTAssertGreaterThan(names.count, 3)
+
+        head(names[0]).press(forDuration: 0.7)
+        XCTAssertTrue(cell.waitForExistence(timeout: wait), "按住又松手，不算点了收起")
+        XCTAssertEqual(order(), names)
+
+        // 展开的第一个拖到第三个后面。拖起来以后都收成一行，每行七八十高
+        head(names[0]).press(forDuration: 0.7, thenDragTo: head(names[0]).withOffset(CGVector(dx: 0, dy: 190)), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(cell.waitForExistence(timeout: wait), "松手又展开")
+        let moved = order()
+        XCTAssertEqual(moved.sorted(), names.sorted())
+        XCTAssertGreaterThan(moved.firstIndex(of: names[0]) ?? 0, 0, "\(moved)")
+        snap("dragged")
+
+        cell.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait), "格子照样能点")
+        app.buttons["完成"].firstMatch.tap()
+
+        openEditor()
+        XCTAssertTrue(cell.waitForExistence(timeout: wait))
+        XCTAssertEqual(order(), moved, "顺序存下来了")
+        let top = app.buttons[moved[0]].frame.minY
+        head(moved[1]).press(forDuration: 0.02, thenDragTo: head(moved[1]).withOffset(CGVector(dx: 0, dy: -200)))
+        XCTAssertLessThan(app.buttons[moved[0]].frame.minY, top - 40, "从动作上开始滑，页面照样滚")
+        XCTAssertEqual(order(), moved)
+        let menu = menus.allElementsBoundByIndex.first(where: \.isHittable)
+        menu?.tap()
+        XCTAssertTrue(app.buttons["移除动作"].waitForExistence(timeout: wait))
+    }
+
+    /// 训练中的「全部动作」用的是系统列表，按住就能拖
+    @MainActor
+    func testDragInEntriesList() {
+        let app = launch("-openWorkout", "YES")
+        tap(app.buttons["allEntries"], until: app.navigationBars["全部动作"])
+        let top = app.navigationBars["全部动作"].frame.maxY, keys = app.buttons.matching(NSPredicate(format: "label ENDSWITH '设置' AND label != '设置'"))
+        /// 从上到下都有谁。每行右边有个「……设置」
+        func rows() -> [(name: String, y: CGFloat)] {
+            var all: [(name: String, y: CGFloat)] = []
+            for key in keys.allElementsBoundByIndex where key.frame.minX > 250 && key.frame.minY > top { all.append((key.label, key.frame.midY)) }
+            return all.sorted { $0.y < $1.y }
+        }
+        let before = rows(), origin = app.coordinate(withNormalizedOffset: .zero)
+        XCTAssertGreaterThan(before.count, 2)
+        origin.withOffset(CGVector(dx: 130, dy: before[2].y)).press(forDuration: 0.8, thenDragTo: origin.withOffset(CGVector(dx: 130, dy: before[1].y - 20)), withVelocity: .default, thenHoldForDuration: 0.4)
+        sleep(1)
+        snap("entries-dragged")
+        XCTAssertEqual(rows().prefix(3).map(\.name), [before[0].name, before[2].name, before[1].name])
+    }
+
     /// 从模板弹窗里直接开始：训练页盖在弹窗上面。最小化和放弃都要回到首页，不露出弹窗；还有一场没练完时先问；放弃以后不留下东西
     @MainActor
     func testStartOverTemplateSheet() {
