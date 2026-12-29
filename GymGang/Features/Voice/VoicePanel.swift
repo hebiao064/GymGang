@@ -159,8 +159,9 @@ struct VoicePanel: View {
     @Environment(\.modelContext) private var context
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     @State private var isEditing = false
-    /// 「确定」刚换成下一步的键，先不收点按
-    @State private var isHeld = false
+    /// 「确定」刚换成下一步的键，先这么多秒不收点按
+    @State private var hold: Double?
+    @State private var didConfirm = false
     /// 问要不要更新模板时，对话框在那一页上面，下面那一页的不显示
     var isOverTemplate = false
     private var logger: VoiceLogger { .shared }
@@ -169,7 +170,7 @@ struct VoicePanel: View {
         ZStack(alignment: .bottom) {
             if !logger.isQuiet, isOverTemplate == (TemplateAsk.shared.asking != nil) {
                 VStack(alignment: .leading, spacing: 8) { content }
-                    .overlay { if isHeld { Color.clear.contentShape(.rect).onTapGesture {}.accessibilityHidden(true) } }
+                    .overlay { if hold != nil { Color.clear.contentShape(.rect).onTapGesture {}.accessibilityHidden(true) } }
                     .padding(.horizontal, 16)
                     .padding(.top, 18)
                     .padding(.bottom, 14)
@@ -186,12 +187,13 @@ struct VoicePanel: View {
         }
         .frame(maxWidth: .infinity)
         .animation(.snappy, value: logger.isQuiet)
-        // 「确定」连点两下，第二下会落在同一个位置的「改计划」「存好」「撤销」上，所以换过去的头半秒不算数
-        .onChange(of: canConfirm) { if !canConfirm { isHeld = !logger.isQuiet } }
-        .task(id: isHeld) {
-            guard isHeld else { return }
-            try? await Task.sleep(for: .seconds(0.6))
-            isHeld = false
+        // 「确定」连点两下，第二下会落在同一个位置的「改计划」「存好」「撤销」上，所以刚换过去时不算数。
+        // 没点「确定」、说完自己停的，只防手指正要按时画面刚好换掉
+        .onChange(of: canConfirm) { if canConfirm { didConfirm = false } else if !logger.isQuiet { hold = didConfirm ? 0.6 : 0.3 } }
+        .task(id: hold) {
+            guard let seconds = hold else { return }
+            try? await Task.sleep(for: .seconds(seconds))
+            hold = nil
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sheet(isPresented: $isEditing) {
@@ -359,7 +361,11 @@ struct VoicePanel: View {
         .accessibilityLabel(!isReady ? tr("正在打开麦克风…") : text.isEmpty ? tr("正在听…") : text)
         HStack(spacing: 10) {
             button(tr("取消")) { logger.cancel() }
-            button(tr("确定")) { Task { await logger.finish() } }.disabled(text.isEmpty || isWorking)
+            button(tr("确定")) {
+                didConfirm = true
+                Task { await logger.finish() }
+            }
+            .disabled(text.isEmpty || isWorking)
         }
         .padding(.top, 6)
     }

@@ -155,9 +155,10 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 12))
         sleep(2)
         XCTAssertTrue(undo.exists, "还没撤掉")
-        XCTAssertEqual(done.count, before + 1)
+        XCTAssertTrue(app.buttons["跳过休息"].exists, "记上了就开始休息")
         undo.tap()
         XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["跳过休息"].waitForNonExistence(timeout: wait))
         XCTAssertEqual(done.count, before, "过一会儿再点就撤销")
     }
 
@@ -211,6 +212,7 @@ final class GymGangUITests: XCTestCase {
         microphone.tap()
         let undo = app.buttons["撤销"]
         XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        usleep(500_000)
         undo.tap()
         XCTAssertTrue(undo.waitForNonExistence(timeout: wait))
         usleep(5_500_000)
@@ -272,6 +274,8 @@ final class GymGangUITests: XCTestCase {
 
         microphone.tap()
         XCTAssertTrue(change.waitForExistence(timeout: 15))
+        // 刚换出来的一瞬间不收点按，免得「确定」连点两下就改了计划
+        usleep(500_000)
         change.tap()
         XCTAssertTrue(undo.waitForExistence(timeout: wait))
         snap("voice-plan-changed")
