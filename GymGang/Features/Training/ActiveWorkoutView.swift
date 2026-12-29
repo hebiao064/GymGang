@@ -388,10 +388,18 @@ private struct TrainingView: View {
         case .choose(let entry):
             go(to: entry)
             sheet = nil
-        case .settings(let entry): sheet = .settings(entry)
-        case .add: sheet = .pick
-        case .more: sheet = .more
+        case .settings(let entry): swap(to: .settings(entry))
+        case .add: swap(to: .pick)
+        case .more: swap(to: .more)
         case .discard: closeSheet(then: discard)
+        }
+    }
+    private func swap(to new: Sheet) {
+        sheet = new
+        // 弹窗没有重新打开，要告诉读屏换了一页
+        Task {
+            await nextFrame()
+            AccessibilityNotification.ScreenChanged().post()
         }
     }
 

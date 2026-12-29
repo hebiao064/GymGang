@@ -30,8 +30,34 @@ extension View {
     func answersTouchesAtOnce(_ isOn: Bool = true) -> some View { background { AnswersTouches(isOn: isOn).accessibilityHidden(true) } }
 }
 
-/// 让刚才的改动先显示出来，再做下面的重活
-@MainActor func nextFrame() async { try? await Task.sleep(for: .milliseconds(20)) }
+/// 让刚才的改动先显示出来，再做下面的重活。
+/// 不能只睡 20 毫秒：主线程正忙时，画面还没更新就醒了，重活又排到前面去
+@MainActor func nextFrame() async {
+    await withCheckedContinuation { done in FrameClock.wait { done.resume() } }
+}
+@MainActor private final class FrameClock: NSObject {
+    private var ticks = 0, done: (() -> Void)?, link: CADisplayLink?
+
+    static func wait(_ done: @escaping () -> Void) {
+        let clock = FrameClock()
+        clock.done = done
+        clock.link = CADisplayLink(target: clock, selector: #selector(tick))
+        clock.link?.add(to: .main, forMode: .common)
+        // 在后台时屏幕不刷新，不能一直等下去
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { clock.finish() }
+    }
+    /// 第一下时这一轮的改动可能还没交出去，第二下才肯定画过
+    @objc private func tick() {
+        ticks += 1
+        if ticks == 2 { finish() }
+    }
+    private func finish() {
+        link?.invalidate()
+        link = nil
+        done?()
+        done = nil
+    }
+}
 
 /// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了要等整页排完，画面才开始动。
 /// 弹窗和全屏页的底色还没有，用 color 先铺上
