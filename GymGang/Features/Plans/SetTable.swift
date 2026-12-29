@@ -44,15 +44,6 @@ extension PlannedExercise {
 struct SetCell: Hashable {
     enum Field: Hashable { case weight, count, distance }
     var item: AnyHashable, set: Int, field: Field
-
-    static func fields(_ mode: TrackingMode) -> [Field] { mode == .cardio ? [.distance] : [.weight, .count] }
-
-    /// 从左到右、从上到下的下一格；最后一格之后没有了
-    func next(in plan: PlannedExercise, _ mode: TrackingMode) -> SetCell? {
-        let fields = Self.fields(mode)
-        if let i = fields.firstIndex(of: field), i + 1 < fields.count { return SetCell(item: item, set: set, field: fields[i + 1]) }
-        return set + 1 < plan.sets.count ? SetCell(item: item, set: set + 1, field: fields[0]) : nil
-    }
 }
 
 struct SetTable: View {
@@ -196,7 +187,7 @@ private struct NumberCell: View {
     }
 }
 
-/// 键盘上面一排：加减、每组都一样、下一格
+/// 键盘上面一排：加减、每组都一样、确认
 struct SetKeyboard: ToolbarContent {
     let focus: FocusState<SetCell?>.Binding
     /// 正在改的动作，用现在的单位
@@ -212,12 +203,9 @@ struct SetKeyboard: ToolbarContent {
                 Spacer()
                 let item = editing.item.wrappedValue
                 if (item.sets[cell.set].kind == .warmup ? item.warmupSets : item.workSets) > 1 { Button(tr("每组都一样")) { editing.item.wrappedValue.matchSets(to: cell.set) }.accessibilityIdentifier("matchSets") }
-                Spacer()
-                if let next = cell.next(in: item, mode) { Button(tr("下一格")) { focus.wrappedValue = next }.fontWeight(.semibold).accessibilityIdentifier("nextCell") } else { Button(tr("完成")) { focus.wrappedValue = nil }.fontWeight(.semibold).accessibilityIdentifier("nextCell") }
-            } else {
-                Spacer()
-                Button(tr("收起键盘")) { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
             }
+            Spacer()
+            KeyboardConfirm()
         }
     }
 

@@ -64,7 +64,7 @@ struct LiftNewVideoSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("取消")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(tr("下一步"), action: save) }
-                LiftKeyboardDone()
+                KeyboardDismissToolbar()
             }
             .alert(tr("保存失败"), isPresented: $failed) { Button(tr("好")) {} } message: { Text(tr("请检查设备剩余空间后重试。")) }
         }
@@ -113,7 +113,7 @@ struct LiftEditInfoSheet: View {
                             dismiss()
                         }
                     }
-                    LiftKeyboardDone()
+                    KeyboardDismissToolbar()
                 }
         }
         .presentationDetents([.medium, .large])
@@ -138,16 +138,6 @@ private struct LiftInfoFields: View {
                 }
             LabeledContent(tr("重量（\(unit.label)）")) { WeightField(kg: $weightKg).frame(width: 110) }
             DatePicker(tr("日期"), selection: $date, in: ...Date(), displayedComponents: .date)
-        }
-    }
-}
-
-/// 重量用数字键盘，没有回车键
-private struct LiftKeyboardDone: ToolbarContent {
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            Button(tr("完成")) { TrainingKeyboard.hide() }
         }
     }
 }

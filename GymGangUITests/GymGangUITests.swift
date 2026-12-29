@@ -688,8 +688,8 @@ final class GymGangUITests: XCTestCase {
             bench.tap()
             _ = app.navigationBars["选择动作"].waitForNonExistence(timeout: 5)
         }
-        // 重量 → 次数 → 下一组，一路「下一格」
-        let first = app.textFields["第 1 组，重量，单位 kg"], next = app.buttons["nextCell"]
+        // 直接点哪一格改哪一格，改完「确认」收起键盘
+        let first = app.textFields["第 1 组，重量，单位 kg"], sure = app.buttons["hideKeyboard"]
         XCTAssertTrue(first.waitForExistence(timeout: wait))
         // 新加的力量动作默认 5 组，上次练过的重量带出来；没有备注框
         let fifth = app.textFields["第 5 组，重量，单位 kg"]
@@ -702,11 +702,12 @@ final class GymGangUITests: XCTestCase {
             app.buttons["删掉第 \(i) 组"].tap()
             XCTAssertTrue(app.textFields["第 \(i) 组，重量，单位 kg"].waitForNonExistence(timeout: wait))
         }
-        tap(first, until: next)
         for (i, value) in ["60", "10", "70", "8", "80", "5"].enumerated() {
             let cell = app.textFields["第 \(i / 2 + 1) 组，" + (i % 2 == 0 ? "重量，单位 kg" : "次数")]
+            if i == 0 { tap(cell, until: sure) } else { cell.tap() }
             cell.typeText(value)
-            XCTAssertEqual(cell.value as? String, value)
+            XCTAssertEqual(cell.value as? String, value, "点进去整个选中，直接打新的")
+            XCTAssertEqual(sure.label, "确认", "每一格都是")
             XCTAssertLessThan(cell.frame.maxY, app.keyboards.firstMatch.frame.minY, "键盘不挡住正在改的那一行")
             if i == 4 {
                 snap("typing")
@@ -716,9 +717,15 @@ final class GymGangUITests: XCTestCase {
                 app.buttons["减 5"].tap()
                 XCTAssertEqual(cell.value as? String, "80")
             }
-            next.tap()
+            // 第一格点「确认」：收起键盘，不跳到别的格，打的数留着
+            if i == 0 {
+                app.hideKeyboard()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "收起键盘")
+                XCTAssertEqual(cell.value as? String, value)
+            }
         }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "最后一格之后收起键盘")
+        app.hideKeyboard()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: wait), "收起键盘")
         // 加一组照抄上一组，再删掉
         app.buttons["addSet"].tap()
         XCTAssertEqual(app.textFields["第 4 组，重量，单位 kg"].value as? String, "80")

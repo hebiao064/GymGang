@@ -29,15 +29,6 @@ private struct BodyValueRow: View {
     }
 }
 
-private struct BodyKeyboardDone: ToolbarContent {
-    var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            Button(tr("完成")) { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-        }
-    }
-}
-
 /// 快速记录：一次填多项，只保存填了的
 struct BodyQuickEntrySheet: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
@@ -74,7 +65,7 @@ struct BodyQuickEntrySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("取消")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(tr("保存"), action: save).disabled(!canSave) }
-                BodyKeyboardDone()
+                KeyboardDismissToolbar()
             }
             .onAppear {
                 for kind in BodyMetricKind.allCases {
@@ -143,7 +134,7 @@ struct BodyMetricEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("取消")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(tr("保存"), action: save).disabled(!kind.validRange.contains(value)) }
-                BodyKeyboardDone()
+                KeyboardDismissToolbar()
             }
         }
         .presentationDetents([.medium, .large])
@@ -206,7 +197,7 @@ struct BodyProfileSheet: View {
                     }
                     .disabled(!heightIsValid)
                 }
-                BodyKeyboardDone()
+                KeyboardDismissToolbar()
             }
             .onAppear { (gender, height, birthYear) = (savedGender, savedHeight, savedBirthYear) }
         }

@@ -22,10 +22,9 @@ struct StepPanel: View {
                 Text(tr("每次加减多少 \(unit.label)")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(2).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if step != preset { Button(tr("恢复默认 \(PlateRack.text(preset))")) { choose(nil) }.buttonStyle(.pill).fixedSize().accessibilityIdentifier("resetStep") }
-                if isCustom { Button(tr("确定")) { onClose() }.buttonStyle(.pill(on: true)).fixedSize().accessibilityIdentifier("saveStep") } else {
-                    Button(action: onClose) { SquareKey(symbol: isTyping ? "keyboard.chevron.compact.down" : "xmark") }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isTyping ? tr("收起键盘") : tr("关闭"))
+                // 开着键盘时和别的数字键盘一样，右上角是「确认」
+                if isCustom || isTyping { Button(tr("确认"), action: onClose).buttonStyle(.pill(on: true)).fixedSize().accessibilityIdentifier(isCustom ? "saveStep" : "hideKeyboard") } else {
+                    Button(action: onClose) { SquareKey(symbol: "xmark") }.buttonStyle(.plain).accessibilityLabel(tr("关闭"))
                 }
             }
             .frame(minHeight: 48)

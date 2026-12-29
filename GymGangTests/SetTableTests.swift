@@ -99,15 +99,6 @@ final class SetTableTests: XCTestCase {
         XCTAssertEqual(text(plan.sets), "60×10")
     }
 
-    /// 连续改几组：重量 → 次数 → 下一组的重量，最后一格之后收起键盘
-    func testNextCell() {
-        let plan = PlannedExercise("bench_press", sets: Array(pyramid.prefix(2)))
-        var cell: SetCell? = SetCell(item: "a", set: 0, field: .weight), path: [String] = []
-        while let c = cell { path.append("\(c.set)\(c.field)"); cell = c.next(in: plan, .weightReps) }
-        XCTAssertEqual(path, ["0weight", "0count", "1weight", "1count"])
-        XCTAssertEqual(SetCell(item: "a", set: 0, field: .distance).next(in: plan, .cardio)?.set, 1)
-    }
-
     func testWritesEverySet() {
         XCTAssertEqual(PlannedExercise("bench_press", sets: Array(pyramid.dropFirst())).setsText(mode: .weightReps, unit: .kg), "60×10 · 70×8 · 80×5 kg")
         XCTAssertEqual(PlannedExercise("bench_press", sets: pyramid).setsText(mode: .weightReps, unit: .kg), "热身 40×8，60×10 · 70×8 · 80×5 kg")

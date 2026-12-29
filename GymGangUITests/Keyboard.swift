@@ -1,12 +1,12 @@
 import XCTest
 
 extension XCUIApplication {
-    /// 点「收起键盘」。
+    /// 点键盘上面的「确认」，收起键盘。
     /// typeText 打字时模拟器会先把键盘收下去，打完再升回来，按钮跟着上下移。它升到一半时按旧位置点，点到的是键盘的删除键，刚打的 100 就成了 10。
     /// 所以等键盘升到位、按钮停住再点。屏幕上一直没有键盘（连着硬件键盘）就不多等
     @MainActor
     func hideKeyboard() {
-        let button = buttons["收起键盘"].firstMatch, keyboard = keyboards.firstMatch
+        let button = buttons["hideKeyboard"].firstMatch, keyboard = keyboards.firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 40))
         let deadline = Date().addingTimeInterval(6)
         var last = CGRect.null

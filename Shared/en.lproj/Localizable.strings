@@ -1705,7 +1705,7 @@
 "减 %@" = "Decrease by %@";
 "加 %@" = "Increase by %@";
 "每组都一样" = "Match all sets";
-"下一格" = "Next";
+"确认" = "Done";
 "登录后，训练、动作、模板、计划、身体数据和设置会上传到我们的服务器，只用来备份和在你的设备之间同步。进度照片默认不上传，由你自己决定。从「健康」读取的数据不会上传。" = "After you sign in, your workouts, exercises, templates, plans, body data, and settings are uploaded to our server, only for backup and syncing between your devices. Progress photos aren’t uploaded unless you choose to. Data read from Apple Health isn’t uploaded.";
 "只有在你打开「Apple 健康」同步后，才会和「健康」App 之间读写训练和身体数据。进度照片不会写入「健康」。" = "Workouts and body data are read from and written to Apple Health only after you turn on Apple Health sync. Progress photos aren’t written to Apple Health.";
 "本 App 提供的训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。" = "Training plans, calories, and strength levels in this app come from general formulas. They’re for reference only, not medical advice, and must not be used for diagnosis or treatment.";
