@@ -3,8 +3,9 @@ import Foundation
 /// 动作搜索：名称、肌群、细分、器材，支持汉字、英文、全拼和首字母（wt → 卧推）。
 /// 多个词用空格隔开，需要同时命中，例如「哑铃 胸」。
 enum ExerciseSearch {
-    static func matches(_ exercise: Exercise, _ query: String) -> Bool {
-        let words = words(query)
+    static func matches(_ exercise: Exercise, _ query: String) -> Bool { matches(exercise, words: words(query)) }
+    /// 一次搜很多动作时，先把搜的词拆好
+    static func matches(_ exercise: Exercise, words: [String]) -> Bool {
         guard !words.isEmpty else { return true }
         let fields = fields(exercise)
         return words.allSatisfy { word in fields.contains { matches($0, word: word) } }

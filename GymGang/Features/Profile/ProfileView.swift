@@ -29,39 +29,7 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     identity
                     calendar
-                    if !muscles.isEmpty {
-                        SmallHeader(tr("练到哪了"), tr("最近 30 天"))
-                        MuscleCallouts(sets: muscles, height: 168).card().tray()
-                    }
-                    group {
-                        if AccountConfig.isAvailable {
-                            if let me = store.me?.person {
-                                NavigationLink(value: MomentRoute.person(me)) { label(tr("我发过的"), "square.stack", "") }.buttonStyle(.plain)
-                                Divider()
-                            }
-                            row(tr("朋友圈"), "camera.aperture", tr("默认分享到\(scope.title)")) { MomentSettingsView() }
-                            Divider()
-                        }
-                        row(tr("杠铃和片"), "dumbbell", tr("杆 \(unit.number(BarWeight.current(for: .barbell, unit: unit))) \(unit.label)")) { GymEquipmentView() }
-                        Divider()
-                        row(tr("语音"), "mic", "") { VoiceSettingsView() }
-                    }
-                    group {
-                        row(tr("身体数据"), "figure.arms.open", weightKg.map { "\(unit.number($0)) \(unit.label)" } ?? "") { BodyDataView() }
-                        Divider()
-                        row(tr("月报与年报"), "doc.text", "") { ReportsView() }
-                        Divider()
-                        row(tr("Apple 健康"), "heart", "") { HealthSettingsView() }
-                        Divider()
-                        row(tr("间歇计时"), "timer", "") { IntervalTimerView() }
-                        Divider()
-                        row(tr("动作视频分析"), "video", to: .video)
-                    }
-                    group {
-                        row(tr("账号与备份"), "externaldrive", AccountConfig.isAvailable ? backup : "") { AccountHubView() }
-                        Divider()
-                        row(tr("设置"), "slider.horizontal.3", "") { SettingsView() }
-                    }
+                    NextFrame { rest }
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 16)
@@ -85,6 +53,43 @@ struct ProfileView: View {
         }
         .task(id: version) { await load() }
         .onDataSaved { version += 1 }
+    }
+
+    /// 屏幕下面的部分
+    @ViewBuilder private var rest: some View {
+        if !muscles.isEmpty {
+            SmallHeader(tr("练到哪了"), tr("最近 30 天"))
+            MuscleCallouts(sets: muscles, height: 168).card().tray()
+        }
+        group {
+            if AccountConfig.isAvailable {
+                if let me = store.me?.person {
+                    NavigationLink(value: MomentRoute.person(me)) { label(tr("我发过的"), "square.stack", "") }.buttonStyle(.plain)
+                    Divider()
+                }
+                row(tr("朋友圈"), "camera.aperture", tr("默认分享到\(scope.title)")) { MomentSettingsView() }
+                Divider()
+            }
+            row(tr("杠铃和片"), "dumbbell", tr("杆 \(unit.number(BarWeight.current(for: .barbell, unit: unit))) \(unit.label)")) { GymEquipmentView() }
+            Divider()
+            row(tr("语音"), "mic", "") { VoiceSettingsView() }
+        }
+        group {
+            row(tr("身体数据"), "figure.arms.open", weightKg.map { "\(unit.number($0)) \(unit.label)" } ?? "") { BodyDataView() }
+            Divider()
+            row(tr("月报与年报"), "doc.text", "") { ReportsView() }
+            Divider()
+            row(tr("Apple 健康"), "heart", "") { HealthSettingsView() }
+            Divider()
+            row(tr("间歇计时"), "timer", "") { IntervalTimerView() }
+            Divider()
+            row(tr("动作视频分析"), "video", to: .video)
+        }
+        group {
+            row(tr("账号与备份"), "externaldrive", AccountConfig.isAvailable ? backup : "") { AccountHubView() }
+            Divider()
+            row(tr("设置"), "slider.horizontal.3", "") { SettingsView() }
+        }
     }
 
     private var identity: some View {

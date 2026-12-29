@@ -81,7 +81,8 @@ struct ExerciseListView: View {
     // MARK: 数据
 
     private func makeSections() -> [GridSection] {
-        if isSearching { return byEquipment(exercises.filter { ExerciseSearch.matches($0, search) }) }
+        let words = ExerciseSearch.words(search)
+        if !words.isEmpty { return byEquipment(exercises.filter { ExerciseSearch.matches($0, words: words) }) }
         switch category {
         case .favorites:
             return byEquipment(exercises.filter(\.isFavorite))

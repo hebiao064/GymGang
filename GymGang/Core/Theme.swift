@@ -2,6 +2,32 @@ import SwiftUI
 
 // 全 App 共用的界面零件。配色见 Shared/Palette.swift，字体见 Typeface.swift。每页最多一个彩色按钮，其他按钮用灰底。
 
+/// 滚动页面里的按钮一碰就有按下的样子。系统默认先等 150 毫秒，看手指是不是要滚动，点得快就像没点到。
+/// 真的滚起来时系统会取消按下。列表和多行文字框照系统的来
+@MainActor enum ScrollTouches {
+    static func respondAtOnce() {
+        UIScrollView.appearance().delaysContentTouches = false
+        for list in [UICollectionView.self, UITableView.self, UITextView.self] as [UIScrollView.Type] { list.appearance().delaysContentTouches = true }
+    }
+}
+
+/// 让刚才的改动先显示出来，再做下面的重活
+@MainActor func nextFrame() async { try? await Task.sleep(for: .milliseconds(20)) }
+
+/// 页面第一次打开时，屏幕外的和很重的部分晚一帧再排。不然点了标签要等整页排完才切过去
+struct NextFrame<Content: View>: View {
+    @State private var isReady = false
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if isReady { content() } else {
+            Color.clear.task {
+                await nextFrame()
+                isReady = true
+            }
+        }
+    }
+}
+
 extension View {
     /// 浮起来的卡片，上沿有一线亮光
     func card(padding: CGFloat = 16, radius: CGFloat = 18) -> some View {
