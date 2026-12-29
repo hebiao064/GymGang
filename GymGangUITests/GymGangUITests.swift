@@ -653,6 +653,24 @@ final class GymGangUITests: XCTestCase {
         snap("library-menu")
     }
 
+    /// 训练中「加动作」的列表也动，打开搜索框以后也动
+    @MainActor
+    func testPickerFiguresMove() {
+        let app = launch("-openWorkout", "YES", "-free", "YES"), search = app.searchFields.firstMatch, bench = card(app, "杠铃卧推"), squat = card(app, "杠铃深蹲")
+        tap(app.buttons["添加动作"], until: search)
+        XCTAssertTrue(bench.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(bench))
+        snap("picker")
+        search.tap()
+        search.typeText("杠铃深蹲")
+        XCTAssertTrue(bench.waitForNonExistence(timeout: wait))
+        XCTAssertTrue(squat.waitForExistence(timeout: wait))
+        XCTAssertTrue(moves(squat), "搜索结果也动")
+        snap("picker-search")
+        squat.tap()
+        XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
+    }
+
     /// 几秒之内看到三个不同的画面：封面图刚贴上那一下不算动
     @MainActor
     private func moves(_ element: XCUIElement) -> Bool {
