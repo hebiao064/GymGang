@@ -27,16 +27,20 @@ extension View {
 }
 private struct FriendRoutineSheet: ViewModifier {
     @Binding var opened: SharedRoutine?
-    @State private var starting: SharedRoutine?
+    /// 在弹窗里点了开始
+    @State private var starting: StartRequest?
+    /// 有一场没练完的，弹窗关掉以后再问
+    @State private var blocked: StartRequest?
     @State private var request: StartRequest?
 
     func body(content: Content) -> some View {
         content
-            // 弹窗关掉以后再开始训练，两个不能叠着开
-            .sheet(item: $opened, onDismiss: {
-                if let starting { request = .shared(starting) }
-                starting = nil
-            }) { FriendRoutinePreview(routine: $0) { (starting, opened) = ($0, nil) } }
+            .sheet(item: $opened, onDismiss: { (request, blocked) = (blocked, nil) }) {
+                FriendRoutinePreview(routine: $0) { starting = .shared($0) }
+                    .presentationDetents([.medium, .large])
+                    .presentationBackground(Color.page)
+                    .startsTrainingOverSheet($starting) { (blocked, opened) = ($0, nil) }
+            }
             .startsTraining($request)
     }
 }

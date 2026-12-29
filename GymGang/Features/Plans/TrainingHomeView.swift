@@ -56,7 +56,7 @@ private struct TrainingHome: View {
     @State private var building = false
     @State private var problem: String?
     @State private var importing = false
-    /// 预览关掉以后再做，两个弹窗不能叠着开
+    /// 预览关掉以后再做
     @State private var afterPreview: (() -> Void)?
 
     /// 模板的几个来源
@@ -127,7 +127,10 @@ private struct TrainingHome: View {
             afterPreview?()
             afterPreview = nil
         }) { routine in
-            RoutinePreview(routine: routine) { close { request = .routine(routine) } } onEdit: { close { editing = routine } }
+            RoutineSheet(routine: routine) { blocked in
+                afterPreview = { request = blocked }
+                previewing = nil
+            } onEdit: { afterPreview = { RoutineService.removeEmptyDrafts(in: context) } }
         }
         .sheet(item: $editing, onDismiss: { RoutineService.removeEmptyDrafts(in: context) }) { RoutineEditorView(routine: $0) }
         .alert(tr("跳过「\(skipping?.displayTitle ?? "")」？"), isPresented: Binding(get: { skipping != nil }, set: { if !$0 { skipping = nil } }), presenting: skipping) { day in
@@ -135,8 +138,6 @@ private struct TrainingHome: View {
             Button(tr("跳过")) { ProgramService.setStatus(.skipped, for: day, in: context) }
         } message: { _ in Text(tr("之后可以在计划里恢复。")) }
     }
-
-    private func close(_ then: @escaping () -> Void) { (afterPreview, previewing) = (then, nil) }
 
     // MARK: 顶部
 

@@ -58,6 +58,41 @@ extension Session {
 extension View {
     /// 设置 request 即开始训练；已有进行中的训练时提示继续
     func startsTraining(_ request: Binding<StartRequest?>) -> some View { modifier(StartTrainingModifier(request: request)) }
+    /// 用在弹窗里：训练页直接从弹窗上面升起来，关掉训练页时弹窗一起收走。
+    /// 有一场没练完的就不开始，交给 busy：关掉弹窗再问
+    func startsTrainingOverSheet(_ request: Binding<StartRequest?>, busy: @escaping (StartRequest) -> Void) -> some View { modifier(StartOverSheetModifier(request: request, busy: busy)) }
+}
+
+private struct StartOverSheetModifier: ViewModifier {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Session.self) private var session
+    @Binding var request: StartRequest?
+    let busy: (StartRequest) -> Void
+    @State private var started: Workout?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: request != nil) {
+                guard let request else { return }
+                self.request = nil
+                if context.activeWorkout != nil { return busy(request) }
+                session.isOverSheet = true
+                session.start(request, in: context)
+                started = session.presented
+            }
+            .fullScreenCover(item: $started) { ActiveWorkoutView(workout: $0) }
+            .onChange(of: session.presented) { _, workout in
+                guard session.isOverSheet else { return }
+                // 只关弹窗，上面的训练页跟着一起收，中间不会露出弹窗
+                if let workout { started = workout } else { dismiss() }
+            }
+            .onDisappear {
+                guard session.isOverSheet else { return }
+                session.isOverSheet = false
+                session.discardIfNeeded(in: context)
+            }
+    }
 }
 
 /// 「继续：推日」

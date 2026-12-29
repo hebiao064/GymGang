@@ -12,6 +12,7 @@ struct GymGangApp: App {
 
     init() {
         AppLanguage.applyToSystem()
+        ScrollTouches.respondAtOnce()
         Database.activate()
         do {
             #if DEBUG
@@ -64,6 +65,8 @@ final class Session {
     var tab = AppTab.training
     /// 当前打开的训练页；设为 nil 即最小化
     var presented: Workout?
+    /// 从弹窗里点了「开始」：训练页直接盖在弹窗上面，由弹窗显示，不用等它先收起来
+    var isOverSheet = false
     /// 等训练页关闭后再删除，避免界面读取已删除的数据
     var pendingDiscard: Workout?
     /// 从链接或通知点进来，朋友圈页打开后去这里
@@ -72,6 +75,15 @@ final class Session {
     var profileRoute: ProfileRoute?
     /// 写评论时收起话筒，免得挡住输入框
     var isCommenting = false
+
+    /// 训练页关掉以后才能删
+    func discardIfNeeded(in context: ModelContext) {
+        guard let workout = pendingDiscard else { return }
+        pendingDiscard = nil
+        context.delete(workout)
+        try? context.save()
+        AppEvents.refresh(in: context)
+    }
 }
 
 struct RootView: View {
@@ -106,7 +118,7 @@ struct RootView: View {
         }
         .tint(Color.link)
         .id(language)
-        .fullScreenCover(item: $session.presented, onDismiss: discardIfNeeded) { ActiveWorkoutView(workout: $0) }
+        .fullScreenCover(item: Binding { session.isOverSheet ? nil : session.presented } set: { session.presented = $0 }, onDismiss: { session.discardIfNeeded(in: context) }) { ActiveWorkoutView(workout: $0) }
         // 点进数字输入框时全选旧值，直接输入即可覆盖
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             guard let field = note.object as? UITextField, [.decimalPad, .numberPad].contains(field.keyboardType) else { return }
@@ -206,13 +218,5 @@ struct RootView: View {
         case .open(let tab, let route): (session.tab, session.profileRoute) = (tab, route)
         case .answer: break
         }
-    }
-
-    private func discardIfNeeded() {
-        guard let workout = session.pendingDiscard else { return }
-        session.pendingDiscard = nil
-        context.delete(workout)
-        try? context.save()
-        AppEvents.refresh(in: context)
     }
 }
