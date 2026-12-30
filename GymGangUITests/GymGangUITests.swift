@@ -342,6 +342,32 @@ final class GymGangUITests: XCTestCase {
     @MainActor
     func testDiscardWorkout() { discard(launch("-openWorkout", "YES")) }
 
+    /// 做过几组再放弃：先问要不要结束，写清楚会删几组；真放弃了，在「记录」里能找回来
+    @MainActor
+    func testDiscardedWorkoutComesBack() {
+        let app = launch("-openWorkout", "YES")
+        let title = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '推日，训练时长'")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: wait))
+        title.tap()
+        let discard = app.buttons["放弃本次训练"]
+        for _ in 0..<6 where !(discard.waitForExistence(timeout: 2) && discard.isHittable) { app.swipeUp() }
+        discard.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '做完的' AND label ENDSWITH '组会删掉'")).firstMatch.waitForExistence(timeout: wait))
+        snap("discard-asks")
+        app.buttons["结束训练"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait), "去总结页结束，不会删掉")
+        app.buttons["接着练"].firstMatch.tap()
+        self.discard(app)
+
+        tap(app.buttons["训练日历"].firstMatch, until: app.navigationBars["记录"])
+        let restore = app.buttons["找回推日"]
+        for _ in 0..<4 where !(restore.waitForExistence(timeout: 2) && restore.isHittable) { app.swipeUp() }
+        snap("discarded-row")
+        restore.tap()
+        XCTAssertTrue(restore.waitForNonExistence(timeout: wait))
+        snap("discarded-restored")
+    }
+
     /// 放弃演示数据里没练完的那场
     @MainActor
     private func discard(_ app: XCUIApplication, _ name: String = "推日") {

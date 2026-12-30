@@ -69,7 +69,7 @@ private struct ControlsPage: View {
             .confirmationDialog(tr("放弃这次训练？"), isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button(tr("放弃"), role: .destructive) { training.discard() }
                 Button(tr("继续训练"), role: .cancel) {}
-            }
+            } message: { Text(tr("还没有做完的组，没有可以保存的。")) }
         }
     }
 

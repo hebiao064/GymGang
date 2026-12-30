@@ -8,6 +8,7 @@ struct WorkoutMoreView: View {
     @AppStorage(Pref.autoRest) private var autoRest = true
     @AppStorage(TrainingPref.recordRPE) private var recordRPE = false
     @Bindable var workout: Workout
+    let onFinish: () -> Void
     let onDiscard: () -> Void
     @State private var namingTemplate = false
     @State private var templateName = ""
@@ -47,7 +48,7 @@ struct WorkoutMoreView: View {
                 } footer: {
                     Text(tr("保存动作、组数、次数和休息时间；重量每次都沿用最近一次。"))
                 }
-                Section { DiscardButton(action: onDiscard) }
+                Section { DiscardButton(done: workout.completedSets.count, finish: onFinish, action: onDiscard) }
             }
             .navigationTitle(tr("更多"))
             .navigationBarTitleDisplayMode(.inline)
@@ -73,13 +74,19 @@ struct WorkoutMoreView: View {
 }
 
 struct DiscardButton: View {
+    /// 做完了几组。做过的先问要不要结束，免得点错了白练
+    let done: Int
+    let finish: () -> Void
     let action: () -> Void
     @State private var confirming = false
     var body: some View {
         Button(tr("放弃本次训练"), role: .destructive) { confirming = true }
             .frame(minHeight: 32)
-            .confirmationDialog(tr("放弃后，本次记录会被删除"), isPresented: $confirming, titleVisibility: .visible) {
+            .confirmationDialog(done > 0 ? tr("做完的 \(done) 组会删掉") : tr("放弃后，本次记录会被删除"), isPresented: $confirming, titleVisibility: .visible) {
+                if done > 0 { Button(tr("结束训练"), action: finish) }
                 Button(tr("放弃训练"), role: .destructive, action: action)
+            } message: {
+                if done > 0 { Text(tr("想留下记录，点「结束训练」。放弃了的，\(DiscardedWorkouts.days) 天内能在「记录」里找回。")) }
             }
     }
 }

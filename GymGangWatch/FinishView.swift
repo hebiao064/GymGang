@@ -24,7 +24,7 @@ struct FinishView: View {
     private var share: WatchShare? { workout.doneSets.isEmpty ? nil : store.library.share }
 
     var body: some View {
-        let pending = workout.allSets.count - workout.doneSets.count
+        let done = workout.doneSets.count, pending = workout.allSets.count - done
         ScrollView {
             VStack(spacing: 6) {
                 Text(summary).font(.footnote.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
@@ -51,15 +51,17 @@ struct FinishView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6)
                 if let resume { button(tr("继续训练"), .quiet, resume) }
-                if canDiscard { button(tr("放弃"), .danger) { confirmDiscard = true } }
+                // 离上面几个远一点，不容易点错
+                if canDiscard { button(tr("放弃"), .danger) { confirmDiscard = true }.padding(.top, 14) }
             }
         }
         .navigationTitle(workout.displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(tr("放弃这次训练？"), isPresented: $confirmDiscard, titleVisibility: .visible) {
+        .confirmationDialog(done > 0 ? tr("做完的 \(done) 组会删掉") : tr("放弃这次训练？"), isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button(tr("结束并保存")) { save(end, nil) }
             Button(tr("放弃，不保存"), role: .destructive, action: discard)
             Button(tr("取消"), role: .cancel) {}
-        } message: { Text(tr("记录会被删除，无法恢复。")) }
+        } message: { Text(done > 0 ? tr("放弃了的，7 天内能在首页最下面找回。") : tr("记录会被删除，无法恢复。")) }
     }
 
     private var summary: String {

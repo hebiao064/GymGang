@@ -449,8 +449,13 @@ final class TrainingEngine {
     }
     private func handedOver(_ id: UUID) { if shared?.id == id { shared?.isSubmitted = true } }
 
-    /// 放弃在手表上开始的训练，手机上已经有的也删掉
+    /// 放弃在手表上开始的训练，手机上已经有的也删掉。做过几组的留 7 天
     func discard() {
+        if var workout, let last = workout.lastDoneAt {
+            (workout.endedAt, workout.isFromPhone) = (max(last, workout.startedAt), false)
+            (workout.calories, workout.heartRate) = (health.calories, health.averageHeartRate)
+            store.toss(workout.pruned)
+        }
         if let workout, startedHere, store.canStart, workout.isFromPhone || store.wasOffered(workout.id) {
             store.hidePhoneWorkout(workout.id)
             store.submit(.discard, for: workout.id, soon: true)

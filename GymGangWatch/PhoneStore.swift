@@ -10,6 +10,8 @@ final class PhoneStore {
     private(set) var hasLibrary = false
     /// 完成但手机还没确认收到的训练
     private(set) var outbox: [WatchWorkout] = []
+    /// 放弃了的，做过几组才有。在手表上留 7 天，点错了能找回来
+    private(set) var discarded: [WatchWorkout] = []
     /// 手机上进行中的训练
     private(set) var live: WatchLive?
     /// 手机版本更新，这边看不懂它的消息
@@ -39,6 +41,7 @@ final class PhoneStore {
     @ObservationIgnored private var sentEdits: Set<UUID> = []
     @ObservationIgnored private var flushTask: Task<Void, Never>?
     @ObservationIgnored private var lastRefresh = Date.distantPast
+    @ObservationIgnored private var askTask: Task<Void, Never>?
     private static let libraryFile = "library.json", editsFile = "edits.json", liveFile = "live.json"
 
     var isReachable: Bool { WCSession.default.isReachable }
@@ -77,6 +80,11 @@ final class PhoneStore {
         live = LocalFiles.load(WatchLive.self, from: Self.liveFile)
         let weekAgo = Date().addingTimeInterval(-7 * 86400)
         edits = (LocalFiles.load([WatchEdit].self, from: Self.editsFile) ?? []).filter { $0.at > weekAgo }
+        for name in LocalFiles.names(in: "discarded") {
+            guard let workout = LocalFiles.load(WatchWorkout.self, from: name) else { continue }
+            if workout.endedAt ?? workout.startedAt > weekAgo { discarded.append(workout) } else { LocalFiles.remove(name) }
+        }
+        discarded.sort { $0.startedAt > $1.startedAt }
         outbox = LocalFiles.names(in: "outbox").compactMap { LocalFiles.load(WatchWorkout.self, from: $0) }.sorted { $0.startedAt < $1.startedAt }
     }
 
@@ -112,6 +120,23 @@ final class PhoneStore {
             Task { @MainActor in self.answered(reply) }
         } errorHandler: { _ in
             Task { @MainActor in self.lastRefresh = .distantPast }
+        }
+    }
+
+    /// 手机推不过来的时候，正看着手表就隔几秒去问一次，放下手就停。推得过来时什么也不发
+    func keepAsking(_ isActive: Bool) {
+        askTask?.cancel()
+        askTask = nil
+        guard isActive else { return }
+        askTask = Task {
+            while !Task.isCancelled {
+                if live?.mustAsk == true, isReachable {
+                    WCSession.default.sendMessage([WatchWire.Key.version: WatchWire.version]) { reply in
+                        Task { @MainActor in self.answered(reply) }
+                    } errorHandler: { _ in }
+                }
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
     }
 
@@ -236,6 +261,24 @@ final class PhoneStore {
     }
 
     private static func file(_ id: UUID) -> String { "outbox/\(id.uuidString).json" }
+
+    // MARK: - 放弃了的
+
+    func toss(_ workout: WatchWorkout) {
+        discarded.insert(workout, at: 0)
+        LocalFiles.save(workout, to: Self.discardedFile(workout.id))
+    }
+
+    /// 当成练完的，和点了「结束」一样存好、传给手机。没发出去的「放弃」不再发
+    func restore(_ workout: WatchWorkout) {
+        edits.removeAll { $0.workoutID == workout.id && $0.action == .discard }
+        saveEdits()
+        keep(workout, hold: false)
+        discarded.removeAll { $0.id == workout.id }
+        LocalFiles.remove(Self.discardedFile(workout.id))
+    }
+
+    private static func discardedFile(_ id: UUID) -> String { "discarded/\(id.uuidString).json" }
 
     /// 把没确认的都送给手机；手机不在旁边就交给系统排队，连上时送达。重复的由手机去重
     func resend() {

@@ -126,7 +126,7 @@ private struct TrainingView: View {
             case .pick:
                 NextFrame(color: .page) { NavigationStack { ExerciseListView { add($0) } }.announcesScreen(isSwapped) }
             case .more:
-                NextFrame(color: .page) { WorkoutMoreView(workout: workout) { closeSheet(then: discard) }.announcesScreen(isSwapped) }
+                NextFrame(color: .page) { WorkoutMoreView(workout: workout, onFinish: { closeSheet(then: end) }) { closeSheet(then: discard) }.announcesScreen(isSwapped) }
             case .settings(let entry):
                 EntrySettingsView(entry: entry, workout: workout) { action in
                     closeSheet { perform(action, on: entry) }
@@ -447,6 +447,7 @@ private struct TrainingView: View {
         case .settings(let entry): swap(to: .settings(entry))
         case .add: swap(to: .pick)
         case .more: swap(to: .more)
+        case .finish: closeSheet(then: end)
         case .discard: closeSheet(then: discard)
         }
     }

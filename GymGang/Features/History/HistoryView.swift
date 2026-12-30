@@ -192,6 +192,7 @@ private struct HistoryMonthPage: View {
                 if let day = nav.day {
                     HistoryDaySection(day: day, data: days[day] ?? HistoryDay()).padding(.top, 14)
                 } else if month <= Date() {
+                    if isCurrentMonth { DiscardedRows() }
                     stats.redacted(reason: isLoaded ? [] : .placeholder).padding(.top, 22)
                     if !sessions.isEmpty {
                         SmallHeader(tr("训练", "count"))
@@ -260,6 +261,34 @@ private struct HistoryMonthPage: View {
     }
 
     private func move(_ months: Int) { withAnimation(.snappy) { nav.shift(months) } }
+}
+
+/// 7 天内放弃的，做过几组才有。点一下存回记录
+private struct DiscardedRows: View {
+    @Environment(\.modelContext) private var context
+    private var trash: DiscardedWorkouts { .shared }
+    @State private var failed = false
+
+    var body: some View {
+        let items = trash.items()
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                SmallHeader(tr("放弃的训练"), tr("留 \(DiscardedWorkouts.days) 天"))
+                ForEach(items) { item in
+                    let workout = item.workout
+                    PlainRow(title: workout.displayName, detail: [HistoryText.day(workout.startedAt), HistoryText.time(workout.startedAt), tr("\(workout.doneSets.count) 组")].joined(separator: " · ")) {
+                        Image(systemName: "trash").font(.title3).foregroundStyle(Color.ink2).frame(width: 44).accessibilityHidden(true)
+                    } trailing: {
+                        Button(tr("找回")) { withAnimation(.snappy) { failed = !trash.restore(item, in: context) } }
+                            .font(.callout.weight(.semibold)).foregroundStyle(Color.link).buttonStyle(.plain)
+                            .frame(minWidth: 56, minHeight: 44, alignment: .trailing).contentShape(.rect)
+                            .accessibilityLabel(tr("找回\(workout.displayName)"))
+                    }
+                }
+            }
+            .alert(tr("没有找回来，再试一次"), isPresented: $failed) { Button(tr("好")) {} }
+        }
+    }
 }
 
 /// 一次训练：主项的器械、名称、日期

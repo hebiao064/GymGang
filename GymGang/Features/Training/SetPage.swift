@@ -398,7 +398,7 @@ struct SetKindKey: View {
 
 /// 全部动作：看进度、挑一个先做、加动作、调整顺序
 struct WorkoutEntriesView: View {
-    enum Action { case choose(WorkoutEntry), settings(WorkoutEntry), add, more, discard }
+    enum Action { case choose(WorkoutEntry), settings(WorkoutEntry), add, more, finish, discard }
 
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
@@ -440,7 +440,7 @@ struct WorkoutEntriesView: View {
                 Group {
                     Button { onAction(.add) } label: { PlainRow(title: tr("添加动作")) { Image(systemName: "plus").font(.title3).frame(width: 44) } }
                     Button { onAction(.more) } label: { PlainRow(title: tr("更多"), detail: tr("心得、感受、开始时间、存为模板")) { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44) } }
-                    DiscardButton { onAction(.discard) }.foregroundStyle(Color.danger).padding(.leading, 58)
+                    DiscardButton(done: workout.completedSets.count, finish: { onAction(.finish) }) { onAction(.discard) }.foregroundStyle(Color.danger).padding(.leading, 58)
                 }
                 .buttonStyle(.plain)
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))

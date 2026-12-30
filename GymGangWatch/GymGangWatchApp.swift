@@ -20,7 +20,10 @@ struct GymGangWatchApp: App {
                 .id(model.store.library.language)
                 .tint(.brand)
         }
-        .onChange(of: phase) { if phase == .active { model.becameActive() } }
+        .onChange(of: phase) {
+            model.store.keepAsking(phase == .active)
+            if phase == .active { model.becameActive() }
+        }
         // 表盘组件的数据靠它在后台更新
         .backgroundTask(.watchConnectivity) {
             for _ in 0..<20 where WCSession.default.activationState != .activated || WCSession.default.hasContentPending {

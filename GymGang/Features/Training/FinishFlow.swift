@@ -44,6 +44,7 @@ final class FinishFlow {
     // 测试时可以换掉
     @ObservationIgnored lazy var outbox = MomentStore.shared.outbox
     @ObservationIgnored lazy var posts = WorkoutPosts.shared
+    @ObservationIgnored lazy var trash = DiscardedWorkouts.shared
     @ObservationIgnored var isSignedIn = { MomentStore.shared.isSignedIn }
     @ObservationIgnored var isInFront = { UIApplication.shared.applicationState == .active }
 
@@ -60,6 +61,7 @@ final class FinishFlow {
     private(set) var discarding: UUID?
     func isDiscarding(_ workout: Workout) -> Bool { discarding != nil && discarding == workout.id }
     func discard(_ workout: Workout) {
+        trash.keep(workout)
         discarding = workout.id
         LiveActivityController.end()
     }

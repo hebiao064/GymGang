@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(PhoneStore.self) private var store
     @Environment(TrainingEngine.self) private var training
+    @State private var restoring: WatchWorkout?
 
     var body: some View {
         @Bindable var training = training
@@ -31,13 +32,29 @@ struct HomeView: View {
                     }
                 }
                 status(context.date)
+                if !store.discarded.isEmpty { discardedSection }
             }
         }
         .navigationTitle("GymGang")
+        .confirmationDialog(tr("找回这次训练？"), isPresented: Binding { restoring != nil } set: { if !$0 { restoring = nil } }, titleVisibility: .visible, presenting: restoring) { workout in
+            Button(tr("找回并保存")) { store.restore(workout) }
+            Button(tr("取消"), role: .cancel) {}
+        }
         .alert(tr("手机上的训练已结束"), isPresented: $training.phoneEnded) {
             Button(tr("好")) {}
         } message: {
             Text(tr("手表不再记录这次训练，可以在手机上查看。"))
+        }
+    }
+
+    /// 7 天内放弃的，点错了从这里找回
+    private var discardedSection: some View {
+        Section(tr("放弃的训练")) {
+            ForEach(store.discarded) { workout in
+                Button { restoring = workout } label: {
+                    HomeRow(icon: "arrow.uturn.backward", title: workout.displayName, detail: tr("\(workout.startedAt.formatted(.dateTime.month(.defaultDigits).day().hour().minute().locale(.app))) · \(workout.doneSets.count) 组，点按找回"))
+                }
+            }
         }
     }
 

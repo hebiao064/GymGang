@@ -494,6 +494,8 @@ struct WatchLive: Codable, Equatable {
     var canStart: Bool?
     /// 手机上正在走的休息。只有 canStart 的手机会说
     var rest: WatchRest?
+    /// 手机推不过来，要手表自己来问。手表上的 App 比手机旧、还没跟着更新时会这样
+    var mustAsk: Bool?
 }
 
 /// 正在走的一次休息

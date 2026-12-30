@@ -401,4 +401,123 @@ final class WatchStartTests: XCTestCase {
         XCTAssertEqual(try phone(w).completedSets.count, 3)
         XCTAssertEqual(try phone(w).source, "watch")
     }
+
+    // MARK: - 只更新了手机，手表还没跟上
+
+    /// 这时系统说手表没装 App，什么都推不过去，手表只听得到答复
+    private func ask(_ key: String? = nil, _ value: Data? = nil, version: Int = WatchWire.version) async -> [String: Any] {
+        var message: [String: Any] = [WatchWire.Key.version: version]
+        if let key { message[key] = value }
+        return await withCheckedContinuation { done in bridge.answer(message) { done.resume(returning: $0) } }
+    }
+    private func live(_ reply: [String: Any]) throws -> WatchLive { try XCTUnwrap(WatchWire.unpack(WatchLive.self, from: reply[WatchWire.Key.live])) }
+
+    /// 手表上开始、做一组、手机上改、在手表上结束，每次答复都是手机上最新的样子
+    func testAnswersCarryEverythingWhenThePhoneCannotPush() async throws {
+        bridge.container = container
+        XCTAssertFalse(bridge.isWatchReady)
+        let w = onWatch(done: 1)
+        var reply = await ask(WatchWire.Key.started, WatchWire.pack(WatchStart(workout: w)))
+        XCTAssertEqual(text(try XCTUnwrap(live(reply).workout)), text(w))
+        XCTAssertEqual(try live(reply).canStart, true)
+        XCTAssertEqual(try live(reply).mustAsk, true)
+        XCTAssertNotNil(WatchWire.unpack(WatchLibrary.self, from: reply[WatchWire.Key.library]), "资料也一起带上")
+        // 手机上打了勾、改了重量，手表来问就知道
+        let workout = try phone(w), set = workout.sortedEntries[0].sortedSets[1]
+        (set.weightKg, set.isCompleted, set.completedAt) = (65, true, Date())
+        reply = await ask()
+        let seen = try XCTUnwrap(live(reply).workout?.set(w.entries[0].sets[1].id))
+        XCTAssertEqual([seen.isDone ? 1 : 0, seen.values.weightKg], [1, 65])
+        // 没有变化时答复也不变，手表不用重画
+        let before = try live(reply).sentAt
+        reply = await ask()
+        XCTAssertEqual(try live(reply).sentAt, before)
+        // 点了结束：等手机收完尾再答，不然手表上又会冒出这一场
+        let finish = WatchEdit(workoutID: w.id, at: Date(), action: .finish(.init(endedAt: Date(), calories: 90, heartRate: 110)))
+        reply = await ask(WatchWire.Key.edits, WatchWire.pack([finish]))
+        XCTAssertNil(try live(reply).workout)
+        XCTAssertTrue(try live(reply).applied.contains(finish.id))
+        XCTAssertNotNil(workout.endedAt)
+        XCTAssertEqual(try all().count, 1)
+    }
+
+    /// 旧版手表练完整个送来：答复里有回执，手表才会清掉自己那份。再送一次也不会多出一场
+    func testReceiptsArriveWhenThePhoneCannotPush() async throws {
+        bridge.container = container
+        var w = onWatch(done: 3)
+        w.endedAt = Date()
+        for _ in 0..<2 {
+            let reply = await ask(WatchWire.Key.workout, WatchWire.pack(w.pruned))
+            XCTAssertEqual((reply[WatchWire.Key.received] as? [String])?.contains(w.id.uuidString), true)
+            XCTAssertNil(try live(reply).workout)
+        }
+        XCTAssertEqual(try all().count, 1)
+        // 看不懂的消息不确认
+        let reply = await ask(WatchWire.Key.workout, WatchWire.pack(w.pruned), version: WatchWire.version + 1)
+        XCTAssertTrue(reply.isEmpty)
+    }
+
+    // MARK: - 放弃了还能找回
+
+    /// 手表上放弃的，手机上那份也留 7 天；找回来和当时一样，只有一场
+    func testDiscardedWorkoutsCanBeRestored() async throws {
+        let file = "test-trash-\(UUID().uuidString).json", old = flow.trash
+        defer { flow.trash = old; AccountFiles.delete(file) }
+        flow.trash = DiscardedWorkouts(file: file)
+        // 一组都没做的不留
+        let empty = onWatch()
+        bridge.begin(WatchStart(workout: empty), in: context)
+        bridge.apply(WatchEdit(workoutID: empty.id, at: Date(), action: .discard), in: context)
+        XCTAssertTrue(flow.trash.items().isEmpty)
+
+        let w = onWatch(done: 3)
+        bridge.begin(WatchStart(workout: w), in: context)
+        let workout = try phone(w)
+        (workout.note, workout.feeling) = ("肩有点紧", 4)
+        bridge.apply(WatchEdit(workoutID: w.id, at: Date(), action: .discard), in: context)
+        XCTAssertTrue(try all().isEmpty)
+        // 退出再打开也还在，过了 7 天就没有了
+        flow.trash = DiscardedWorkouts(file: file)
+        let item = try XCTUnwrap(flow.trash.items().first)
+        XCTAssertEqual(flow.trash.items().count, 1)
+        XCTAssertEqual(flow.trash.items(at: Date().addingTimeInterval(6.9 * 86400)).count, 1)
+        XCTAssertTrue(flow.trash.items(at: Date().addingTimeInterval(7.1 * 86400)).isEmpty)
+
+        XCTAssertTrue(flow.trash.restore(item, in: context))
+        let back = try phone(w)
+        XCTAssertEqual(text(bridge.mirror.snapshot(of: back)).map { $0.split(separator: " ").dropFirst().map { $0.split(separator: ":").last.map(String.init) ?? "" } }, text(w.pruned).map { $0.split(separator: " ").dropFirst().map { $0.split(separator: ":").last.map(String.init) ?? "" } })
+        XCTAssertEqual([back.startedAt, back.endedAt], [w.startedAt, w.lastDoneAt])
+        XCTAssertEqual(back.note, "肩有点紧")
+        XCTAssertEqual(back.feeling, 4)
+        XCTAssertEqual(back.source, "app")
+        XCTAssertTrue(flow.trash.items().isEmpty)
+        XCTAssertTrue(DiscardedWorkouts(file: file).items().isEmpty, "文件里也没有了")
+    }
+
+    /// 手表上放弃又找回来：练完的那份先到，晚到的「放弃」不会删掉它；手机上留的那份也不用了
+    func testRestoredOnTheWatch() async throws {
+        let file = "test-trash-\(UUID().uuidString).json", old = flow.trash
+        defer { flow.trash = old; AccountFiles.delete(file) }
+        flow.trash = DiscardedWorkouts(file: file)
+        var w = onWatch(done: 2)
+        let discard = WatchEdit(workoutID: w.id, at: Date(), action: .discard)
+        bridge.begin(WatchStart(workout: w), in: context)
+        bridge.apply(discard, in: context)
+        XCTAssertEqual(flow.trash.items().count, 1)
+        w.endedAt = w.lastDoneAt
+        bridge.receive(w.pruned, in: context)
+        bridge.apply(discard, in: context)
+        XCTAssertEqual(try all().count, 1)
+        XCTAssertEqual(try phone(w).completedSets.count, 2)
+        XCTAssertTrue(flow.trash.items().isEmpty)
+        // 手机上那场还没收完尾，晚到的「放弃」也不算
+        var next = onWatch(done: 2)
+        bridge.begin(WatchStart(workout: next), in: context)
+        next.endedAt = next.lastDoneAt
+        bridge.receive(next.pruned, in: context)
+        bridge.apply(WatchEdit(workoutID: next.id, at: Date(), action: .discard), in: context)
+        let kept = try phone(next)
+        try await wait("没有结束") { kept.endedAt != nil }
+        XCTAssertEqual(try all().count, 2)
+    }
 }

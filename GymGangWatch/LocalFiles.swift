@@ -4,7 +4,7 @@ import Foundation
 enum LocalFiles {
     static let folder: URL = {
         let url = URL.applicationSupportDirectory.appending(path: "Watch")
-        try? FileManager.default.createDirectory(at: url.appending(path: "outbox"), withIntermediateDirectories: true)
+        for name in ["outbox", "discarded"] { try? FileManager.default.createDirectory(at: url.appending(path: name), withIntermediateDirectories: true) }
         return url
     }()
 
