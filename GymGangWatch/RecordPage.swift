@@ -186,9 +186,14 @@ private struct SetPanel: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if isFixing { Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.done).accessibilityLabel(tr("已完成")) }
-                Text(entry.title(of: set)).font(.title3.bold())
-                if let kind = set.values.kindTitle { Text(kind).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).layoutPriority(1) }
-                Text(entry.total(of: set)).font(.caption2).foregroundStyle(Color.ink2)
+                // 英文的「热身第 1 组」长，放不下时省掉「共几组」，第几组要看得见
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        title(of: set)
+                        Text(entry.total(of: set)).font(.caption2).foregroundStyle(Color.ink2)
+                    }
+                    title(of: set, spoken: tr("，") + entry.total(of: set))
+                }
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
                     Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
@@ -207,6 +212,14 @@ private struct SetPanel: View {
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .leading)
         .contentShape(.rect)
+    }
+
+    /// spoken 是省掉没写、只念出来的
+    private func title(of set: WatchSet, spoken: String = "") -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(entry.title(of: set)).font(.title3.bold()).accessibilityLabel(entry.title(of: set) + spoken)
+            if let kind = set.values.kindTitle { Text(kind).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).layoutPriority(1) }
+        }
     }
 
     /// 上次同一序号的正式组
@@ -337,6 +350,7 @@ private struct RestPanel: View {
                     clock(isTight ? 32 : 36)
                     lastDone.layoutPriority(1)
                 }
+                .padding(.top, hasPairRow && isExtraLargeScreen ? 4 : 0) // 右上角是标题「休息」，别挨着
             }
             if !hasPairRow {
                 ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
