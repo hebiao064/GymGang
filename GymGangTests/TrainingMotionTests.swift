@@ -53,6 +53,11 @@ final class TrainingMotionTests: XCTestCase {
         set.reps = 12
         for _ in 0..<250 where !(texts().contains("100") && texts().contains("12")) { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(texts().contains("100") && texts().contains("12"), "\(texts())")
+        // 一帧里连改很多次，中间不停
+        for kg in stride(from: 97.5, through: 45, by: -2.5) { TrainingFlow.setWeight(kg, of: set) }
+        for reps in 3...9 { set.reps = reps }
+        for _ in 0..<250 where !(texts().contains("45") && texts().contains("9")) { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(texts().contains("45") && texts().contains("9"), "\(texts())")
         context.delete(workout)
     }
 

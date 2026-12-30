@@ -505,27 +505,32 @@ struct Stepper2: View {
     }
 }
 
-/// 点一下直接输入的大号重量
+/// 点一下直接输入的大号重量。没在输入时，框里直接是现在的数，不靠变化通知去跟：一帧里连改好几次，通知会漏，读屏就念成旧的数
 private struct BigWeightField: View {
     @Binding var kg: Double
     let size: CGFloat, room: CGFloat
     @Binding var isTyping: Bool
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @State private var text = ""
+    /// 正在输入的字，还没动过是空的
+    @State private var typed: String?
     @FocusState private var focused: Bool
 
+    private var shown: String { focused ? typed ?? unit.number(kg) : unit.number(kg) }
+
     var body: some View {
-        TextField("0", text: $text)
+        TextField("0", text: Binding { shown } set: { new in
+            guard focused, new != shown else { return }
+            typed = new
+            if let value = unit.parse(new) { kg = value }
+        })
             .keyboardType(.decimalPad)
-            .bigNumber(size, room, focused ? text : unit.number(kg), value: unit.fromKg(kg))
+            .bigNumber(size, room, shown, value: unit.fromKg(kg))
             .focused($focused)
             .accessibilityLabel(tr("重量，单位 \(unit.label)"))
-            .onAppear { text = unit.number(kg) }
-            .onChange(of: text) { if focused, let value = unit.parse(text) { kg = value } }
-            .onChange(of: kg) { if !focused { text = unit.number(kg) } }
-            .onChange(of: unit) { text = unit.number(kg) }
+            .onChange(of: unit) { typed = nil }
             .onChange(of: focused) {
-                text = focused && kg == 0 ? "" : unit.number(kg)
+                // 0 不用先删掉
+                typed = focused && kg == 0 ? "" : nil
                 isTyping = focused
             }
     }
@@ -533,22 +538,22 @@ private struct BigWeightField: View {
 private struct BigRepsField: View {
     @Binding var reps: Int
     let size: CGFloat, room: CGFloat
-    @State private var text = ""
+    @State private var typed: String?
     @FocusState private var focused: Bool
 
+    private var shown: String { focused ? typed ?? String(reps) : String(reps) }
+
     var body: some View {
-        TextField("0", text: $text)
+        TextField("0", text: Binding { shown } set: { new in
+            guard focused, new != shown else { return }
+            typed = new
+            if new.isEmpty { reps = 0 } else if let value = Int(new), (0...999).contains(value) { reps = value }
+        })
             .keyboardType(.numberPad)
-            .bigNumber(size, room, focused ? text : String(reps), value: Double(reps))
+            .bigNumber(size, room, shown, value: Double(reps))
             .focused($focused)
             .accessibilityLabel(tr("次数"))
-            .onAppear { text = String(reps) }
-            .onChange(of: text) {
-                guard focused else { return }
-                if text.isEmpty { reps = 0 } else if let v = Int(text), (0...999).contains(v) { reps = v }
-            }
-            .onChange(of: reps) { if !focused { text = String(reps) } }
-            .onChange(of: focused) { text = focused && reps == 0 ? "" : String(reps) }
+            .onChange(of: focused) { typed = focused && reps == 0 ? "" : nil }
     }
 }
 private extension View {
