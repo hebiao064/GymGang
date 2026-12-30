@@ -357,14 +357,14 @@ final class Rebuilt {
 private struct EntrySnapshot {
     private struct Row { let set: SetEntry, values: SetValues, order: Int, isCompleted: Bool, completedAt: Date? }
     private let entry: WorkoutEntry, exercise: Exercise?, name: String, rest: Int, note: String, sets: [Row]
-    /// 每个动作原来的位置和超级组
-    private let places: [(entry: WorkoutEntry, order: Int, supersetID: String)]
+    /// 每个动作原来的位置、超级组和休息。少了一个动作，剩下的可能不再轮着做，休息也跟着变
+    private let places: [(entry: WorkoutEntry, order: Int, supersetID: String, rest: Int)]
 
     init(_ entry: WorkoutEntry, in workout: Workout) {
         self.entry = entry
         (exercise, name, rest, note) = (entry.exercise, entry.exerciseName, entry.restSeconds, entry.note)
         sets = entry.sortedSets.map { Row(set: $0, values: $0.values, order: $0.order, isCompleted: $0.isCompleted, completedAt: $0.completedAt) }
-        places = workout.sortedEntries.map { ($0, $0.order, $0.supersetID) }
+        places = workout.sortedEntries.map { ($0, $0.order, $0.supersetID, $0.restSeconds) }
     }
 
     func restore(in workout: Workout, _ context: ModelContext, _ rebuilt: Rebuilt) -> Bool {
@@ -390,6 +390,7 @@ private struct EntrySnapshot {
         for place in places {
             let entry = rebuilt[place.entry]
             guard entry === target || (entry.modelContext != nil && !entry.isDeleted) else { continue }
+            if entry.supersetID != place.supersetID { entry.restSeconds = place.rest }
             (entry.order, entry.supersetID) = (place.order, place.supersetID)
         }
         // 先保存，新对象的标识才固定
