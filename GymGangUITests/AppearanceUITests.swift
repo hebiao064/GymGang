@@ -43,7 +43,7 @@ final class AppearanceUITests: XCTestCase {
     @MainActor private func row(_ app: XCUIApplication) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH '外观'")).firstMatch }
     @MainActor
     private func openSettings(_ app: XCUIApplication) {
-        app.dock.buttons["我的"].tap()
+        app.dock.buttons["我的"].firstMatch.tap()
         // 上次停在设置里，切回来还在那一页
         if row(app).waitForExistence(timeout: 2) { return }
         XCTAssertTrue(app.buttons["identity"].waitForExistence(timeout: wait))
@@ -71,7 +71,7 @@ final class AppearanceUITests: XCTestCase {
         for (title, isDay) in [("夜间", false), ("日间", true)] {
             choose(title, in: app)
             check(isDay: isDay, "settings-\(title)")
-            app.dock.buttons["训练"].tap()
+            app.dock.buttons["训练"].firstMatch.tap()
             check(isDay: isDay, "today-\(title)")
             openSettings(app)
         }
@@ -80,7 +80,7 @@ final class AppearanceUITests: XCTestCase {
         check(isDay: true, "day-while-system-dark")
         choose("跟随系统", in: app)
         check(isDay: false, "settings-system-dark")
-        app.dock.buttons["训练"].tap()
+        app.dock.buttons["训练"].firstMatch.tap()
         check(isDay: false, "today-system-dark")
         XCUIDevice.shared.appearance = .light
         check(isDay: true, "today-system-light")

@@ -107,7 +107,7 @@ final class FreeWorkoutUITests: XCTestCase {
         tap(app.buttons["finishWorkout"], until: app.staticTexts["todayTitle"])
 
         // 记录里只有做了的：4 组卧推、2 组深蹲
-        tap(app.dock.buttons["我的"], until: app.buttons["identity"])
+        tap(app.dock.buttons["我的"].firstMatch, until: app.buttons["identity"])
         let history = app.buttons["allHistory"]
         for _ in 0..<4 where !(history.exists && history.isHittable) { app.swipeUp() }
         history.tap()

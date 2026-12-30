@@ -165,7 +165,7 @@ final class MomentDetailUITests: XCTestCase {
             snap("cards-\(n)")
         }
         // 点格子中间也进详情
-        let two = try XCTUnwrap(app.buttons.matching(identifier: "momentCard").allElementsBoundByIndex.first { $0.isHittable })
+        let two = try XCTUnwrap(app.buttons.matching(identifier: "momentCard").allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > screen * 0.13 })   // 滑到标题后面的那张点不到
         tap(two, until: exercise(app, "杠铃深蹲"))
         snap("cards-open")
         app.navigationBars["详情"].buttons.firstMatch.tap()
@@ -278,7 +278,7 @@ final class MomentDetailUITests: XCTestCase {
         }
         let moves = try XCTUnwrap((post?["card"] as? [String: Any])?["moves"] as? [[String: Any]])
         XCTAssertEqual(moves.compactMap { $0["superset"] as? Int }, [1, 1])
-        tap(app.dock.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，'")).firstMatch)
+        tap(app.dock.buttons["朋友圈"].firstMatch, until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，'")).firstMatch)
         snap("superset-mine")
     }
 

@@ -1067,14 +1067,14 @@ final class GymGangUITests: XCTestCase {
             app.buttons[title].firstMatch.tap()
         }
         // 上次中途失败时可能停在英文
-        if app.dock.buttons["Profile"].waitForExistence(timeout: 5) { choose("简体中文", settings: "Settings") }
-        XCTAssertTrue(app.dock.buttons["我的"].waitForExistence(timeout: wait))
+        if app.dock.buttons["Profile"].firstMatch.waitForExistence(timeout: 5) { choose("简体中文", settings: "Settings") }
+        XCTAssertTrue(app.dock.buttons["我的"].firstMatch.waitForExistence(timeout: wait))
         choose("English", settings: "设置")
-        XCTAssertTrue(app.dock.buttons["Friends"].waitForExistence(timeout: wait))
-        XCTAssertFalse(app.dock.buttons["朋友"].exists)
+        XCTAssertTrue(app.dock.buttons["Friends"].firstMatch.waitForExistence(timeout: wait))
+        XCTAssertFalse(app.dock.buttons["朋友"].firstMatch.exists)
         snap("english")
         choose("简体中文", settings: "Settings")
-        XCTAssertTrue(app.dock.buttons["朋友"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.dock.buttons["朋友"].firstMatch.waitForExistence(timeout: wait))
     }
 
     /// 英文界面走一遍：开始训练、打勾、完成
@@ -1167,12 +1167,12 @@ final class GymGangUITests: XCTestCase {
         }
         tap(atBottom("设置"), until: app.navigationBars["设置"])
         XCTAssertTrue(atBottom("关于").exists)
-        app.dock.buttons["训练"].tap()
+        app.dock.buttons["训练"].firstMatch.tap()
         // 官方计划最长，拉到底最后一行也在底栏上面
         app.buttons["官方"].firstMatch.tap()
         XCTAssertTrue(atBottom("怎么选计划").exists)
         for tab in ["动作库", "朋友圈", "朋友"] {
-            app.dock.buttons[tab].tap()
+            app.dock.buttons[tab].firstMatch.tap()
             for _ in 0..<3 { app.swipeUp() }
             snap("bottom-\(tab)")
         }
@@ -1198,7 +1198,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '发到广场的，TA 还是能看到'")).firstMatch.exists)
         snap("permissions")
 
-        tap(app.dock.buttons["朋友圈"], until: app.staticTexts["只给朋友看 \(id)"])
+        tap(app.dock.buttons["朋友圈"].firstMatch, until: app.staticTexts["只给朋友看 \(id)"])
         snap("friends-feed")
         app.buttons["compose"].press(forDuration: 1.2)
         let text = app.descendants(matching: .any)["composeText"].firstMatch
@@ -1274,7 +1274,7 @@ final class GymGangUITests: XCTestCase {
         tap(app.navigationBars["编辑模板"].buttons["完成"], until: app.staticTexts["仅自己"])
         snap("only-me")
         // 总开关
-        app.dock.buttons["我的"].tap()
+        app.dock.buttons["我的"].firstMatch.tap()
         let all = app.switches["shareRoutines"].firstMatch
         tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '朋友圈' AND label != '朋友圈'")).firstMatch, until: all)
         XCTAssertEqual(all.value as? String, "1")
@@ -1289,7 +1289,7 @@ final class GymGangUITests: XCTestCase {
         app = launch("-openWorkout", "YES", "-server", Self.server, "-devLogin", friendLogin)
         // 演示数据里有一场没练完的，先放弃，才能开始新的
         discard(app)
-        app.dock.buttons["朋友"].tap()
+        app.dock.buttons["朋友"].firstMatch.tap()
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", me.name)).firstMatch, friendTile = app.buttons.matching(NSPredicate(format: "identifier == 'friendRoutine' AND label BEGINSWITH '腿日'")).firstMatch
         XCTAssertTrue(friendTile.waitForExistence(timeout: wait))
         snap("friends-page")
@@ -1403,13 +1403,13 @@ final class GymGangUITests: XCTestCase {
         tap(shelf(), until: add)
         see(add, "shelf-no-friends")
         add.tap()
-        XCTAssertTrue(app.dock.buttons["朋友"].isSelected)
+        XCTAssertTrue(app.dock.buttons["朋友"].firstMatch.isSelected)
 
         for friend in friends {
             try await me.call("PUT", "/v1/moments/friends/\(friend.id)")
             try await friend.call("POST", "/v1/moments/friends/\(me.id)/accept")
         }
-        tap(app.dock.buttons["训练"], until: app.staticTexts["朋友还没有模板。"])
+        tap(app.dock.buttons["训练"].firstMatch, until: app.staticTexts["朋友还没有模板。"])
         snap("shelf-no-templates")
 
         try await share(friends[0], "上胸", item("bench_press", "杠铃卧推", "barbell"))
@@ -1459,7 +1459,7 @@ final class GymGangUITests: XCTestCase {
         snap("name")
         tap(named.buttons["用这个名字"], until: app.staticTexts["todayTitle"])
 
-        tap(app.dock.buttons["朋友圈"], until: app.staticTexts[words])
+        tap(app.dock.buttons["朋友圈"].firstMatch, until: app.staticTexts[words])
         snap("plaza")
         tap(app.buttons["赞"].firstMatch, until: app.buttons["取消赞"].firstMatch)
         snap("liked")
@@ -1497,7 +1497,7 @@ final class GymGangUITests: XCTestCase {
     func testFinishWithNewRecord() {
         let app = launch("-openWorkout", "YES", "-left", "0", "-record", "YES")
         let end = app.buttons["结束训练"].firstMatch, text = app.descendants(matching: .any).matching(identifier: "momentText").firstMatch
-        let record = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '新纪录' AND label CONTAINS '77.5'")).firstMatch
+        let record = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '新纪录' AND label CONTAINS '77.5'")).firstMatch
         XCTAssertTrue(end.waitForExistence(timeout: wait))
         end.tap()
         XCTAssertTrue(app.buttons["finishWorkout"].waitForExistence(timeout: wait))

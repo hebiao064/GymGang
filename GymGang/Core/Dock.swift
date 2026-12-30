@@ -27,6 +27,7 @@ struct Dock: View {
             MicKey(size: Self.height - 1)
                 .opacity(VoiceLogger.shared.isQuiet ? 1 : 0.35)
                 .disabled(!VoiceLogger.shared.isQuiet)
+                .accessibilityHidden(!VoiceLogger.shared.isQuiet)   // 对话框里也有「说话」，不念两个
                 .background(Color.page, in: .circle)   // 变淡时不透出后面的字
         }
         .padding(.horizontal, 16)
