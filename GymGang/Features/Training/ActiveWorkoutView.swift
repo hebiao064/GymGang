@@ -40,6 +40,7 @@ private struct TrainingView: View {
     /// 整页放得下，不用滚动
     @State private var fits = false
     @State private var editing = false
+    @State private var bottomInset: CGFloat = 34
     /// 正在直接输入重量、打开了选刻度的面板、正在自己填刻度
     @State private var typesWeight = false
     @State private var picksStep = false
@@ -51,7 +52,7 @@ private struct TrainingView: View {
     @State private var unpairedAt = Date.distantPast
 
     private enum Sheet: Identifiable {
-        case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
+        case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject), plates(WorkoutEntry, Double)
         /// 都算同一个弹窗：从「全部动作」点进设置时原地换内容，不用先收起来再开一个
         var id: Int { 0 }
     }
@@ -82,8 +83,8 @@ private struct TrainingView: View {
             header
             GeometryReader { geo in
                 ScrollView {
-                    content(page, isShort: geo.size.height < 500, width: geo.size.width)
-                        .padding(.horizontal, isSetPage(page) ? 0 : 20)
+                    content(page, size: CGSize(width: geo.size.width - 40, height: geo.size.height))
+                        .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .topLeading)
                         .answersTouchesAtOnce(fits)
                 }
@@ -131,6 +132,11 @@ private struct TrainingView: View {
                 .announcesScreen(isSwapped)
             case let .demo(exercise, subject):
                 ExerciseMotionSheet(exercise: exercise, subject: subject)
+            case let .plates(entry, kg):
+                NavigationStack {
+                    PlateCalculatorView(equipment: entry.exercise?.equipment ?? .barbell, weights: entry.sortedSets.map(\.weightKg), initial: kg)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("关闭")) { self.sheet = nil } } }
+                }
             }
         }
     }
@@ -139,39 +145,41 @@ private struct TrainingView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            IconButton(tr("最小化"), "chevron.down") { session.presented = nil }.frame(width: 64)
+            Button { session.presented = nil } label: { RoundKey(symbol: "chevron.down") }.accessibilityLabel(tr("最小化")).frame(width: 70, alignment: .leading)
             Button { sheet = .more } label: {
-                HStack(spacing: 10) {
-                    Text(workout.displayName).foregroundStyle(Color.ink2).lineLimit(1)
+                HStack(spacing: 11) {
+                    Text(workout.displayName).lineLimit(1).minimumScaleFactor(0.8)
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        Text(durationText(workout.duration)).font(.din(17)).fixedSize()
+                        Text(durationText(workout.duration)).monospacedDigit().fixedSize()
                     }
                 }
-                .font(.subheadline)
+                .sized(16, .semibold, as: .callout)
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(.rect)
             }
             .accessibilityLabel(tr("\(workout.displayName)，训练时长 \(durationText(workout.duration))"))
             .accessibilityHint(tr("更多"))
-            Button(action: end) { Text(tr("结束")).font(.subheadline).frame(width: 64, height: 48).contentShape(.rect) }
+            Button(action: end) { Text(tr("结束")).sized(16, .semibold, as: .callout).foregroundStyle(Color.link).frame(width: 70, height: 48, alignment: .trailing).contentShape(.rect) }
                 .accessibilityLabel(tr("完成训练"))
         }
         .buttonStyle(.plain)
         .foregroundStyle(Color.ink)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 58)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     // MARK: - 中间
 
-    @ViewBuilder private func content(_ page: Page, isShort: Bool, width: CGFloat) -> some View {
+    @ViewBuilder private func content(_ page: Page, size: CGSize) -> some View {
+        let isShort = size.height < 500, width = size.width
         switch page {
         case .empty:
             VStack(alignment: .leading, spacing: 8) {
-                Text(tr("先选一个动作")).font(.title.weight(.semibold))
-                Text(tr("从动作库里挑，或者按话筒说「加深蹲，4 组 8 个」。")).font(.subheadline).foregroundStyle(Color.ink2)
+                Text(tr("先选一个动作")).sized(31, .bold, as: .title).tracking(-0.6)
+                Text(tr("从动作库里挑，或者按话筒说「加深蹲，4 组 8 个」。")).sized(16, as: .callout).foregroundStyle(Color.ink2)
             }
-            .padding(.top, 32)
+            .padding(.top, 26)
         case .set(let set, let entry):
             SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, nextWarmup: { nextWarmup(entry) }, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
                 select(pick, in: entry)
@@ -179,6 +187,9 @@ private struct TrainingView: View {
                 sheet = .settings(entry)
             } onDemo: {
                 if let exercise = entry.exercise, let subject = MotionSubject(exercise) { sheet = .demo(exercise, subject) }
+            } onPlates: {
+                TrainingKeyboard.hide()
+                sheet = .plates(entry, set.weightKg)
             } onDelete: {
                 delete(set, from: entry)
             } onUncheck: {
@@ -189,30 +200,29 @@ private struct TrainingView: View {
                 .transition(.identity)
                 .onAppear { rested.last = nil }
         case .rest(let step):
-            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested, nextWarmup: { step.map { nextWarmup($0.entry) } ?? SetValues() }) { set in
+            RestPage(step: step, last: lastDone, size: size, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested, nextWarmup: { step.map { nextWarmup($0.entry) } ?? SetValues() }) { set in
                 if let entry = set.entry { select(set, in: entry) }
             } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } } onKind: { if let step { change(step.set, to: $0) } } onWarmup: { if let step { addWarmup(to: step.entry) } }
                 .transition(.identity)
                 .onAppear { rested.last = lastDone?.persistentModelID }
         case .entryDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
-                Text(entry.title).font(.body).foregroundStyle(Color.ink2).padding(.top, 10)
-                Text(tr("做完了")).font(.largeTitle.weight(.semibold))
-                ExerciseFigure(entry.exercise, width: 220, height: isShort ? 130 : 190).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, 16)
-                SetCells(entry: entry, current: nil, isFixing: false, from: justDone) { select($0, in: entry) }.padding(.top, 12)
+                SetStage(title: entry.title, headline: tr("做完了"), detail: TrainingFlow.total(entry), exercise: entry.exercise, isShort: isShort).frame(height: isShort ? 150 : 210).padding(.top, isShort ? 2 : 7)
+                SetStations(entry: entry, current: nil, isFixing: false, width: width, from: justDone) { select($0, in: entry) }.padding(.top, 13)
             }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         case .allDone(let entry):
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("都做完了")).font(.largeTitle.weight(.semibold)).padding(.top, isShort ? 4 : 14).accessibilityAddTraits(.isHeader)
-                Text(tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组")).foregroundStyle(Color.ink2).padding(.top, 2)
-                SetDots(groups: SetDots.groups(workout), size: 12, spacing: 5).padding(.top, 14)
-                ExerciseFigure(entry.exercise, width: 220, height: isShort ? 110 : 180).frame(maxWidth: .infinity).background { BigPlate().scaleEffect(1.3).opacity(0.5) }.padding(.vertical, isShort ? 10 : 18)
+                SetStage(title: workout.displayName, headline: tr("都做完了"), detail: tr("\((workout.entries ?? []).count) 个动作，\(workout.completedSets.count) 组"), exercise: entry.exercise, rail: SetDots.groups(workout), isShort: isShort).frame(height: isShort ? 150 : 210).padding(.top, isShort ? 2 : 7)
+                SetStations(entry: entry, current: nil, isFixing: false, width: width, from: justDone) { select($0, in: entry) }.padding(.top, 13)
                 HStack(spacing: 12) {
-                    Text(entry.title).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2).minimumScaleFactor(0.8)
+                    Text(entry.title).sized(16, .semibold, as: .callout).lineLimit(2).minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                     SetCountKey(entry: entry) { changeSets($0, of: entry) }
                 }
-                SetCells(entry: entry, current: nil, isFixing: false, from: justDone) { select($0, in: entry) }.padding(.top, 10).padding(.bottom, 8)
+                .frame(minHeight: 60)
+                .overlay(alignment: .top) { Color.hairline.frame(height: 1) }
+                .padding(.top, 6)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
@@ -221,7 +231,7 @@ private struct TrainingView: View {
     // MARK: - 底部
 
     private func bottomBar(_ page: Page) -> some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 14) {
             if let exercise = stepExercise(page) {
                 StepPanel(exercise: exercise, unit: unit, isTyping: editing, isCustom: Binding { typesStep } set: {
                     typesStep = $0
@@ -235,7 +245,7 @@ private struct TrainingView: View {
                     Spacer()
                     KeyboardConfirm().buttonStyle(.pill(on: true))
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 8)
             } else {
                 if !(workout.entries ?? []).isEmpty {
@@ -244,18 +254,20 @@ private struct TrainingView: View {
                     } onUnpair: { unpair($0) } onSettings: { sheet = .settings($0) } onAll: { sheet = .all }
                 }
                 // 「结束训练」不放在「完成」「跳过休息」的位置：做完最后一组顺手再点一下，不能把训练结束了
-                if case .allDone = page { Button(tr("结束训练")) { unlessJustDone(end) }.buttonStyle(MainButtonStyle(workout.isFree ? .quiet : .main)).padding(.horizontal, 14) }
-                HStack(spacing: 10) {
+                if case .allDone = page { Button(tr("结束训练")) { unlessJustDone(end) }.buttonStyle(MainButtonStyle(workout.isFree ? .quiet : .main)).padding(.horizontal, 20) }
+                HStack(spacing: 12) {
                     mainButton(page)
-                    MicKey(size: 56)
+                    MicKey(size: 62)
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 20)
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.top, 9)
+        // 有横条的手机下面本来就空着一截
+        .padding(.bottom, bottomInset > 0 ? 5 : 12)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
         .background { if stepExercise(page) != nil { StepPanel.Backdrop() } }
-        .background(isSetPage(page) ? Color.tray : .page)
+        .background(Color.page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .animation(.snappy(duration: 0.2), value: picksStep)
     }
@@ -265,8 +277,6 @@ private struct TrainingView: View {
         guard typesWeight || picksStep, case .set(_, let entry) = page else { return nil }
         return entry.exercise
     }
-
-    private func isSetPage(_ page: Page) -> Bool { if case .set = page { true } else { false } }
 
     // MARK: - 换动作
 
@@ -357,22 +367,22 @@ private struct TrainingView: View {
 
     @ViewBuilder private func mainButton(_ page: Page) -> some View {
         switch page {
-        case .empty: Button(tr("添加动作")) { sheet = .pick }.buttonStyle(.main)
-        case .rest: Button(tr("跳过休息")) { timer.stop() }.buttonStyle(.quiet)
-        case .entryDone(let entry): Button(tr("再加一组")) { WorkoutService.addSet(to: entry, in: context) }.buttonStyle(.main)
-        case .allDone: Button { unlessJustDone { sheet = .pick } } label: { Label(tr("加动作"), systemImage: "plus") }.buttonStyle(MainButtonStyle(workout.isFree ? .main : .quiet))
+        case .empty: Button(tr("添加动作")) { sheet = .pick }.buttonStyle(MainButtonStyle(height: 62))
+        case .rest: Button(tr("跳过休息")) { timer.stop() }.buttonStyle(MainButtonStyle(height: 62))
+        case .entryDone(let entry): Button(tr("再加一组")) { WorkoutService.addSet(to: entry, in: context) }.buttonStyle(MainButtonStyle(height: 62))
+        case .allDone: Button { unlessJustDone { sheet = .pick } } label: { Label(tr("加动作"), systemImage: "plus") }.buttonStyle(MainButtonStyle(workout.isFree ? .main : .quiet, height: 62))
         case .set(let set, _) where set === fixing:
             Button(tr("改好了")) {
                 fixing = nil
                 try? context.save()
             }
-            .buttonStyle(.main)
+            .buttonStyle(MainButtonStyle(height: 62))
         case .set(let set, let entry) where entry.mode == .duration:
             let running = SetStopwatch.shared.set === set
-            Button(running ? tr("停") : tr("开始计时")) { toggleStopwatch(set) }.buttonStyle(.main)
+            Button(running ? tr("停") : tr("开始计时")) { toggleStopwatch(set) }.buttonStyle(MainButtonStyle(height: 62))
         case .set(let set, let entry):
             Button { complete(set) } label: { Label(tr("完成"), systemImage: "checkmark") }
-                .buttonStyle(.go)
+                .buttonStyle(MainButtonStyle(.done, height: 62))
                 .disabled(!set.values.isFilled(entry.mode))
                 .accessibilityLabel(tr("完成这一组"))
         }

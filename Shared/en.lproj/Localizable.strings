@@ -1233,6 +1233,9 @@
 "组数" = "Sets";
 "组类型" = "Set type";
 "组间休息" = "Rest between sets";
+"当前组" = "Now";
+"−15 秒" = "−15 s";
+"+15 秒" = "+15 s";
 "细分" = "Focus area";
 "绑定 Google" = "Link Google";
 "结束" = "End";
@@ -1951,7 +1954,6 @@
 "多 5 秒" = "5 seconds more";
 "直接记上" = "Log it";
 "在改" = "Editing";
-"现在" = "Now";
 "，已完成" = ", done";
 "接下来换动作" = "Next exercise";
 "接下来" = "Next";

@@ -39,7 +39,7 @@ final class TrainingMotionTests: XCTestCase {
             @State var types = false
             @State var picks = false
             var body: some View {
-                SetPage(set: set, entry: entry, isFixing: false, isShort: false, width: 440, previous: nil, superset: [], rested: Rested(), nextWarmup: { SetValues() }, typesWeight: $types, picksStep: $picks) { _ in } onSettings: {} onDemo: {} onDelete: {} onUncheck: {} onUnit: {} onSets: { _ in } onKind: { _ in } onWarmup: {}
+                SetPage(set: set, entry: entry, isFixing: false, isShort: false, width: 440, previous: nil, superset: [], rested: Rested(), nextWarmup: { SetValues() }, typesWeight: $types, picksStep: $picks) { _ in } onSettings: {} onDemo: {} onPlates: {} onDelete: {} onUncheck: {} onUnit: {} onSets: { _ in } onKind: { _ in } onWarmup: {}
             }
         }
         try await show(Page(set: set, entry: entry))
