@@ -15,17 +15,7 @@ enum SpokenSetWriter {
         let latest = entries.compactMap { entry in sets(entry, done: true).compactMap(\.completedAt).max().map { (entry, $0) } }.max { $0.1 < $1.1 }?.0
         guard let latest, let index = entries.firstIndex(where: { $0 === latest }) else { return entries.first(where: isPending) ?? entries.first }
         let group = latest.supersetID.isEmpty ? [latest] : entries.filter { $0.supersetID == latest.supersetID }
-        func after(_ entry: WorkoutEntry) -> [WorkoutEntry] { group.firstIndex { $0 === entry }.map { Array(group[($0 + 1)...] + group[...$0]) } ?? group }
-        // 热身不占一轮：先把热身轮完，再接着轮正式组。不然插进一组热身，后面两个动作就错开了
-        let done = group.flatMap { sets($0, done: true) }.filter { $0.completedAt != nil }
-        if group.count > 1, TrainingFlow.lastDone(done)?.kind == .warmup {
-            if let next = after(latest).first(where: { TrainingFlow.pending($0)?.kind == .warmup }) { return next }
-            if let work = TrainingFlow.lastDone(done.filter { $0.kind != .warmup })?.entry { if let next = after(work).first(where: isPending) { return next } }
-            // 还没做过正式组，从第一个动作开始
-            else if let first = group.first(where: isPending) { return first }
-        }
-        // 从刚做的那个往后轮。半路才组成一组的，两边做过的组数不一样，不能按谁做得少来挑
-        if let next = after(latest).first(where: isPending) { return next }
+        if let next = SupersetRule.next(group.map(TrainingFlow.member)) { return group[next] }
         return (entries[index...] + entries[..<index]).first(where: isPending) ?? latest
     }
 

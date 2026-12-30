@@ -31,6 +31,15 @@ final class TrainingEngine {
     private(set) var timing: Timing?
     /// 正在改的、已经做完的一组。和手机一样直接改数值：勾还在，休息照走，接下来做哪一组也不变
     private(set) var fixing: String?
+    /// 这次休息里刚组成的超级组，点错了可以马上拆开
+    var justPaired: Bool {
+        guard let paired, paired.rest == rest?.start, let entry = workout?.entry(paired.entry) else { return false }
+        return entry.superset == paired.id && workout?.supersets.contains(paired.id) == true
+    }
+    /// entry 是刚加进来的那个，before 是组成以前接下来要做的
+    private var paired: (id: String, entry: String, before: WatchTarget?, rest: Date)?
+    /// 什么时候说的不轮着做了，这次休息就不再问
+    private var declinedAt = Date.distantPast
     /// 正在看完成页
     var isFinishing = false
     /// 刚点了「结束并分享」的训练，在首页说一声谁来发
@@ -82,6 +91,10 @@ final class TrainingEngine {
         if invited { followUntil = Date().addingTimeInterval(60) }
         guard workout == nil, let phone = store.phoneWorkout else { return }
         begin(rebased(phone))
+        // 练到一半才接过来的，从手机上接下来要做的那个开始
+        guard let next = phoneTarget else { return }
+        target = next
+        save(now: true)
     }
 
     private func begin(_ new: WatchWorkout) {
@@ -191,6 +204,63 @@ final class TrainingEngine {
     func addExercise(_ exercise: WatchExercise) {
         guard let id = workout?.add(exercise) else { return }
         select(entry: id)
+    }
+
+    // MARK: - 超级组
+
+    /// 旧版手机不认识手表组成的超级组：跟着它练时不问
+    private var canGroup: Bool { workout.map { !$0.isFromPhone || store.live?.canGroup == true } ?? false }
+    /// 休息页上问要不要一起轮着做的动作
+    var partner: WatchEntry? { canGroup ? workout?.partner(declinedAt: declinedAt)?.partner : nil }
+    /// 正在做的动作；另一个动作能和它轮着做时才有
+    func current(pairingWith id: String) -> WatchEntry? {
+        guard canGroup, let workout, let entry, let other = workout.entry(id), entry.id != id, entry.pending != nil, other.pending != nil, !other.isSkipped,
+              !workout.mates(entry).contains(where: { $0.id == id }) else { return nil }
+        return entry
+    }
+
+    /// 休息页：和换过来之前的那个轮着做，接下来就做它
+    func pairWithPartner() {
+        guard canGroup, let pair = workout?.partner(declinedAt: declinedAt) else { return }
+        self.pair(pair.last, with: pair.partner.id, next: pair.partner.id)
+    }
+    /// 动作列表：现在这个不换，接着轮到它
+    func pairWithCurrent(_ id: String) {
+        guard let entry = current(pairingWith: id) else { return }
+        pair(entry, with: id, next: entry.id)
+    }
+
+    /// entry 已经在轮的，再加进来一个
+    private func pair(_ entry: WatchEntry, with other: String, next: String) {
+        guard var w = workout else { return }
+        let mates = Set(w.mates(entry).map(\.id) + [entry.id, other]), members = w.entries.filter { mates.contains($0.id) }, id = UUID().uuidString, before = target
+        w.group(members.map(\.id), as: id)
+        workout = w
+        if target?.entry != next { target = WatchTarget(entry: next, set: w.entry(next)?.pending?.id) }
+        paired = rest.map { (id, other, before, $0.start) }
+        if w.isFromPhone { store.submit(.group(.init(id: id, members: members.map { .init(entry: $0.id, exercise: $0.key) }, next: next)), for: w.id, soon: true) }
+        play(.click)
+        save(now: true)
+    }
+
+    /// 和它轮着做的有几个，算上它自己；不能拆的为 0
+    func supersetCount(_ id: String) -> Int { canGroup ? workout.flatMap { w in w.entry(id).map { w.mates($0).count } } ?? 0 : 0 }
+
+    /// 不轮着做了。两个的整组拆开，三个以上的只移出这一个，还是接着做现在这组
+    func leaveSuperset(_ id: String) {
+        guard supersetCount(id) > 0, var w = workout, let superset = w.entry(id)?.superset else { return }
+        w.leave(id) { store.library.exercise($0)?.rest }
+        workout = w
+        declinedAt = Date()
+        if w.isFromPhone { store.submit(.leave(.init(id: superset, entry: id, next: target?.entry)), for: w.id, soon: true) }
+        play(.click)
+        save(now: true)
+    }
+    /// 休息页：刚组成就点了拆开，多半是点错了，接下来做什么也退回去
+    func undoPairing() {
+        guard justPaired, let paired else { return }
+        if let before = paired.before, before.set.flatMap({ workout?.set($0) })?.isDone == false { target = before }
+        leaveSuperset(paired.entry)
     }
 
     private func moveOn(from id: String) {
@@ -380,6 +450,13 @@ final class TrainingEngine {
         return result
     }
 
+    /// 手机上接下来要做的那一组。旧版手机不说，按刚做完的那组往后推
+    private var phoneTarget: WatchTarget? {
+        guard let workout else { return nil }
+        if let entry = workout.entry(store.live?.next), let set = entry.pending { return WatchTarget(entry: entry.id, set: set.id) }
+        return workout.lastDoneEntry.flatMap { workout.next(after: $0) }
+    }
+
     private func phoneChanged() {
         guard let old = workout else {
             if Date() < followUntil { followPhone() }
@@ -406,6 +483,14 @@ final class TrainingEngine {
            let e = new.entryIndex(ofSet: latest.id) {
             target = new.next(after: new.entries[e].id) ?? WatchTarget(entry: new.entries[e].id, set: nil)
             startRest(after: latest.id, at: latest.doneAt ?? Date())
+        } else if timing == nil, new.entries.contains(where: { e in old.entry(e.id).map { $0.superset != e.superset } ?? false }) {
+            // 手机上刚组成或拆开超级组：接下来做哪个跟着手机。拆开的，这次休息也不再问
+            if new.supersets.count < old.supersets.count { declinedAt = Date() }
+            if let next = phoneTarget { target = next }
+        }
+        // 手机上在这组前面插了一组热身：先做它
+        if timing == nil, let now = target?.set, let e = new.entryIndex(ofSet: now), let first = new.entries[e].pending, first.id != now, old.set(first.id) == nil {
+            target = WatchTarget(entry: new.entries[e].id, set: first.id)
         }
         let isValid = target?.set.map { new.set($0)?.isDone == false } ?? false
         if !isValid, timing == nil { target = new.next(after: target?.entry) ?? new.entries.last.map { WatchTarget(entry: $0.id, set: nil) } }
@@ -440,7 +525,7 @@ final class TrainingEngine {
     #if DEBUG
     func loadDemo(_ workout: WatchWorkout, resting: Bool) {
         self.workout = workout
-        target = workout.next(after: nil)
+        target = workout.next(after: workout.lastDoneEntry)
         if resting { rest = Rest(start: Date().addingTimeInterval(-20), end: Date().addingTimeInterval(70)) }
     }
     func loadDemo(fixing id: String?) { fixing = id }

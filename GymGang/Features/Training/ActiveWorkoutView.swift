@@ -47,8 +47,6 @@ private struct TrainingView: View {
     @State private var nothingDone = false
     @State private var asksEnd = false
     @State private var rested = Rested()
-    /// 什么时候说的不轮着做了
-    @State private var unpairedAt = Date.distantPast
 
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
@@ -281,10 +279,7 @@ private struct TrainingView: View {
         retitleRest()
     }
     /// 锁屏和通知上写的「接下来」也跟着换；没有要做的了就不用再休息
-    private func retitleRest() {
-        if TrainingFlow.isAllDone(workout) { return timer.stop() }
-        if timer.current != nil, let step = TrainingFlow.next(in: workout) { timer.retitle(step.entry.title, next: TrainingFlow.position(step)) } else { LiveActivityController.refresh(timer.current) }
-    }
+    private func retitleRest() { TrainingFlow.retitle(timer, in: workout) }
 
     /// 加一组照抄最后一组，减一组只减没做的
     private func changeSets(_ up: Bool, of entry: WorkoutEntry) {
@@ -326,12 +321,7 @@ private struct TrainingView: View {
     }
 
     /// 刚从一个没做完的动作换过来做了一组，多半是想两个轮着做。刚说了不轮着做，就不再问
-    private var partner: WorkoutEntry? {
-        guard (lastDone?.completedAt ?? .distantPast) > unpairedAt else { return nil }
-        let recent = workout.completedSets.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }.prefix(2).compactMap(\.entry)
-        guard recent.count == 2, recent[0] !== recent[1], recent.allSatisfy({ $0.supersetID.isEmpty && TrainingFlow.pending($0) != nil }) else { return nil }
-        return recent[1]
-    }
+    private var partner: WorkoutEntry? { TrainingFlow.partner(in: workout) }
     /// 两个动作轮着做：一个一组，练完一轮再休息。已经在轮的再加进来一个
     private func pair(_ a: WorkoutEntry, _ b: WorkoutEntry, next: WorkoutEntry) {
         let members = workout.sortedEntries.filter { $0 === a || $0 === b || !a.supersetID.isEmpty && $0.supersetID == a.supersetID }
@@ -350,7 +340,7 @@ private struct TrainingView: View {
             WorkoutService.leaveSuperset(entry, in: workout)
             VoiceLogger.shared.choose(now)
         }
-        unpairedAt = Date()
+        VoiceLogger.shared.unpairedAt = Date()
         try? context.save()
         retitleRest()
     }

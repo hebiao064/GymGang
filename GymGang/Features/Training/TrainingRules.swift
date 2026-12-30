@@ -45,32 +45,6 @@ enum WarmupPlan {
     static func stepKg(_ unit: WeightUnit) -> Double { unit == .lb ? unit.toKg(5) : 2.5 }
 }
 
-enum SupersetRule {
-    struct Progress {
-        var done: Int
-        var total: Int
-    }
-
-    /// 刚做完一组后，这一轮是否所有动作都做到了。组数少的动作做完就不再等它。
-    static func roundFinished(current: Progress, others: [Progress]) -> Bool {
-        others.allSatisfy { $0.done >= min(current.done, $0.total) }
-    }
-
-    /// 真的是超级组的编号；只剩一个动作的不算。编号只用来认谁和谁一组，不给人看，看得到的都只叫「超级组」
-    static func valid(_ ids: [String]) -> Set<String> { Set(ids.filter { id in !id.isEmpty && ids.count { $0 == id } > 1 }) }
-
-    /// 读屏念的，带上成员：「超级组，杠铃卧推和哑铃侧平举」
-    static func spoken(_ members: [String]) -> String { tr("超级组，\(members.formatted(.list(type: .and).locale(.app)))") }
-
-    /// 新的排列顺序：把同组动作集中到组内第一个动作之后，其余相对顺序不变
-    static func gathered(_ ids: [String], group: String) -> [Int] {
-        let members = ids.indices.filter { ids[$0] == group }
-        guard let first = members.first, !group.isEmpty else { return Array(ids.indices) }
-        let others = ids.indices.filter { ids[$0] != group }
-        return others.filter { $0 < first } + members + others.filter { $0 > first }
-    }
-}
-
 /// 一项个人纪录
 struct WorkoutPR: Equatable {
     enum Kind: String { case weight, oneRepMax, addedWeight, assist, reps, duration, distance }

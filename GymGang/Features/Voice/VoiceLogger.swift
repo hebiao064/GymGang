@@ -695,6 +695,8 @@ final class VoiceLogger {
         return focus.entry
     }
     func choose(_ entry: WorkoutEntry?) { focus = entry.map { ($0, Date()) } }
+    /// 什么时候说的不轮着做了，在手表上说的也算
+    var unpairedAt = Date.distantPast
 
     private var runner: VoiceActionRunner? {
         guard let workout, let context = container?.mainContext else { return nil }

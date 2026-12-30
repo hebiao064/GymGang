@@ -182,22 +182,25 @@ private struct SetPanel: View {
     }
 
     private func header(_ mode: WatchMode, minHeight: CGFloat) -> some View {
-        let superset = training.workout?.supersetLetters[entry.superset]
-        let last = previous(mode), position = entry.position(of: set)
+        let last = previous(mode)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if isFixing { Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.done).accessibilityLabel(tr("已完成")) }
-                Text(position.title).font(.title3.bold())
-                Text(position.total).font(.caption2).foregroundStyle(Color.ink2)
+                // 英文的「热身第 1 组」长，放不下时省掉「共几组」，第几组要看得见
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        title(of: set)
+                        Text(entry.total(of: set)).font(.caption2).foregroundStyle(Color.ink2)
+                    }
+                    title(of: set, spoken: tr("，") + entry.total(of: set))
+                }
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
                     Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
                 }
             }
             HStack(spacing: 4) {
-                if let superset {
-                    Text(superset).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).accessibilityLabel(tr("超级组 \(superset)"))
-                }
+                SupersetMark(entry: entry)
                 Text(entry.displayName)
                 if let last { Text(tr("上次 \(last)")).foregroundStyle(Color.ink2).layoutPriority(1) }
                 Spacer(minLength: 0)
@@ -211,11 +214,30 @@ private struct SetPanel: View {
         .contentShape(.rect)
     }
 
+    /// spoken 是省掉没写、只念出来的
+    private func title(of set: WatchSet, spoken: String = "") -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(entry.title(of: set)).font(.title3.bold()).accessibilityLabel(entry.title(of: set) + spoken)
+            if let kind = set.values.kindTitle { Text(kind).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).layoutPriority(1) }
+        }
+    }
+
     /// 上次同一序号的正式组
     private func previous(_ mode: WatchMode) -> String? {
         guard !set.values.isWarmup, let last = store.library.exercise(entry.key)?.last, !last.isEmpty else { return nil }
         let index = entry.sets.prefix { $0.id != set.id }.filter { !$0.values.isWarmup }.count
         return index < last.count ? last[index].text(mode, unit: store.unit) : nil
+    }
+}
+
+/// 动作名前面的双箭头：和别的动作轮着做
+private struct SupersetMark: View {
+    @Environment(TrainingEngine.self) private var training
+    let entry: WatchEntry
+    var body: some View {
+        if let mates = training.workout?.mates(entry), !mates.isEmpty {
+            Image(systemName: "arrow.left.arrow.right").imageScale(.small).fontWeight(.bold).foregroundStyle(Color.brand).accessibilityLabel(SupersetRule.spoken(mates.map(\.displayName)))
+        }
     }
 }
 
@@ -311,32 +333,53 @@ private struct RestPanel: View {
     @Environment(PhoneStore.self) private var store
     @Environment(TrainingEngine.self) private var training
     let rest: TrainingEngine.Rest
+    /// 多了「轮着做」这一行：收起进度条，倒计时和刚做完的那一组排在一起
+    private var hasPairRow: Bool { training.partner != nil || training.justPaired }
+    /// 45 毫米以下再紧一点，「接下来」也并成一行
+    private var isTight: Bool { hasPairRow && !isExtraLargeScreen }
+    private var isStacked: Bool { isLargeScreen && !hasPairRow }
 
     var body: some View {
         VStack(spacing: 4) {
             // 小表盘少一行的位置，倒计时和刚做完的那一组排在一起
-            if isLargeScreen {
+            if isStacked {
                 lastDone
                 clock(44)
             } else {
                 HStack(spacing: 5) {
-                    clock(36)
+                    clock(isTight ? 32 : 36)
                     lastDone.layoutPriority(1)
                 }
+                .padding(.top, hasPairRow && isExtraLargeScreen ? 4 : 0) // 右上角是标题「休息」，别挨着
             }
-            ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
-                .tint(.brand)
-                .accessibilityHidden(true)
+            if !hasPairRow {
+                ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                    .tint(.brand)
+                    .accessibilityHidden(true)
+            }
             if let entry = training.entry, let set = training.set {
-                let position = entry.position(of: set)
+                let what = "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))"
                 VStack(spacing: 0) {
-                    Text(tr("接下来\(position.title)，\(position.total)")).font(.caption.weight(.semibold))
-                    Text(verbatim: "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))").font(.caption2).foregroundStyle(Color.ink2)
+                    if !isTight { Text(tr("接下来\(entry.title(of: set))，\(entry.total(of: set))")).font(.caption.weight(.semibold)) }
+                    HStack(spacing: 4) {
+                        SupersetMark(entry: entry)
+                        // 英文放不下时先省掉「接下来」，重量要看得见
+                        if isTight {
+                            ViewThatFits(in: .horizontal) {
+                                Text(tr("接下来\(what)"))
+                                Text(what).accessibilityLabel(tr("接下来\(what)"))
+                            }
+                            .foregroundStyle(Color.ink2)
+                        } else { Text(what).foregroundStyle(Color.ink2) }
+                    }
+                    .font(.caption2)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
             }
-            Spacer(minLength: 0)
+            if !isTight { Spacer(minLength: 0) }
+            superset
             HStack(spacing: 5) {
                 button("−15", label: tr("减少 15 秒")) { training.adjustRest(-15) }
                 button(tr("跳过"), label: tr("跳过休息"), prominent: true) { training.stopRest() }
@@ -344,6 +387,34 @@ private struct RestPanel: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// 换了动作做完一组：问要不要两个轮着做。点了就在原地标上「超级组」，点错了能马上拆开
+    @ViewBuilder private var superset: some View {
+        if let partner = training.partner {
+            Button { training.pairWithPartner() } label: {
+                Label(tr("和\(partner.displayName)轮着做"), systemImage: "arrow.left.arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: isTight ? 36 : 44)
+                    .background(Color.pale, in: .rect(cornerRadius: 12))
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else if training.justPaired {
+            HStack(spacing: 5) {
+                Text(tr("超级组")).font(.caption.weight(.semibold)).foregroundStyle(Color.brand).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity)
+                    .onAppear { AccessibilityNotification.Announcement(tr("超级组")).post() }
+                Button { training.undoPairing() } label: {
+                    Text(tr("拆开")).font(.caption.weight(.semibold)).fixedSize().padding(.horizontal, isLargeScreen ? 14 : 10).frame(minHeight: isTight ? 36 : 44).background(.quaternary, in: .rect(cornerRadius: 12)).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("拆开超级组"))
+            }
+        }
     }
 
     private func clock(_ size: CGFloat) -> some View {
@@ -364,7 +435,7 @@ private struct RestPanel: View {
         let value = set.values.text(entry.trackingMode, unit: store.unit)
         return Button { training.fix(set.id) } label: {
             Group {
-                if isLargeScreen {
+                if isStacked {
                     Label("\(entry.title(of: set)) \(value)", systemImage: "checkmark").padding(.horizontal, 10).frame(minHeight: 30)
                 } else {
                     VStack(spacing: 0) {
@@ -392,7 +463,7 @@ private struct RestPanel: View {
             Text(title)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(prominent ? Color.onBrand : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: isTight ? 40 : 44)
                 .background(prominent ? AnyShapeStyle(Color.brand) : AnyShapeStyle(.quaternary), in: .capsule)
         }
         .buttonStyle(.plain)
@@ -459,8 +530,17 @@ private struct EntrySetsView: View {
                         if entry.sets.count > 1, let last = entry.sets.last, !last.isDone {
                             Button(tr("减一组"), systemImage: "minus") { training.removeSet(last.id) }
                         }
+                    } header: {
+                        if let total = entry.totalText { Text(total) }
                     }
                     Section {
+                        let count = training.supersetCount(entryID)
+                        if count > 0 {
+                            Button(count > 2 ? tr("移出超级组") : tr("拆开超级组"), systemImage: "arrow.left.arrow.right") {
+                                training.leaveSuperset(entryID)
+                                dismiss()
+                            }
+                        }
                         Button(tr("跳过这个动作"), systemImage: "forward.fill") {
                             training.toggleSkip(entryID)
                             dismiss()
@@ -479,7 +559,7 @@ private struct EntrySetsView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title(of: set)).font(.caption2).foregroundStyle(.secondary)
+                    Text([entry.title(of: set), set.values.kindTitle].compactMap { $0 }.joined(separator: " · ")).font(.caption2).foregroundStyle(.secondary)
                     Text(set.values.text(entry.trackingMode, unit: store.unit)).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 0)

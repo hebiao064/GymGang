@@ -773,6 +773,7 @@
 "把开启同步之前的记录写入「健康」，已经写过的不会重复。" = "Writes entries from before sync was turned on to Apple Health. Entries already written won’t be duplicated.";
 "把训练记录存到云端" = "Save your workouts to the cloud";
 "报告类型" = "Report type";
+"拆开" = "Ungroup";
 "拆开超级组" = "Ungroup superset";
 "拍摄建议" = "Filming tips";
 "拍摄日期" = "Date taken";
@@ -1957,7 +1958,6 @@
 "接下来" = "Next";
 "心得、感受、开始时间、存为模板" = "Notes, how it felt, start time, save as template";
 "共 %@ 组" = "of %@ {1|set|sets}";
-"共 %@ 组热身" = "of %@ warm-up {1|set|sets}";
 "共 %@ 组 · %@" = "of %@ {1|set|sets} · %@";
 "微信" = "WeChat";
 "微信朋友圈" = "WeChat Moments";
