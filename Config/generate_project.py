@@ -8,7 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # 签名用的团队编号、自己的服务器地址和 Google 客户端 ID 不进代码仓库：写在 Config/local.json，格式见 Config/local.example.json。没有这个文件也能在模拟器上编译
 SECRET = ROOT / "Config/local.json"
 TEAMS = json.loads(SECRET.read_text()) if SECRET.exists() else {}
-BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.9.18", "36", "GymGang"
+BUNDLE, TEAM, VERSION, BUILD, NAME = "com.hebiao.gymgang", TEAMS.get("team", ""), "0.9.19", "37", "GymGang"
 LOCAL, NO_WATCH = "--local" in sys.argv, "--no-watch" in sys.argv
 if LOCAL:
     BUNDLE, TEAM = "com.hebiao.gymgang.local", TEAMS.get("personalTeam", "")
@@ -20,7 +20,7 @@ IOS = {"SDKROOT": "iphoneos", "IPHONEOS_DEPLOYMENT_TARGET": "18.0", "TARGETED_DE
 WATCH = {"SDKROOT": "watchos", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "TARGETED_DEVICE_FAMILY": "4", "SUPPORTED_PLATFORMS": "watchos watchsimulator"}
 EXT_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 health = {"INFOPLIST_KEY_NSHealthShareUsageDescription": "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。",
-          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、体重、体脂率和腰围写入「健康」App。"}
+          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、活动热量、体重、体脂率和腰围写入「健康」App。"}
 T = {
  "GymGang": dict(type="application", ext="app", dirs=["GymGang", "Shared"], deps=["GymGangWidgets", "GymGangWatch"], cfg={**IOS, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "CODE_SIGN_ENTITLEMENTS": "Config/App.entitlements",

@@ -5,6 +5,7 @@ import Foundation
 enum AccountConfig {
     /// Google Cloud 里创建的 iOS 客户端 ID，形如 123-abc.apps.googleusercontent.com。留空则不显示 Google 登录
     static let googleClientID = info("GymGangGoogleClientID")
+    static var allowsGoogle: Bool { !googleClientID.isEmpty && StoreRegion.allowsGoogle }
     #if LOCAL_BUILD
     /// 免费的个人团队不能用 Apple 登录
     static let allowsApple = false
@@ -20,11 +21,13 @@ enum AccountConfig {
         URL(string: info("GymGangServer")).flatMap { $0.scheme == "https" ? $0 : nil }
         #endif
     }()
-    static var isAvailable: Bool { server != nil && (allowsApple || allowsDevLogin || !googleClientID.isEmpty) }
+    static var isAvailable: Bool { server != nil && (allowsApple || allowsDevLogin || allowsGoogle) }
 
     /// 由服务器提供，内容在 Server/src/pages.ts
     static var privacyPolicy: URL? { page("privacy") }
     static var terms: URL? { page("terms") }
+    /// 联系方式也由服务器提供，App 里不写
+    static var support: URL? { page("support") }
     private static func page(_ name: String) -> URL? {
         server?.appending(path: name).appending(queryItems: [URLQueryItem(name: "lang", value: AppLanguage.current == .zh ? "zh" : "en")])
     }

@@ -156,3 +156,22 @@ test("隐私政策和用户协议：两种语言、联系方式会转义", async
   assert.equal((await p.call("POST", "/privacy")).status, 405);
   await p.close();
 });
+
+test("技术支持页：打开就看得到邮箱、怎么注销和两份说明，不收集东西；没填联系方式也能打开", async () => {
+  const p = await startApp({ contact: "help@example.com" }), none = await startApp();
+  const text = async (app: typeof p, path: string) => { const r = await app.call("GET", path); assert.equal(r.status, 200); return r.body.toString() as string; };
+  const mail = '<a href="mailto:help@example.com">help@example.com</a>';
+  for (const [lang, remove, us] of [["en", "Delete account", "contact us"], ["zh", "注销账号", "联系我们"]]) {
+    const page = await text(p, `/support?lang=${lang}`);
+    for (const part of ["GymGang", mail, remove!, `/privacy?lang=${lang}`, `/terms?lang=${lang}`]) assert.ok(page.includes(part), `${lang} ${part}`);
+    assert.doesNotMatch(page, /<(form|input|script|img)/);
+    for (const name of ["privacy", "terms"]) assert.ok((await text(p, `/${name}?lang=${lang}`)).includes(mail), `${lang} ${name}`);
+    assert.ok((await text(p, `/terms?lang=${lang}`)).includes(`<a href="mailto:help@example.com">${us}</a>`), "正文里也能点开写信");
+    assert.doesNotMatch(await text(none, `/support?lang=${lang}`), /mailto|id="contact"/);
+  }
+  const en = await text(p, "/support?lang=en");
+  assert.doesNotMatch(en.replace("简体中文", ""), /[一-龥]/);
+  assert.ok((await text(p, "/?lang=en")).includes("/support?lang=en"));
+  await p.close();
+  await none.close();
+});

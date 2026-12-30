@@ -11,6 +11,7 @@ struct GymGangApp: App {
     @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var language = AppLanguage.zh
 
     init() {
+        FirstRun.prepare()
         AppLanguage.applyToSystem()
         Database.activate()
         do {
@@ -154,6 +155,7 @@ struct RootView: View {
             DispatchQueue.main.async { field.selectAll(nil) }
         }
         .task { WatchBridge.shared.activate(container: context.container, session: session, restTimer: restTimer) }
+        .task { await StoreRegion.follow() }
         .task {
             startAccount()
             VoiceLogger.shared.home = run

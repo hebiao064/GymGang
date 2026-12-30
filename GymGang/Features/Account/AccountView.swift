@@ -40,12 +40,15 @@ struct AccountView: View {
     }
 
     @Environment(\.colorScheme) private var scheme
+    /// 商店地区变了，这一页跟着变。没用到的不会触发刷新，所以在 body 里读一下
+    @AppStorage(StoreRegion.key) private var region = ""
     @State private var busy: String?
     @State private var failure: String?
     @State private var confirm: Confirm?
     private let store = AccountStore.shared
 
     var body: some View {
+        let _ = region
         PageForm {
             if let profile = store.profile { signedIn(profile) } else { signedOut }
         }
@@ -91,7 +94,10 @@ struct AccountView: View {
 
     @ViewBuilder private var legal: some View {
         let links = [(tr("隐私政策"), AccountConfig.privacyPolicy), (tr("用户协议"), AccountConfig.terms)].compactMap { title, link in link.map { (title, $0) } }
-        if !links.isEmpty { HStack(spacing: 16) { ForEach(links, id: \.0) { Link($0.0, destination: $0.1).font(.footnote) } } }
+        if !links.isEmpty {
+            if store.profile == nil { Text(tr("登录就表示你同意用户协议和隐私政策。")) }
+            HStack(spacing: 16) { ForEach(links, id: \.0) { Link($0.0, destination: $0.1).font(.footnote) } }
+        }
     }
 
     /// 登录按钮。except 里的已经绑定过
@@ -101,7 +107,7 @@ struct AccountView: View {
                 AppleButton(dark: scheme == .dark, isLinking: !except.isEmpty) { run(tr("正在登录")) { try await use(AppleSignIn.credential(nonce: store.challenge())) } }
                     .frame(height: 50).id(scheme)
             }
-            if !except.contains("google"), !AccountConfig.googleClientID.isEmpty {
+            if !except.contains("google"), AccountConfig.allowsGoogle {
                 Button { run(tr("正在登录")) { try await use(GoogleSignIn.credential(nonce: store.challenge())) } } label: {
                     HStack(spacing: 10) {
                         Image("GoogleG").resizable().frame(width: 20, height: 20)
@@ -191,12 +197,17 @@ struct AccountView: View {
     }
     private func message(_ item: Confirm) -> String {
         switch item {
-        case .signOut: tr("手机上的记录会保留，之后的改动不再上传。")
-        case .signOutEverywhere: tr("包括这台在内，所有设备都需要重新登录。手机上的记录会保留。")
+        case .signOut: tr("手机上的记录会保留，之后的改动不再上传。") + onlyGoogle
+        case .signOutEverywhere: tr("包括这台在内，所有设备都需要重新登录。手机上的记录会保留。") + onlyGoogle
         case .delete: tr("账号和云端的全部数据会立即删除，无法恢复。这台手机上的记录会保留。") + (store.profile?.needsApple == true ? tr("需要再用 Apple 确认一次身份。") : "")
         case .turnOff: tr("手机上的内容不受影响。")
         case .unlink(let provider): tr("以后不能再用这个 \(name(provider)) 账号登录。")
         }
+    }
+    /// 换到不能用 Google 登录的地区以后，退出了就登不回来
+    private var onlyGoogle: String {
+        guard !StoreRegion.allowsGoogle, store.profile?.identities.map(\.provider) == ["google"] else { return "" }
+        return tr("你现在的 App Store 地区不能用 Google 登录，退出前请先绑定 Apple，不然登录不回来。")
     }
     private func perform(_ item: Confirm) {
         switch item {

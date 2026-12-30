@@ -140,13 +140,14 @@ extension SyncRecord {
 /// 随账号同步的设置，范围和备份相同。值用属性列表存，类型不会丢
 enum SyncPreferences {
     static func export(optional: Set<SyncKind>, from defaults: UserDefaults = .standard) -> [String: Data] {
-        defaults.dictionaryRepresentation().filter { isIncluded($0.key) && isAllowed($0.key, optional) }
+        defaults.dictionaryRepresentation().filter { isIncluded($0.key) && isAllowed($0.key, optional) && !FirstRun.isGuessed($0.key, in: defaults) }
             .compactMapValues { try? PropertyListSerialization.data(fromPropertyList: [$0], format: .binary, options: 0) }
     }
     static func apply(_ values: [String: Data], to defaults: UserDefaults = .standard) {
         for (key, data) in values where isIncluded(key) {
             guard let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [Any], let value = list.first else { continue }
             defaults.set(value, forKey: key)
+            if key == Pref.unit { FirstRun.unitIsKnown(in: defaults) }
         }
     }
     /// 以前算饮食目标时用的体重可能来自「健康」，不上传

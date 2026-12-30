@@ -36,7 +36,7 @@ struct MomentComposeView: View {
     @Environment(\.dismiss) private var dismiss
     @State var compose: MomentCompose
     @State private var isLeaving = false
-    @State private var isNaming = false
+    @State private var isAsking = false
     @FocusState private var writing: Bool
     private let limit = 500
 
@@ -87,7 +87,7 @@ struct MomentComposeView: View {
         }
         .tint(Color.link)
         .interactiveDismissDisabled(!compose.isEmpty)
-        .asksPublicName($isNaming, then: send)
+        .asksBeforePosting($isAsking, then: send)
         .task { if !compose.picksPhotos, !compose.isEditing { writing = true } }
     }
 
@@ -118,7 +118,7 @@ struct MomentComposeView: View {
 
     private func send() {
         guard !compose.isEmpty, !compose.needsPeople else { return }
-        guard MomentStore.shared.hasName else { return isNaming = true }
+        guard MomentStore.shared.hasName, MomentStore.shared.hasAgreed else { return isAsking = true }
         MomentStore.shared.send(.init(id: compose.id, text: compose.text.trimmingCharacters(in: .whitespacesAndNewlines), card: compose.card, scope: compose.scope, people: compose.scope.isOpen ? [] : compose.people, mentions: compose.mentions, photos: compose.photos, at: compose.at ?? Date()))
         if let id = compose.workoutID { WorkoutPosts.shared.posted(id) }
         dismiss()
@@ -223,38 +223,52 @@ private struct FriendPicker: View {
     }
 }
 
-// MARK: 确认名字
+// MARK: 发第一条之前
 
 extension View {
-    /// 发第一条之前问一次：别人会看到什么名字。昵称可能是 Apple 登录时带来的真名，不能直接拿去公开
-    func asksPublicName(_ isAsking: Binding<Bool>, then action: @escaping () -> Void) -> some View { modifier(PublicNameAlert(isAsking: isAsking, action: action)) }
+    /// 发第一条之前问一次：同意用户协议，以及别人会看到什么名字。昵称可能是 Apple 登录时带来的真名，不能直接拿去公开。
+    /// 评论不问名字，和以前一样
+    func asksBeforePosting(_ isAsking: Binding<Bool>, isComment: Bool = false, then action: @escaping () -> Void) -> some View { modifier(PostingAlert(isAsking: isAsking, isComment: isComment, action: action)) }
 }
 
-private struct PublicNameAlert: ViewModifier {
+private struct PostingAlert: ViewModifier {
     @AppStorage(Pref.nickname) private var nickname = ""
+    @Environment(\.openURL) private var openURL
     @Binding var isAsking: Bool
+    let isComment: Bool
     let action: () -> Void
     @State private var name = ""
     @State private var failure: String?
+    private var store: MomentStore { .shared }
+    private var needsName: Bool { !isComment && !store.hasName }
 
     func body(content: Content) -> some View {
         content
             .onChange(of: isAsking) { if isAsking, failure == nil { name = nickname } }
-            .alert(tr("用什么名字发？"), isPresented: $isAsking) {
-                TextField(tr("昵称"), text: $name).accessibilityIdentifier("publicName")
-                Button(tr("用这个名字"), action: save)
+            .alert(needsName ? tr("用什么名字发？") : tr("发之前，请先同意用户协议"), isPresented: $isAsking) {
+                if needsName { TextField(tr("昵称"), text: $name).accessibilityIdentifier("publicName") }
+                Button(store.hasAgreed ? tr("用这个名字") : tr("同意并继续"), action: save)
+                if !store.hasAgreed, let terms = AccountConfig.terms { Button(tr("看用户协议")) { openURL(terms) } }
                 Button(tr("取消"), role: .cancel) { failure = nil }
-            } message: { Text(failure ?? tr("能看到这条动态的人都会看到这个名字。以后可以在「我的」里改。")) }
+            } message: { Text(message) }
+    }
+    private var message: String {
+        let about = needsName ? failure ?? tr("能看到这条动态的人都会看到这个名字。以后可以在「我的」里改。") : nil
+        let rules = store.hasAgreed ? nil : tr("继续就表示你同意用户协议：不发色情、仇恨、威胁、骚扰和广告。违规的内容会被删除，发的人可能被禁止发布。")
+        return [about, rules].compactMap(\.self).joined(separator: "\n\n")
     }
     private func save() {
-        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20)), asksName = needsName
         Task {
             // 等提示框收起，再做下一步或重新问
             try? await Task.sleep(for: .milliseconds(350))
-            guard !name.isEmpty else { return ask(tr("名字不能空着。")) }
-            do { try await MomentStore.shared.confirmName(name) } catch { return ask(error.localizedDescription) }
+            if asksName {
+                guard !name.isEmpty else { return ask(tr("名字不能空着。")) }
+                do { try await store.confirmName(name) } catch { return ask(error.localizedDescription) }
+            }
             failure = nil
-            if MomentStore.shared.hasName { action() }
+            store.agree()
+            if isComment || store.hasName { action() }
         }
     }
     private func ask(_ message: String) { (failure, isAsking) = (message, true) }

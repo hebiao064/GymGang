@@ -114,7 +114,8 @@ extension WatchShare {
     /// 手表只需要认出换没换账号，不用知道是谁
     static func digest(_ userID: String) -> String { SHA256.hash(data: Data(userID.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() }
 
-    /// 告诉手表能不能分享、发到哪里。没登录，或者还没定过别人看到的名字，都不能
+    /// 告诉手表能不能分享、发到哪里。没登录、还没定过别人看到的名字，或者没同意过用户协议，都不能。
+    /// 协议是后来才问的：以前发过的先照常，等在手机上发下一条时再问
     @MainActor static var current: WatchShare? {
         let key = "watch.share", defaults = UserDefaults.standard
         switch account {
@@ -124,7 +125,8 @@ extension WatchShare {
             defaults.removeObject(forKey: key)
             return nil
         case .signedIn(let account):
-            let share = MomentStore.shared.hasName ? WatchShare(scope: MomentPref.scope.rawValue, account: account) : nil
+            let isReady = MomentStore.shared.hasName && (MomentStore.shared.hasAgreed || WorkoutPosts.shared.items.contains { $0.account == account })
+            let share = isReady ? WatchShare(scope: MomentPref.scope.rawValue, account: account) : nil
             defaults.set(share.flatMap { try? JSONEncoder().encode($0) }, forKey: key)
             return share
         }

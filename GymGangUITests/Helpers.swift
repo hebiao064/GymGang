@@ -28,3 +28,13 @@ extension XCUIApplication {
         return button
     }
 }
+
+extension XCUIApplication {
+    /// 每个账号发第一条动态或评论之前都会问一次。本机还没读到名字时，标题问的是名字
+    @MainActor
+    func agreeToPost(line: UInt = #line) {
+        let agree = alerts.buttons["同意并继续"].firstMatch
+        XCTAssertTrue(agree.waitForExistence(timeout: 20), "发第一条之前要同意用户协议", line: line)
+        agree.tap()
+    }
+}

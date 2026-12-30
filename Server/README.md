@@ -32,7 +32,7 @@ Then run the app from Xcode (debug builds connect to this machine by default) an
    ```
 6. For the app, enter `server` (such as `https://api.example.com`) and `googleClientID` in `Config/local.json`, run `python3 Config/generate_project.py`, then rebuild.
 
-The server also hosts the privacy policy and terms at `/privacy` and `/terms`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service. Shared workouts (`/w/…`) and friend invites (`/u/…`) are also web pages here that open without signing in, so your friends must be able to reach the domain.
+The server also hosts the privacy policy, terms and a support page at `/privacy`, `/terms` and `/support`, which the app links to. Edit the text in `src/pages.ts` to match how you run the service. Shared workouts (`/w/…`) and friend invites (`/u/…`) are also web pages here that open without signing in, so your friends must be able to reach the domain.
 
 The public feed is open to anyone who signs in. Before you go live, read "Moderating Moments" below and fill in `CONTACT`.
 
@@ -109,7 +109,7 @@ Everything in Moments is lost. Neither step affects accounts or training data, a
 | `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY_FILE` | Used to revoke Apple authorization when a user deletes their account. Required for the App Store |
 | `DATA_DIR` | Data folder. Keep it on a disk that is backed up |
 | `TRUST_PROXY` | Set to `1` behind a reverse proxy such as Caddy or Nginx, otherwise leave empty |
-| `CONTACT` | Email address or URL shown on the privacy policy page |
+| `CONTACT` | Email address or URL shown on the privacy policy, terms and support pages |
 | `MAX_USER_MB` | Storage limit per user, in MB |
 | `BACKUP_DAYS` | How many days to keep backups, 30 by default |
 

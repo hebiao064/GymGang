@@ -63,6 +63,7 @@ struct FriendRoutinePreview: View {
     @State private var isBusy = false
     @State private var justSaved = false
     @State private var asksAgain = false
+    @State private var reporting: MomentReport?
     @State private var problem: String?
     private var store: SharedRoutineStore { .shared }
 
@@ -84,7 +85,10 @@ struct FriendRoutinePreview: View {
                 .disabled(isBusy)
                 Button(tr("直接开练")) { onStart(routine) }.accessibilityIdentifier("startFriendRoutine")
             }
-        } leading: { Button(tr("关闭")) { dismiss() } } trailing: { EmptyView() }
+        } leading: { Button(tr("关闭")) { dismiss() } } trailing: {
+            Button(tr("举报")) { reporting = .init(target: .person(routine.owner.id), person: routine.owner, subject: tr("模板「\(routine.displayName)」")) }
+        }
+            .momentReport($reporting)
             .onChange(of: routine.content, initial: true) { lines = SharedRoutineLibrary.lines(routine, in: context) }
             .task { if let new = await store.reload(routine) { routine = new } else { isLost = true } }
             .alert(tr("「\(copy?.displayName ?? "")」已经存过了"), isPresented: $asksAgain) {

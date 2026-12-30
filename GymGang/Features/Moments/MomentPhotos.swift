@@ -72,13 +72,15 @@ struct MomentImageView: View {
     @State private var image: UIImage?
     @State private var isFailed = false
     @State private var attempt = 0
+    /// 可能是敏感内容，先挡住
+    @State private var isCovered = false
 
     private struct Key: Equatable { var source: Source, attempt: Int }
 
     var body: some View {
         background
             .overlay {
-                if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: mode) } else if isFailed {
+                if image != nil, isCovered { SensitiveCover { isCovered = false } } else if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: mode) } else if isFailed {
                     Button { attempt += 1 } label: { Image(systemName: "arrow.clockwise").font(.title3).foregroundStyle(Color.ink2).frame(width: 44, height: 44) }.buttonStyle(.plain).accessibilityLabel(tr("重新加载"))
                 }
             }
@@ -93,7 +95,9 @@ struct MomentImageView: View {
             case .local(let url): image = await Task.detached { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }.value
             case let .photo(post, sha):
                 guard let api = AccountStore.shared.signedIn else { throw AccountError.server }
-                image = try await MomentImage.load(sha) { try await api.photo(post, sha) }
+                let loaded = try await MomentImage.load(sha) { try await api.photo(post, sha) }
+                if MomentStore.shared.posts[post]?.author.relation != .me { isCovered = await PhotoSafety.isSensitive(loaded) }
+                image = loaded
             case let .avatar(user, sha):
                 guard let api = AccountStore.shared.signedIn else { throw AccountError.server }
                 image = try await MomentImage.load(sha) { try await api.avatar(user, sha) }

@@ -59,6 +59,7 @@ struct DebugScreen: View {
             case "voiceProvider": VoiceProviderView()
             case "backup": BackupView()
             case "account": AccountView()
+            case "about": AboutView()
             case "lostWorkout":
                 if let w = workouts.first {
                     ScrollView { LostWorkoutCard(lost: LostWorkout(id: "", row: .init(w, entries: []), sets: w.completedSets.count)).padding() }.background(Color.page)

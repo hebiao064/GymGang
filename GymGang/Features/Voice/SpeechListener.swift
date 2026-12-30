@@ -50,7 +50,7 @@ enum VoiceError: Error, Equatable {
         case .changed: tr("训练已经变了，再说一次")
         case .notUnderstood(let text): tr("没听懂「\(text)」")
         case .nothingAsked(let text): tr("没有改动：「\(text)」")
-        case .needsCloud: tr("用语音改长期计划，要先到「我的 → 语音」选 Claude 或 GPT")
+        case .needsCloud: StoreRegion.allowsCloudVoice ? tr("用语音改长期计划，要先到「我的 → 语音」选 Claude 或 GPT") : tr("长期计划不能用语音改，请到计划页里改")
         case .noProgram: tr("没有启用中的计划")
         case .message(let text): text
         }
