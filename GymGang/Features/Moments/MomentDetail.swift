@@ -76,8 +76,8 @@ struct MomentDetail: View {
     let open: (MomentRoute) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
+        VStack(alignment: .leading, spacing: 12) {
+            SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.horizontal, 4).padding(.vertical, 16)
             if let exercises = card.exercises {
                 let groups = HistoryMath.grouped(exercises) { MomentMove($0).supersetID }, letters = SupersetRule.letters(exercises.map { MomentMove($0).supersetID })
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
@@ -89,7 +89,9 @@ struct MomentDetail: View {
                                 link(exercise)
                             }
                         }
-                        .card(padding: 12)
+                        .padding(14)
+                        .background(Color.row, in: .rect(cornerRadius: 20))
+                        .overlay(alignment: .leading) { Capsule().fill(Color.brand).frame(width: 3).padding(.vertical, 20) }
                     } else { link(group[0], isAlone: true) }
                 }
             } else if card.hasExercises == true, let loading {
@@ -119,19 +121,18 @@ struct MomentDetail: View {
         .accessibilityIdentifier("momentExercise")
     }
     @ViewBuilder private func card(_ row: some View, if isAlone: Bool) -> some View {
-        if isAlone { row.card(padding: 12).contentShape(.rect) } else { row.contentShape(.rect) }
+        if isAlone { row.padding(.vertical, 12).overlay(alignment: .bottom) { Color.hairline.frame(height: 0.75) }.contentShape(.rect) } else { row.contentShape(.rect) }
     }
 
     private func row(_ exercise: MomentExercise, canOpen: Bool) -> some View {
         let isLarge = typeSize.isAccessibilitySize, layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         return layout {
             // 没有示范的动作画器械
-            ExerciseFigure(MotionSubject(key: exercise.key), load: GearLoad(mode: exercise.tracking, equipment: exercise.gear, kg: nil, unit: unit, isStandard: true), width: 52, height: 52)
-                .background(Color.well, in: .rect(cornerRadius: 12))
+            FigureThumb(MotionSubject(key: exercise.key), load: GearLoad(mode: exercise.tracking, equipment: exercise.gear, kg: nil, unit: unit, isStandard: true), width: 78, height: 71)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(trName(exercise.name)).font(.callout.weight(.semibold)).multilineTextAlignment(.leading)
+                        Text(trName(exercise.name)).font(.headline).multilineTextAlignment(.leading)
                         Text(MomentMove(exercise).setsText).font(.footnote).foregroundStyle(Color.ink2)
                     }
                     .fixedSize(horizontal: false, vertical: true)

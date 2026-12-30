@@ -1,6 +1,6 @@
 import SwiftUI
 
-// 动态卡片标题右边的一排细柱子：一组一根，同一个动作的挨在一起，越重越高。
+// 动态卡片中主项下的一排柱子：一组一根，同一个动作的挨在一起，越重越高。
 
 enum SetBars {
     /// 每组一根的高度，1 到 100，每个动作一排，热身在前。
@@ -24,12 +24,40 @@ enum SetBars {
         return known.count == moves.count ? known : moves.map { Array(repeating: 55, count: max(0, $0.total)) }
     }
 
+    /// 信息流只带前 12 个动作。漏掉的组和尚无清单的旧动态用短刻线表示，不编造重量。
+    /// 正常高度为 1...100，0 只用来标记缺明细。总数上限与动态接口一致。
+    static func levels(_ moves: [MomentMove], total: Int) -> [[Int]] {
+        var visible = levels(moves)
+        let missing = min(1000, total) - visible.reduce(0) { $0 + $1.count }
+        if missing > 0 { visible.append(Array(repeating: 0, count: missing)) }
+        return visible
+    }
+
     /// 柱子多宽、隔多远、两个动作隔多远，从宽到窄
     private static let fits: [(bar: CGFloat, gap: CGFloat, space: CGFloat)] = [(4, 2, 6), (3.5, 2, 5.5), (3, 2, 5), (3, 1.5, 4.5), (2.5, 1.5, 4), (2, 1.5, 3.5), (2, 1, 3), (1.5, 1, 2.5)]
     private static func width(_ levels: [[Int]], _ fit: (bar: CGFloat, gap: CGFloat, space: CGFloat)) -> CGFloat {
         let groups = levels.filter { !$0.isEmpty }
         return groups.reduce(0) { $0 + CGFloat($1.count) * (fit.bar + fit.gap) - fit.gap } + fit.space * CGFloat(max(0, groups.count - 1))
     }
+    /// 卡片中横向铺开。动作之间留出双倍间距，少数组限制柱宽，超长训练也不丢组。
+    static func chart(_ levels: [[Int]], in size: CGSize) -> [[CGRect]] {
+        let n = levels.reduce(0) { $0 + $1.count }
+        let groups = levels.count { !$0.isEmpty }
+        guard n > 0, size.width > 0 else { return [] }
+        let unit = min(9, size.width / CGFloat(3 * n - 1 + (groups - 1) * 2))
+        let stride = 3 * unit
+        let width = stride * CGFloat(n) - unit + 2 * unit * CGFloat(groups - 1)
+        var x = (size.width - width) / 2
+        return levels.map { group in
+            defer { if !group.isEmpty { x += 2 * unit } }
+            return group.map { level in
+                defer { x += stride }
+                let height = size.height * CGFloat(level) / 100
+                return CGRect(x: x, y: size.height - height, width: 2 * unit, height: height)
+            }
+        }
+    }
+
     /// 最少要多宽
     static func narrowest(_ levels: [[Int]]) -> CGFloat { width(levels, fits[fits.count - 1]) }
 
@@ -50,26 +78,36 @@ enum SetBars {
 
 /// 一排柱子，整排是一个图形。热身的淡一点
 struct SetBarsView: View {
-    let levels: [[Int]], warmups: [Int]
+    let levels: [[Int]], warmups: [Int], compact: Bool
 
-    init(_ moves: [MomentMove]) { (levels, warmups) = (SetBars.levels(moves), moves.map(\.warmupSets)) }
+    init(_ moves: [MomentMove], total: Int, compact: Bool = false) {
+        levels = SetBars.levels(moves, total: total)
+        warmups = moves.map(\.warmupSets) + [0]
+        self.compact = compact
+    }
 
     var body: some View {
         ZStack {
-            Bars(levels: levels, warmups: warmups, isWarmup: false).fill(Color.setBar)
-            Bars(levels: levels, warmups: warmups, isWarmup: true).fill(Color.setBarWarmup)
+            Bars(levels: levels, warmups: warmups, compact: compact, isWarmup: false).fill(Color.setBar)
+            Bars(levels: levels, warmups: warmups, compact: compact, isWarmup: true).fill(Color.setBarWarmup)
         }
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
 
     private struct Bars: Shape {
-        let levels: [[Int]], warmups: [Int], isWarmup: Bool
+        let levels: [[Int]], warmups: [Int], compact: Bool, isWarmup: Bool
         func path(in rect: CGRect) -> Path {
             var path = Path()
-            for (group, warmups) in zip(SetBars.rects(levels, in: rect.size), warmups) {
+            let narrow = compact && SetBars.narrowest(levels) <= rect.width ? SetBars.rects(levels, in: rect.size) : []
+            let bars = narrow.isEmpty ? SetBars.chart(levels, in: rect.size) : narrow
+            for (group, warmups) in zip(bars, warmups) {
                 for bar in isWarmup ? group.prefix(warmups) : group.dropFirst(warmups) {
-                    let r = min(bar.width / 2, 2)
+                    if bar.height == 0 {
+                        path.addRect(CGRect(x: rect.minX + bar.minX, y: rect.maxY - 3, width: bar.width, height: 3))
+                        continue
+                    }
+                    let r = min(bar.width / 2, bar.height / 2, 4)
                     path.addPath(Path(roundedRect: bar.offsetBy(dx: rect.minX, dy: rect.minY), cornerRadii: .init(topLeading: r, topTrailing: r)))
                 }
             }

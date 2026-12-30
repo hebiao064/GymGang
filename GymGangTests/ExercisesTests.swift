@@ -90,6 +90,60 @@ final class ExercisesTests: XCTestCase {
         XCTAssertTrue(recent.browse(all, uses: [:]).isEmpty)
     }
 
+    func testFrequentRowsLeadIntoEveryOtherExercise() throws {
+        try Seed.run(context)
+        let all = try context.fetch(FetchDescriptor<Exercise>())
+        var uses = [String: ExerciseUse]()
+        for (i, seed) in ExerciseCatalog.items.prefix(10).enumerated() {
+            uses[seed.key] = ExerciseUse(count: i + 1)
+        }
+        let sections = LibraryFilter().browse(all, uses: uses)
+        XCTAssertEqual(sections.first?.id, "recent")
+        XCTAssertEqual(sections.first?.items.map(\.seedKey), ExerciseCatalog.items.prefix(10).reversed().prefix(5).map(\.key))
+        XCTAssertEqual(sections.flatMap(\.items).map(\.id).sorted(), all.map(\.id).sorted())
+        let barbell = LibraryFilter(equipment: .barbell).browse(all, uses: uses)
+        XCTAssertEqual(barbell.flatMap(\.items).map(\.id).sorted(), all.filter { $0.equipment == .barbell }.map(\.id).sorted())
+        XCTAssertEqual(LibraryFilter(place: .recent).browse(all, uses: uses).first?.items.count, 10)
+    }
+
+    func testTrendCountsSessionsNotExercisesAndIgnoresWarmups() throws {
+        let sessions = (0..<12).map { n in
+            HistorySession(name: "推日", start: day(n), lifts: [
+                HistoryLift(key: "bench", name: "卧推", muscle: .chest, sets: [.init(weightKg: Double(n + 55), reps: 8)]),
+                HistoryLift(key: "bench", name: "卧推", muscle: .chest, sets: [.init(weightKg: 50, reps: 10)]),
+                HistoryLift(key: "warm", name: "热身", muscle: .chest, sets: [.init(weightKg: 120, reps: 3, isWarmup: true)]),
+            ])
+        }
+        let uses = ExerciseUse.load(sessions.reversed(), now: day(12))
+        XCTAssertEqual(uses["bench"]?.count, 12)
+        XCTAssertEqual(uses["bench"]?.trend, (59...66).map(Double.init))
+        XCTAssertEqual(uses["bench"]?.last.weightKg, 66)
+        XCTAssertNil(uses["warm"])
+    }
+
+    func testOldResultRemainsAvailableOutsideTheRankingWindow() {
+        let use = ExerciseUse.load([HistorySession(name: "", start: day(0), lifts: [
+            HistoryLift(key: "bench", name: "卧推", muscle: .chest, sets: [.init(weightKg: 75, reps: 8)]),
+        ])], now: day(400))["bench"]
+        XCTAssertEqual(use?.count, 0)
+        XCTAssertEqual(use?.bestKg, 0)
+        XCTAssertEqual(use?.last.reps, 8)
+        XCTAssertEqual(use?.trend, [75])
+    }
+
+    func testTrendForRepsTimeAndAssistance() {
+        let lifts = [
+            HistoryLift(key: "pull", name: "引体", muscle: .back, mode: .bodyweight, sets: [.init(reps: 12), .init(reps: 5)]),
+            HistoryLift(key: "hold", name: "平板支撑", muscle: .core, mode: .duration, sets: [.init(seconds: 20), .init(seconds: 40)]),
+            HistoryLift(key: "assist", name: "辅助", muscle: .back, mode: .assisted, sets: [.init(weightKg: 10, reps: 8), .init(weightKg: 15, reps: 9)]),
+        ]
+        let uses = ExerciseUse.load([HistorySession(name: "", start: day(1), lifts: lifts)], now: day(2))
+        XCTAssertEqual(uses["pull"]?.trend, [12])
+        XCTAssertEqual(uses["hold"]?.trend, [40])
+        XCTAssertEqual(uses["assist"]?.trend, [-10])
+        XCTAssertEqual(uses["assist"]?.last.weightKg, 10)
+    }
+
     // MARK: 讲解
 
     func testEveryBuiltInExerciseHasGuide() {

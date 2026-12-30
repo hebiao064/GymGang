@@ -166,6 +166,43 @@ final class MomentMovesTests: XCTestCase {
         XCTAssertEqual(SetBars.narrowest([[], []]), 0)
     }
 
+    func testWideSetChartKeepsEverySetAndSeparatesExercises() {
+        let size = CGSize(width: 310, height: 36)
+        let bars = SetBars.chart([[50, 100], [], [25, 25, 25]], in: size)
+        XCTAssertEqual(bars.map { $0.map(\.height) }, [[18, 36], [], [9, 9, 9]])
+        XCTAssertGreaterThan(bars[2][0].minX - bars[0][1].maxX, bars[0][1].minX - bars[0][0].maxX)
+        XCTAssertEqual(bars[0][0].minX, size.width - bars[2][2].maxX, accuracy: 0.001)
+        let long = SetBars.chart(Array(repeating: Array(repeating: 75, count: 10), count: 30), in: size).flatMap { $0 }
+        XCTAssertEqual(long.count, 300)
+        XCTAssertTrue(long.allSatisfy { $0.minX >= -0.001 && $0.maxX <= 310.001 && $0.maxY == 36 })
+        XCTAssertEqual(SetBars.chart([[], []], in: size), [])
+        let partial = SetBars.levels([MomentMove(sets: 2, bars: [80, 100])], total: 5)
+        XCTAssertEqual(partial, [[80, 100], [0, 0, 0]])
+        XCTAssertEqual(SetBars.levels([], total: 2), [[0, 0]])
+        XCTAssertEqual(SetBars.levels([], total: 0), [])
+    }
+
+    func testPostTemplateKeepsRepsAndSupersetsButNotOtherPeoplesLoads() throws {
+        var first = bench, second = own
+        first.superset = 1
+        second.superset = 1
+        var card = MomentCard(name: "推日", sets: 6, exercises: [first, second])
+        let template = try XCTUnwrap(card.template)
+        XCTAssertEqual(template.name, card.name)
+        XCTAssertEqual(template.items.map(\.superset), [1, 1])
+        XCTAssertEqual(template.items.map(\.warmupSets), [2, 0])
+        XCTAssertEqual(template.items.map(\.sets), [3, 1])
+        XCTAssertEqual(template.items[0].allSets.map(\.reps), [12, 8, 5, 5, 5])
+        XCTAssertTrue(template.items.flatMap(\.allSets).allSatisfy { $0.weightKg == 0 })
+        XCTAssertEqual(template.items[1].name, own.name)
+        card.sets += 1
+        XCTAssertNil(card.template, "不能把缺了动作的清单存成完整模板")
+        card.sets = 2
+        first.sets.removeLast(3)
+        card.exercises = [first]
+        XCTAssertNil(card.template, "不能给只做热身的动作编造一组正式组")
+    }
+
     func testNamesBreakInTheMiddle() {
         for (name, lines) in [("卧推", "卧推"), ("上斜哑铃卧推", "上斜哑\n铃卧推"), ("Bench Press", "Bench\nPress"), ("Incline Dumbbell Bench Press", "Incline Dumbbell\nBench Press"), ("Deadlift", "Deadlift")] {
             XCTAssertEqual(MomentMovesCard.twoLines(name), lines)
