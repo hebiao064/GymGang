@@ -79,11 +79,11 @@ struct MomentDetail: View {
         VStack(alignment: .leading, spacing: 6) {
             SummaryStats(sets: card.sets, seconds: card.seconds, volumeKg: card.volumeKg, unit: unit).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
             if let exercises = card.exercises {
-                let groups = HistoryMath.grouped(exercises) { MomentMove($0).supersetID }, letters = SupersetRule.letters(exercises.map { MomentMove($0).supersetID })
+                let groups = HistoryMath.grouped(exercises) { MomentMove($0).supersetID }
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                    if group.count > 1, let letter = letters[MomentMove(group[0]).supersetID] {
+                    if group.count > 1 {
                         VStack(alignment: .leading, spacing: 12) {
-                            SupersetTitle(letter: letter, count: group.count)
+                            SupersetTitle(members: group.map { trName($0.name) })
                             ForEach(Array(group.enumerated()), id: \.offset) { i, exercise in
                                 if i > 0 { Divider() }
                                 link(exercise)
@@ -159,11 +159,12 @@ struct MomentDetail: View {
     private func styled(_ row: MomentCard.SetRow) -> AttributedString { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }
 }
 
-/// 超级组上面的小标题
+/// 超级组上面的小标题。读屏念出有哪几个动作
 struct SupersetTitle: View {
-    let letter: String, count: Int
+    let members: [String]
     var body: some View {
-        Label(SupersetRule.title(letter, count: count), systemImage: "link").font(.caption.weight(.semibold)).foregroundStyle(Color.link).accessibilityAddTraits(.isHeader)
+        Label(tr("超级组"), systemImage: "link").font(.caption.weight(.semibold)).foregroundStyle(Color.link)
+            .accessibilityElement(children: .ignore).accessibilityLabel(SupersetRule.spoken(members)).accessibilityAddTraits([.isHeader, .isStaticText])
     }
 }
 

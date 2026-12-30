@@ -13,6 +13,10 @@ enum VoiceAction {
     /// plan 为空时按上次的成绩排，组数和手动加一样
     case add(Exercise, plan: [SetValues], startsNow: Bool, isGuess: Bool)
     case addSets(Int, WorkoutEntry)
+    /// 「加一组热身」：插在接下来的正式组前面。说了重量、次数就带上
+    case addWarmups(Int, WorkoutEntry, SetValues?)
+    /// 「这组是热身」：只换类型，重量和次数不动
+    case setKind(SetKind, [SetEntry])
     /// 「加一点」「轻一点」：还没做的这组加减一下，和点加减号一样。true 是加
     case nudge(SetEntry, Bool)
     case replace(WorkoutEntry, Exercise)
@@ -112,11 +116,13 @@ struct VoiceActionRunner {
 
     func describe(_ action: VoiceAction) -> VoiceLogger.Note {
         switch action {
-        case .log(let result, let entry), .fill(let result, let entry): .init(exercise: entry.title, detail: summary(result.sets, entry.mode))
-        case .logNew(let result, let exercise): .init(exercise: exercise.displayName, detail: tr("新加这个动作，记下 \(summary(result.sets, exercise.mode))"))
+        case .log(let result, let entry), .fill(let result, let entry): .init(exercise: entry.title, detail: summary(result, entry.mode))
+        case .logNew(let result, let exercise): .init(exercise: exercise.displayName, detail: tr("新加这个动作，记下 \(summary(result, exercise.mode, isNew: true))"))
         case .correct(let values, let set): .init(exercise: set.entry?.title ?? "", detail: tr("改成 \(summary([values], set.entry?.mode ?? .weightReps))"))
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
         case .addSets(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组"))
+        case .addWarmups(let count, let entry, let said): .init(exercise: entry.title, detail: [tr("再加 \(count) 组热身"), said.flatMap { $0.weightKg > 0 && $0.reps > 0 ? summary([$0], entry.mode) : nil }].compactMap { $0 }.joined(separator: tr("，")))
+        case .setKind(let kind, let sets): .init(exercise: sets.first?.entry?.title ?? "", detail: tr("\(place(sets))改成\(kind.title)"))
         case .nudge(let set, let up): .init(exercise: set.entry?.title ?? "", detail: tr("\(set.entry.map { TrainingFlow.title(set, in: $0) } ?? "")改成 \(unit.text(nudged(set, up)))"))
         case .replace(let entry, let exercise): .init(exercise: entry.title, detail: tr("换成 \(exercise.displayName)"))
         case .remove(let entry): .init(exercise: entry.title, detail: tr("已从这次训练里删掉"))
@@ -135,10 +141,20 @@ struct VoiceActionRunner {
         return TrainingFlow.nudged(set.weightKg, up: up, exercise, unit: unit, step: exercise?.step(unit) ?? LoadStep.standard(isPounds: unit == .lb, isJin: unit == .jin))
     }
 
+    /// 「第 1 组」「第 1、2 组」「热身第 1 组」
+    private func place(_ sets: [SetEntry]) -> String {
+        guard sets.count > 1, !sets.contains(where: { $0.kind == .warmup }) else { return sets.compactMap { set in set.entry.map { TrainingFlow.title(set, in: $0) } }.joined(separator: tr("、", "separator")) }
+        return tr("第 \(sets.compactMap { set in set.entry.map { "\(TrainingFlow.index(set, in: $0))" } }.joined(separator: tr("、", "separator"))) 组")
+    }
+
     /// 从现在这个往后，下一个没做完的动作
     private var following: WorkoutEntry? { current.flatMap { TrainingFlow.following($0, in: workout) } }
 
     private func summary(_ sets: [SetValues], _ mode: TrackingMode) -> String { SpokenSetWriter.summary(sets, mode: mode, unit: unit) }
+    /// 「40 kg × 10，力竭组」。热身前面已经写了「热身第 1 组」，只有新加动作时才写
+    private func summary(_ result: SpokenSetParser.Result, _ mode: TrackingMode, isNew: Bool = false) -> String {
+        [summary(result.sets, mode), result.kind.flatMap { $0 == .normal || $0 == .warmup && !isNew ? nil : $0.title }].compactMap { $0 }.joined(separator: tr("，"))
+    }
 
     /// 以前的成绩，没在训练时也能问
     static func history(_ exercise: Exercise, best: Bool) -> VoiceLogger.Note {
@@ -216,6 +232,30 @@ struct VoiceActionRunner {
                 guard isHere(entry) else { return .init(false) }
                 for set in added.map({ rebuilt[$0] }) where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
                 return .done
+            }
+
+        case .addWarmups(let count, let entry, let said):
+            guard isHere(entry) else { return nil }
+            let added = WorkoutService.addWarmups(count, to: entry, said, in: context)
+            return .init(note: note, entry: entry) {
+                let entry = rebuilt[entry]
+                guard isHere(entry) else { return .init(false) }
+                let left = added.map { rebuilt[$0] }.filter { $0.modelContext != nil && !$0.isDeleted && !$0.isCompleted }
+                left.forEach { WorkoutService.remove($0, from: entry, in: context) }
+                try? context.save()
+                return left.count == added.count ? .done : left.isEmpty ? .init(false) : .partly
+            }
+
+        case .setKind(let kind, let sets):
+            guard let entry = sets.first?.entry, isHere(entry), sets.allSatisfy({ $0.modelContext != nil && !$0.isDeleted }) else { return nil }
+            let old = sets.map(\.kind)
+            sets.forEach { $0.kind = kind }
+            try? context.save()
+            return .init(note: note, entry: entry) {
+                let mine = zip(sets.map { rebuilt[$0] }, old).filter { $0.0.modelContext != nil && !$0.0.isDeleted && $0.0.kind == kind }
+                mine.forEach { $0.0.kind = $0.1 }
+                try? context.save()
+                return mine.count == sets.count ? .done : mine.isEmpty ? .refused(.message(tr("这一组后来改过，没有撤销"))) : .partly
             }
 
         case .nudge(let set, let up):

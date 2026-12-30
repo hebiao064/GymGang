@@ -74,7 +74,7 @@ final class MomentDetailTests: XCTestCase {
         workout.sortedEntries[5].sortedSets[0].isCompleted = true
         card = MomentCard(workout, until: Date())
         XCTAssertEqual(card.exercises?.map(\.superset), [nil, 1, 1, nil, nil, 2, 2])
-        XCTAssertEqual(SupersetRule.title("A", count: 2), "超级组 A · 2 个动作")
+        XCTAssertEqual([SupersetRule.spoken(["卧推", "弯举"]), SupersetRule.spoken(["卧推", "弯举", "深蹲"])], ["超级组，卧推和弯举", "超级组，卧推、弯举和深蹲"])
     }
 
     /// 每种动作只带用得到的数；自己建的带名称，删掉的动作用当时的名称

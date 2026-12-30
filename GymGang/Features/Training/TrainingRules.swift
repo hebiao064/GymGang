@@ -17,6 +17,23 @@ enum WarmupPlan {
         return result
     }
 
+    /// 一组一组加热身时填多少：五成 8 个、八成 5 个，往后不超过正式组的九成、3 个。接在 before 后面，一组比一组重。
+    /// stepKg 是这个动作好挂的一档，minKg 是空杠。推算不出来是 nil
+    static func next(after before: [SetValues], workKg: Double, stepKg: Double = 5, fineKg: Double = 2.5, minKg: Double = 0) -> SetValues? {
+        guard workKg > 0, stepKg > 0 else { return nil }
+        // 和正式组一样重或更重的热身不参考，多半是整组改成热身、重量没动的
+        let last = before.last { $0.weightKg > 0 && $0.weightKg < workKg - 0.01 }, top = workKg * 0.9
+        func snap(_ kg: Double, _ step: Double, _ rule: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> Double { max(minKg, minKg + ((kg - minKg) / step + (rule == .down ? 0.001 : 0)).rounded(rule) * step) }
+        func isHeavier(_ kg: Double) -> Bool { kg > (last?.weightKg ?? 0) + 0.01 && kg < workKg - 0.01 }
+        for (ratio, reps) in [(0.5, 8), (0.8, 5), (0.9, 3)] {
+            let near = snap(workKg * ratio, stepKg), kg = near > top ? snap(top, stepKg, .down) : near
+            if isHeavier(kg) { return SetValues(weightKg: kg, reps: reps, kind: .warmup) }
+        }
+        // 好挂的都用过了，再细一档；还是没有就停在前一组
+        let kg = snap(top, min(stepKg, fineKg), .down)
+        return isHeavier(kg) || (last?.weightKg ?? 0) > top && kg < workKg - 0.01 ? SetValues(weightKg: kg, reps: 3, kind: .warmup) : last
+    }
+
     /// 模板和计划里的热身组没写重量时按正式重量推算：只有一组取一半，多组在 40%–80% 之间均匀递增
     static func weight(workKg: Double, index: Int, count: Int, stepKg: Double = 2.5, minKg: Double = 0) -> Double {
         guard workKg > 0, stepKg > 0, count > 0 else { return 0 }
@@ -39,17 +56,11 @@ enum SupersetRule {
         others.allSatisfy { $0.done >= min(current.done, $0.total) }
     }
 
-    /// 按出现顺序给超级组编号 A、B、C…；只剩一个动作的不算
-    static func letters(_ ids: [String]) -> [String: String] {
-        var result: [String: String] = [:]
-        for id in ids where !id.isEmpty && result[id] == nil && ids.filter({ $0 == id }).count > 1 {
-            result[id] = String(UnicodeScalar(UInt8(65 + result.count % 26)))
-        }
-        return result
-    }
+    /// 真的是超级组的编号；只剩一个动作的不算。编号只用来认谁和谁一组，不给人看，看得到的都只叫「超级组」
+    static func valid(_ ids: [String]) -> Set<String> { Set(ids.filter { id in !id.isEmpty && ids.count { $0 == id } > 1 }) }
 
-    /// 总结页、历史和动态里都用它：「超级组 A · 2 个动作」
-    static func title(_ letter: String, count: Int) -> String { tr("超级组 \(letter) · \(count) 个动作") }
+    /// 读屏念的，带上成员：「超级组，杠铃卧推和哑铃侧平举」
+    static func spoken(_ members: [String]) -> String { tr("超级组，\(members.formatted(.list(type: .and).locale(.app)))") }
 
     /// 新的排列顺序：把同组动作集中到组内第一个动作之后，其余相对顺序不变
     static func gathered(_ ids: [String], group: String) -> [Int] {

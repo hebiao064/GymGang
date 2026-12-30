@@ -41,7 +41,7 @@ struct WorkoutSummaryView: View {
     }
     /// 一个动作，或者轮着做的几个。顺序和分组跟发出去的动态一样
     private struct RowGroup: Identifiable {
-        var superset: String?, rows: [Row]
+        var isSuperset: Bool, rows: [Row]
         var id: Int { rows[0].id }
     }
 
@@ -262,14 +262,14 @@ struct WorkoutSummaryView: View {
     private func list(_ facts: Facts) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(facts.groups) { group in
-                if let letter = group.superset { SupersetTitle(letter: letter, count: group.rows.count).padding(.leading, 34).padding(.top, 8) }
+                if group.isSuperset { SupersetTitle(members: group.rows.map(\.title)).padding(.leading, 34).padding(.top, 8) }
                 ForEach(group.rows) { row in
                     let isFirst = row.id == 0, isLast = row.id == facts.rows.count - 1
                     Playing(time: showTime) { line(row, of: facts, at: $0) }
                         .background(alignment: .leading) {
                             VStack(spacing: 0) {
-                                (isFirst ? Color.clear : row.id == group.rows[0].id || group.superset == nil ? .donePale : .link).frame(width: 2)
-                                (isLast ? Color.clear : row.id == group.rows.last?.id || group.superset == nil ? .donePale : .link).frame(width: 2)
+                                (isFirst ? Color.clear : row.id == group.rows[0].id || !group.isSuperset ? .donePale : .link).frame(width: 2)
+                                (isLast ? Color.clear : row.id == group.rows.last?.id || !group.isSuperset ? .donePale : .link).frame(width: 2)
                             }
                             .padding(.leading, 10.5)
                         }
@@ -377,7 +377,7 @@ struct WorkoutSummaryView: View {
         flow.begin(workout, at: workout.endedAt ?? Date())
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
-        let entries = workout.doneGroups, letters = SupersetRule.letters(entries.joined().map(\.supersetID))
+        let entries = workout.doneGroups
         var count = 0
         func row(_ entry: WorkoutEntry) -> Row {
             defer { count += 1 }
@@ -385,7 +385,7 @@ struct WorkoutSummaryView: View {
             let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg)) \(unit.label) × \($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
             return Row(id: count, title: entry.title, best: text ?? "", sets: done.count, subject: entry.exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: entry.exercise, kg: best?.weightKg, unit: unit))
         }
-        let groups = entries.map { RowGroup(superset: letters[$0[0].supersetID], rows: $0.map(row)) }
+        let groups = entries.map { RowGroup(isSuperset: $0.count > 1, rows: $0.map(row)) }
         let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
         facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil,
                       rail: SetDots.groups(workout).map { $0.map { $0 == .done ? .done : .left } })
