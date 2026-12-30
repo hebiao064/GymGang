@@ -14,6 +14,8 @@ struct SetPage: View {
     /// 小屏幕上把图和数字缩小，不用滚动就能看全
     let isShort: Bool
     let width: CGFloat
+    /// 这一页不用滚动能放多高
+    let room: CGFloat
     let previous: SetValues?
     /// 和哪几个动作轮着做，连它自己；没有是空的
     let superset: [String]
@@ -39,21 +41,30 @@ struct SetPage: View {
     private var load: GearLoad { GearLoad(exercise: entry.exercise, kg: set.weightKg, unit: unit) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        StageRoom(room: room - (isShort ? 2 : 7), least: isShort ? 118 : 150, most: max(194, width * 0.536)) {
             SetStage(title: entry.title, headline: TrainingFlow.title(set, in: entry), number: TrainingFlow.index(set, in: entry), detail: TrainingFlow.total(entry), exercise: entry.exercise, superset: superset, isShort: isShort)
                 .overlay(alignment: .topTrailing) { menu.padding(.top, 4).padding(.trailing, 6) }
-                .padding(.top, isShort ? 2 : 7)
-            SetStations(entry: entry, current: set, isFixing: isFixing, width: width, from: rested.last, rested: rested, onPick: onPick).padding(.top, isShort ? 5 : 13)
-            note
-            switch mode {
-            case .weightReps, .bodyweight, .assisted:
-                gear
-                numbers.padding(.top, isShort ? 2 : 6)
-            case .duration: timed.padding(.top, 14)
-            case .cardio: cardio.padding(.top, 14)
+            VStack(spacing: 0) {
+                SetStations(entry: entry, current: set, isFixing: isFixing, width: width, from: rested.last, rested: rested, onPick: onPick).padding(.top, isShort ? 5 : 13)
+                note
+                switch mode {
+                case .weightReps, .bodyweight, .assisted:
+                    gear
+                    Spacer(minLength: isShort ? 2 : 6)
+                    // 屏幕高的手机上，多出来的地方先给它
+                    numbers.layoutPriority(1)
+                case .duration:
+                    Spacer(minLength: 14)
+                    timed
+                case .cardio:
+                    Spacer(minLength: 14)
+                    cardio
+                }
+                Spacer(minLength: 0)
+                footer
             }
-            footer
         }
+        .padding(.top, isShort ? 2 : 7)
         // 屏幕矮时字再大，动作名就要折行，把加减组的按钮挤到下面去
         .dynamicTypeSize(...(isShort ? DynamicTypeSize.xxxLarge : .accessibility1))
     }
@@ -144,7 +155,7 @@ struct SetPage: View {
                     .fixedSize()
                     .accessibilityLabel(unit == .lb ? tr("换成公斤") : tr("换成磅"))
                 }
-                .frame(width: wide, height: height)
+                .frame(width: wide).frame(minHeight: height, idealHeight: height, maxHeight: isShort ? height : height + 32)
                 Stepper2(step: stepText, downLabel: tr("减少 \(stepText) \(unit.label)"), upLabel: tr("增加 \(stepText) \(unit.label)"), height: isShort ? 46 : 50, onStep: entry.exercise == nil ? nil : { pickStep() }) { move($0) }
             }
             .frame(width: wide)
@@ -153,7 +164,7 @@ struct SetPage: View {
                     BigRepsField(reps: $set.reps, size: size, room: narrow - 26)
                     Text(tr("次", "reps unit")).sized(16, as: .callout).foregroundStyle(Color.ink2).fixedSize()
                 }
-                .frame(width: narrow, height: height)
+                .frame(width: narrow).frame(minHeight: height, idealHeight: height, maxHeight: isShort ? height : height + 32)
                 Stepper2(step: "1", downLabel: tr("少 1 次"), upLabel: tr("多 1 次"), height: isShort ? 46 : 50) { set.reps = min(999, max(0, set.reps + ($0 ? 1 : -1))) }
             }
             .frame(width: narrow)
@@ -264,7 +275,26 @@ struct SetPage: View {
     }
 }
 
-/// 浅蓝大卡片：动作名、第几组，右边是动作示范，后面露出大半个刻度盘。屏幕高的手机上它跟着变高
+/// 上面是大卡片，下面是别的。小屏幕上卡片让出地方，一页放得下就不用滚；大屏幕上长到 most 为止，剩下的留给下面
+struct StageRoom: Layout {
+    let room: CGFloat, least: CGFloat, most: CGFloat
+
+    private func heights(_ width: CGFloat?, _ subviews: Subviews) -> (stage: CGFloat, rest: CGFloat) {
+        let rest = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height, stage = min(most, max(least, room - rest))
+        return (stage, max(rest, room - stage))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let parts = heights(proposal.width, subviews)
+        return CGSize(width: proposal.width ?? 0, height: parts.stage + parts.rest)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let parts = heights(bounds.width, subviews)
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: parts.stage))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + parts.stage), proposal: ProposedViewSize(width: bounds.width, height: parts.rest))
+    }
+}
+
+/// 浅蓝大卡片：动作名、第几组，右边是动作示范，后面露出大半个刻度盘，盘跟着卡片变大变小
 struct SetStage: View {
     let title: String, headline: String
     /// 大字里这个数字再大一号
@@ -306,7 +336,7 @@ struct SetStage: View {
             .padding(.bottom, isShort ? 10 : 17)
         }
         .frame(minHeight: isShort ? 118 : 150, idealHeight: 194, maxHeight: .infinity)
-        .background { StagePlate(radius: 28, dial: 248, offset: CGSize(width: 23, height: -35)) }
+        .background { GeometryReader { geo in StagePlate(radius: 28, dial: geo.size.height * 1.28, offset: CGSize(width: geo.size.height * 0.12, height: geo.size.height * -0.18)) } }
     }
 
     /// 「第 3 组」，数字大一号

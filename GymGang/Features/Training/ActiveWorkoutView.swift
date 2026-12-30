@@ -179,7 +179,7 @@ private struct TrainingView: View {
             }
             .padding(.top, 26)
         case .set(let set, let entry):
-            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, nextWarmup: { nextWarmup(entry) }, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, room: size.height, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, nextWarmup: { nextWarmup(entry) }, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
                 select(pick, in: entry)
             } onSettings: {
                 sheet = .settings(entry)
