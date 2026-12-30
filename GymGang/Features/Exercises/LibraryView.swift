@@ -476,8 +476,8 @@ private struct LibraryRow: View {
     private var labels: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(exercise.displayName).font(.headline).foregroundStyle(Color.ink)
-            Text(detail).sized(14, as: .subheadline).foregroundStyle(Color.ink3)
-                .minimumScaleFactor(0.9)
+            detail.sized(14, as: .subheadline).foregroundStyle(Color.ink3)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
             if ranking, let use {
                 Text([first ? tr("练得最多") : "", tr("\(use.count) 次"),
@@ -504,22 +504,34 @@ private struct LibraryRow: View {
         }
     }
 
-    private var detail: String {
-        guard let use else { return loaded ? area + " · " + tr("还没练过") : area }
-        let value = use.last
-        let record: String
-        if exercise.mode == .weightReps {
-            record = unit.text(value.weightKg) + " × " + tr("\(value.reps) 次", "reps")
-        } else if exercise.mode == .bodyweight && value.weightKg == 0 {
-            record = tr("\(value.reps) 次", "reps")
+    /// 窄屏先去掉乘号后重复的「次」，再给成绩让出部位占用的空间。读屏始终念完整句。
+    @ViewBuilder private var detail: some View {
+        if let use {
+            let result = record(use.last)
+            ViewThatFits(in: .horizontal) {
+                Text(area + " · " + result).lineLimit(1)
+                if exercise.mode == .weightReps {
+                    Text(area + " · " + unit.text(use.last.weightKg) + " × \(use.last.reps)").lineLimit(1)
+                }
+                Text(result).fixedSize(horizontal: false, vertical: true)
+            }
         } else {
-            record = HistoryText.set(HistorySet(weightKg: value.weightKg, reps: value.reps, seconds: value.durationSeconds, meters: value.distanceMeters), mode: exercise.mode, unit: unit)
+            Text(untrained)
         }
-        return area + " · " + record
+    }
+
+    private var untrained: String { loaded ? area + " · " + tr("还没练过") : area }
+
+    private func record(_ value: SetValues) -> String {
+        if exercise.mode == .weightReps {
+            return unit.text(value.weightKg) + " × " + tr("\(value.reps) 次", "reps")
+        }
+        if exercise.mode == .bodyweight && value.weightKg == 0 { return tr("\(value.reps) 次", "reps") }
+        return HistoryText.set(HistorySet(weightKg: value.weightKg, reps: value.reps, seconds: value.durationSeconds, meters: value.distanceMeters), mode: exercise.mode, unit: unit)
     }
 
     private var spoken: String {
-        guard let use else { return detail }
+        guard let use else { return untrained }
         let last = SpokenSetWriter.summary([use.last], mode: exercise.mode, unit: unit)
         return (exercise.subMuscle?.title ?? area) + tr("、") + tr("上次 \(last)")
     }
