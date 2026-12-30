@@ -27,6 +27,7 @@ struct Dock: View {
             MicKey(size: Self.height - 1)
                 .opacity(VoiceLogger.shared.isQuiet ? 1 : 0.35)
                 .disabled(!VoiceLogger.shared.isQuiet)
+                .background(Color.page, in: .circle)   // 变淡时不透出后面的字
         }
         .padding(.horizontal, 16)
     }
@@ -64,6 +65,8 @@ extension View {
                     VoicePanel()
                     DockSpot()
                 }
+                // 占满一整页再忽略键盘才有用：打字时底栏留在键盘后面，不跟着升上来
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .ignoresSafeArea(.keyboard)
             }
         }

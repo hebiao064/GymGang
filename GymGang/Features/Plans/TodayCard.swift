@@ -1,9 +1,15 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// 首页在最矮的手机上：卡片和模板行都收紧，一屏还看得到两个模板
+    @Entry var isTinyHome = false
+}
+
 /// 首页最上面的大卡片：今天练什么、一共几组、做到哪一格，下面一个按钮。
 /// 右上角是第一个（正在练的）动作
 struct TodayCard<Top: View, Time: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.isTinyHome) private var isTiny
     let title: String
     var summary = ""
     /// 进度条上面那一行：左边先练什么，右边做了几组
@@ -41,21 +47,22 @@ struct TodayCard<Top: View, Time: View>: View {
             }
             Spacer(minLength: 8)
             if !line.isEmpty || !count.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                let layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
                     Text(line).sized(14, .semibold, as: .subheadline).foregroundStyle(Color.ink).lineLimit(isLarge ? 2 : 1).minimumScaleFactor(0.75)
-                    Spacer(minLength: 4)
+                    if !isLarge { Spacer(minLength: 4) }
                     Text(count).sized(13, .medium, as: .footnote).monospacedDigit().foregroundStyle(Color.ink2).fixedSize()
                 }
             }
             if !groups.isEmpty { SetRail(groups: groups, ghost: .stageGhost).padding(.top, 8) }
             if let button {
                 Button(action: button.action) { Label(button.title, systemImage: "play.fill").labelStyle(PlayLabel()) }
-                    .buttonStyle(MainButtonStyle(height: 54)).disabled(!button.isOn).accessibilityLabel(button.label)
+                    .buttonStyle(MainButtonStyle(height: isTiny ? 48 : 54)).disabled(!button.isOn).accessibilityLabel(button.label)
                     .padding(.top, isShort ? 12 : 16).padding(.horizontal, -1)
             }
         }
         .padding(.top, 12).padding(.horizontal, 18).padding(.bottom, 17)
-        .frame(maxWidth: .infinity, minHeight: isLarge ? nil : (isShort ? 248 : 298) - (button == nil ? 62 : 0) - (groups.isEmpty ? 24 : 0), alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: isLarge ? nil : (isTiny ? 236 : isShort ? 248 : 298) - (button == nil ? 62 : 0) - (groups.isEmpty ? 24 : 0), alignment: .topLeading)
         .background(alignment: .topTrailing) { if !isLarge { ExerciseFigure(subject, load: load, width: figure.width, height: figure.height, moves: true).padding(12) } }
         .background { StagePlate(dial: isLarge ? 0 : 235) }
     }
@@ -75,6 +82,7 @@ private struct PlayLabel: LabelStyle {
 
 /// 一行一个模板或计划：左边会动的动作图，右边名字和上次什么时候练的
 struct TemplateRow: View {
+    @Environment(\.isTinyHome) private var isTiny
     let title: String
     let detail: String
     var badge = ""
@@ -103,8 +111,8 @@ struct TemplateRow: View {
             Spacer(minLength: 4)
             Image(systemName: "chevron.right").font(.callout.weight(.medium)).foregroundStyle(Color.ink3).frame(width: 24).accessibilityHidden(true)
         }
-        .padding(.vertical, 7)
-        .frame(minHeight: 80)
+        .padding(.vertical, isTiny ? 3 : 7)
+        .frame(minHeight: isTiny ? 70 : 80)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }

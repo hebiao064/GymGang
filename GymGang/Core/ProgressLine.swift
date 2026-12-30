@@ -139,6 +139,7 @@ struct FigureThumb: View {
 
 /// 22 点的小节标题，右边可以放一个文字按钮
 struct SectionHead<Trailing: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     @ViewBuilder var trailing: Trailing
     init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
@@ -146,9 +147,11 @@ struct SectionHead<Trailing: View>: View {
         self.trailing = trailing()
     }
     var body: some View {
-        HStack(spacing: 8) {
-            Text(title).sized(22, .bold, as: .title2).tracking(-0.4).foregroundStyle(Color.ink).lineLimit(1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
+        // 字很大时一行放不下，按钮放到标题下面
+        let isLarge = typeSize.isAccessibilitySize, layout = isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            Text(title).sized(22, .bold, as: .title2).tracking(-0.4).foregroundStyle(Color.ink).lineLimit(isLarge ? 2 : 1).minimumScaleFactor(0.7).accessibilityAddTraits(.isHeader)
+            if !isLarge { Spacer(minLength: 4) }
             trailing
         }
         .frame(minHeight: 46)
@@ -171,5 +174,6 @@ struct LinkLabel: View {
         .foregroundStyle(Color.link)
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(.rect)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }

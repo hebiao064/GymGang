@@ -59,6 +59,8 @@ private struct TrainingHome: View {
     @State private var importing = false
     /// 屏幕不高：卡片矮一点，下面还看得到两个模板
     @State private var isShort = false
+    /// 最矮的那种（iPhone SE）：再省掉模板上面那行标题，「自由训练」在 ＋ 里也有
+    @State private var isTiny = false
     /// 预览关掉以后再做
     @State private var afterPreview: (() -> Void)?
 
@@ -105,6 +107,7 @@ private struct TrainingHome: View {
                             Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
                         }
                         .foregroundStyle(Color.ink).frame(minHeight: 44).contentShape(.rect)
+                        .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(tr("训练日历"))
@@ -122,11 +125,13 @@ private struct TrainingHome: View {
                     }
                 }
                 .padding(.top, isShort ? 4 : 10)
-                SectionHead(tr("训练模板")) {
-                    // 今天没安排时，上面的大按钮就是它
-                    if running.isEmpty, !state.isFree { Button { request = .free } label: { LinkLabel(title: tr("自由训练"), symbol: "bolt") }.buttonStyle(.plain).accessibilityIdentifier("freeWorkout") }
+                if !isTiny {
+                    SectionHead(tr("训练模板")) {
+                        // 今天没安排时，上面的大按钮就是它
+                        if running.isEmpty, !state.isFree { Button { request = .free } label: { LinkLabel(title: tr("自由训练"), symbol: "bolt") }.buttonStyle(.plain).accessibilityIdentifier("freeWorkout") }
+                    }
+                    .padding(.top, 11)
                 }
-                .padding(.top, 11)
                 // 有自己模板的人先看模板，新用户先看官方的
                 let shown = shelf ?? (routines.isEmpty ? .official : .mine)
                 HStack(spacing: 8) {
@@ -147,7 +152,8 @@ private struct TrainingHome: View {
             .padding(.bottom, 20)
             .answersTouchesAtOnce()
         }
-        .onGeometryChange(for: Bool.self) { $0.size.height + $0.safeAreaInsets.bottom < 790 } action: { isShort = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { (isShort, isTiny) = ($0 < 790, $0 < 690) }
+        .environment(\.isTinyHome, isTiny)
         .figuresMove()
         .pageBackground()
         .startsTraining($request)
@@ -222,7 +228,7 @@ private struct TrainingHome: View {
         }
         // 第一列和最后一列的字和页面边对齐
         .padding(.horizontal, -4)
-        .frame(minHeight: isShort ? 71 : 77)
+        .frame(minHeight: isTiny ? 66 : isShort ? 71 : 77)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
