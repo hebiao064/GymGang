@@ -768,6 +768,9 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-tab", "1")
         XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
         XCTAssertTrue(app.buttons["全部"].isSelected)
+        let chest = app.buttons["胸"], back = app.buttons["背"]
+        XCTAssertLessThanOrEqual(chest.frame.maxX, card(app, "杠铃卧推").frame.minX, "部位固定在动作列表左边")
+        XCTAssertLessThan(chest.frame.midY, back.frame.midY, "部位从上往下排")
         XCTAssertTrue(app.buttons["libraryEquipment"].isSelected)
         snap("library")
         tap(card(app, "杠铃卧推"), until: app.buttons["图表"])
@@ -940,12 +943,12 @@ final class GymGangUITests: XCTestCase {
             sleep(2)
             snap("library-\(name)")
             let legs = app.buttons[english ? "Legs" : "腿"]
-            if !legs.isHittable { app.buttons[english ? "All" : "全部"].swipeLeft() }
+            if !legs.isHittable { app.buttons[english ? "All" : "全部"].swipeUp(velocity: 260) }
             legs.tap()
             XCTAssertTrue(app.buttons[english ? "Quads" : "股四头"].waitForExistence(timeout: wait))
             sleep(2)
             snap("library-\(name)-legs")
-            if !app.buttons[english ? "Frequent" : "常用"].isHittable { legs.swipeRight() }
+            if !app.buttons[english ? "Frequent" : "常用"].isHittable { legs.swipeDown() }
             app.buttons[english ? "Frequent" : "常用"].tap()
             sleep(2)
             snap("library-\(name)-recent")
