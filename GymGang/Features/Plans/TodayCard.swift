@@ -64,7 +64,8 @@ struct TodayCard<Top: View, Time: View>: View {
         .padding(.top, 12).padding(.horizontal, 18).padding(.bottom, 17)
         .frame(maxWidth: .infinity, minHeight: isLarge ? nil : (isTiny ? 236 : isShort ? 248 : 298) - (button == nil ? 62 : 0) - (groups.isEmpty ? 24 : 0), alignment: .topLeading)
         .background(alignment: .topTrailing) { if !isLarge { ExerciseFigure(subject, load: load, width: figure.width, height: figure.height, moves: true).padding(12) } }
-        .background { StagePlate(dial: isLarge ? 0 : 235) }
+        // 矮的卡片里刻度盘也小一些，不压到右边的「0 / 20 组」和进度条
+        .background { StagePlate(dial: isLarge ? 0 : isShort ? 190 : 235, offset: isShort ? CGSize(width: 23, height: -56) : CGSize(width: 30, height: -58)) }
     }
 
     @ViewBuilder private func opens(@ViewBuilder _ content: () -> some View) -> some View {
