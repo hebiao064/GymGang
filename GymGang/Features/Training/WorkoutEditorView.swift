@@ -133,7 +133,7 @@ struct WorkoutEditorView: View {
 
     private func number(of set: WorkoutDraft.SetDraft, in sets: [WorkoutDraft.SetDraft]) -> Int {
         let end = sets.firstIndex { $0.id == set.id } ?? 0
-        return sets[...end].filter { $0.values.kind == .normal }.count
+        return SetKind.number(end, in: sets.map(\.values.kind))
     }
 
     private func save() {

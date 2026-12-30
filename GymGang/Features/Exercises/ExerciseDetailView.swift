@@ -328,14 +328,10 @@ private struct ExerciseHistorySection: View {
         .contentShape(.rect)
     }
 
-    /// 正式组标序号，其他标单字
+    /// 正式组标序号，热身标「热」
     private func labeled(_ sets: [LoggedSet]) -> [(badge: String, set: LoggedSet)] {
-        var n = 0
-        return sets.map { set in
-            if let badge = set.kind.badge { return (badge, set) }
-            n += 1
-            return (String(n), set)
-        }
+        let kinds = sets.map(\.kind)
+        return sets.indices.map { (sets[$0].kind.mark(SetKind.number($0, in: kinds)), sets[$0]) }
     }
 
     private func summary(_ session: ExerciseSession) -> String? {

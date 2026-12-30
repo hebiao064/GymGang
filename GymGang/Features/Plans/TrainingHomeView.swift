@@ -131,7 +131,9 @@ private struct TrainingHome: View {
                 let shown = shelf ?? (routines.isEmpty ? .official : .mine)
                 HStack(spacing: 8) {
                     TextTabs(title: tr("模板"), options: [(.mine, tr("我的", "templates")), (.favorites, tr("收藏", "list")), (.friends, tr("朋友")), (.official, tr("官方"))], selection: Binding(get: { shown }, set: { shelf = $0 }))
-                    if shown == .mine, !routines.isEmpty { NavigationLink(value: TrainingRoute.routines) { LinkLabel(title: tr("管理"), goes: true) }.buttonStyle(.plain).accessibilityLabel(tr("管理全部模板")) }
+                    // 换到别的来源时只是看不见，标签不会跟着左右挪
+                    let canManage = shown == .mine && !routines.isEmpty
+                    NavigationLink(value: TrainingRoute.routines) { LinkLabel(title: tr("管理"), goes: true) }.buttonStyle(.plain).opacity(canManage ? 1 : 0).disabled(!canManage).accessibilityHidden(!canManage).accessibilityLabel(tr("管理全部模板"))
                 }
                 .padding(.bottom, 3)
                 switch shown {

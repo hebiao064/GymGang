@@ -211,7 +211,7 @@ final class MomentDetailUITests: XCTestCase {
                 sleep(1)
             }
             guard look != "en" else { continue }
-            let height = app.windows.firstMatch.frame.height, card = app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组 A 上斜哑铃卧推 4 组、超级组 A 哑铃飞鸟 5 组、绳索下压'")).firstMatch, page = app.navigationBars["详情"], title = app.staticTexts["超级组 A · 2 个动作"]
+            let height = app.windows.firstMatch.frame.height, card = app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，上斜哑铃卧推 4 组和哑铃飞鸟 5 组、绳索下压'")).firstMatch, page = app.navigationBars["详情"], title = app.staticTexts["超级组，上斜哑铃卧推和哑铃飞鸟"]
             // 前面滑到底了，往回找；卡片中间不能压在标题栏或底部标签栏下面
             for _ in 0..<14 where !(card.exists && (height * 0.25...height * 0.7).contains(card.frame.midY)) { if card.exists, card.frame.midY > height * 0.7 { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) } }
             tap(card, until: page)
@@ -256,7 +256,7 @@ final class MomentDetailUITests: XCTestCase {
     func testPostMySuperset() async throws {
         try await needsServer()
         let id = UUID().uuidString.prefix(6).lowercased(), login = "me-\(id)", me = try await Person(login, name: "小满")
-        let app = launch(login, "-openWorkout", "YES"), chips = app.buttons.matching(identifier: "entryChip"), skip = app.buttons["跳过休息"], pair = app.buttons["pairEntries"], share = app.buttons["finishAndShare"], title = app.staticTexts["超级组 A · 2 个动作"]
+        let app = launch(login, "-openWorkout", "YES"), chips = app.buttons.matching(identifier: "entryChip"), skip = app.buttons["跳过休息"], pair = app.buttons["pairEntries"], share = app.buttons["finishAndShare"], title = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '超级组，'")).firstMatch
         XCTAssertTrue(app.staticTexts["setTitle"].waitForExistence(timeout: wait))
         tap(app.buttons["完成这一组"], until: skip)
         chips.element(boundBy: 1).tap()
@@ -278,7 +278,7 @@ final class MomentDetailUITests: XCTestCase {
         }
         let moves = try XCTUnwrap((post?["card"] as? [String: Any])?["moves"] as? [[String: Any]])
         XCTAssertEqual(moves.compactMap { $0["superset"] as? Int }, [1, 1])
-        tap(app.tabBars.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组 A'")).firstMatch)
+        tap(app.tabBars.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，'")).firstMatch)
         snap("superset-mine")
     }
 

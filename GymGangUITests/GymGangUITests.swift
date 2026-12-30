@@ -667,7 +667,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertFalse(app.buttons["开始拉日"].exists)
     }
 
-    /// 左下角的加号 → 新建模板 → 每组填不同的重量和次数 → 预览里看得出来 → 开始训练，一组一组带出来
+    /// 右上角的加号 → 新建模板 → 每组填不同的重量和次数 → 预览里看得出来 → 开始训练，一组一组带出来
     @MainActor
     func testEachSetHasItsOwnWeight() {
         let app = launch("-openWorkout", "YES")
@@ -676,10 +676,15 @@ final class GymGangUITests: XCTestCase {
         let new = app.buttons["new"], create = app.buttons["新建模板"], editor = app.navigationBars["编辑模板"]
         XCTAssertTrue(new.waitForExistence(timeout: wait))
         let window = app.windows.firstMatch.frame, mic = app.buttons["mic"].firstMatch
-        XCTAssertLessThan(new.frame.midX, window.midX, "在左边")
-        XCTAssertEqual(new.frame.maxY, mic.frame.maxY, accuracy: 1, "和语音键底边对齐")
-        XCTAssertEqual(new.frame.size.width, mic.frame.size.width, accuracy: 1)
-        XCTAssertEqual(new.frame.minX - window.minX, window.maxX - mic.frame.maxX, accuracy: 1, "左右对称")
+        // ＋ 在右上角；话筒在右下角，和五个标签排成一条，一样高
+        let tabs = app.tabBars.firstMatch
+        XCTAssertGreaterThan(new.frame.midX, window.midX)
+        XCTAssertLessThan(new.frame.maxY, window.height / 4)
+        XCTAssertGreaterThanOrEqual(min(new.frame.width, new.frame.height), 44)
+        XCTAssertEqual(tabs.frame.midY, mic.frame.midY, accuracy: 1)
+        XCTAssertEqual(tabs.frame.height, mic.frame.height, accuracy: 2)
+        XCTAssertLessThan(tabs.frame.maxX, mic.frame.minX)
+        XCTAssertEqual(tabs.frame.minX - window.minX, window.maxX - mic.frame.maxX, accuracy: 1, "左右一样宽")
         snap("home")
         tap(new, until: create)
         tap(create, until: editor)
@@ -743,7 +748,7 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(tile.waitForExistence(timeout: wait))
         for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
         for _ in 0..<3 { app.swipeUp() }
-        XCTAssertLessThanOrEqual(app.descendants(matching: .any)["管理全部模板"].firstMatch.frame.maxY, new.frame.minY, "拉到底，最后一行在两个键上面")
+        XCTAssertLessThanOrEqual(tile.frame.maxY, app.buttons["mic"].firstMatch.frame.minY, "拉到底，最后一行在底栏上面")
         snap("home-bottom")
         for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
         tap(tile, until: start)
@@ -1149,7 +1154,7 @@ final class GymGangUITests: XCTestCase {
     func testLastRowStaysAboveMic() {
         let app = launch("-tab", "4")
         func atBottom(_ title: String) -> XCUIElement {
-            let row = app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch, mic = app.buttons["mic"].firstMatch
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch, mic = app.buttons["mic"].firstMatch
             XCTAssertTrue(mic.waitForExistence(timeout: wait))
             for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
             for _ in 0..<2 { app.swipeUp() }
@@ -1160,7 +1165,9 @@ final class GymGangUITests: XCTestCase {
         tap(atBottom("设置"), until: app.navigationBars["设置"])
         XCTAssertTrue(atBottom("关于").exists)
         app.tabBars.buttons["训练"].tap()
-        XCTAssertTrue(atBottom("管理全部模板").exists)
+        // 官方计划最长，拉到底最后一行也在底栏上面
+        app.buttons["官方"].firstMatch.tap()
+        XCTAssertTrue(atBottom("怎么选计划").exists)
         for tab in ["动作库", "朋友圈", "朋友"] {
             app.tabBars.buttons[tab].tap()
             for _ in 0..<3 { app.swipeUp() }
@@ -1517,7 +1524,7 @@ final class GymGangUITests: XCTestCase {
         var app = summary(as: login)
         let save = app.buttons["finishWorkout"], share = app.buttons["finishAndShare"]
         XCTAssertEqual([save.label, share.label], ["结束", "结束并分享"])
-        XCTAssertEqual(save.frame.size.width, share.frame.size.width, accuracy: 1, "一样大")
+        XCTAssertLessThan(save.frame.size.width, share.frame.size.width, "「结束并分享」宽一些")
         XCTAssertEqual(save.frame.size.height, share.frame.size.height, accuracy: 1)
         XCTAssertEqual(save.frame.minY, share.frame.minY, accuracy: 1, "并排")
         XCTAssertFalse(app.buttons["不发"].exists)
@@ -1619,6 +1626,7 @@ final class GymGangUITests: XCTestCase {
             let chinese = language == "zh"
             tap(app.buttons[chinese ? "完成训练" : "Finish workout"].firstMatch, until: app.buttons["finishWorkout"])
             let icons = titles.map { app.buttons[$0].firstMatch }
+            tap(app.buttons["shareImage"], until: icons[0])
             XCTAssertTrue(icons.allSatisfy(\.isHittable), "不用滚动就看得到")
             snap("share-icons-\(language)")
             XCTAssertEqual(Set(icons.map { Int($0.frame.minY) }).count, 1, "排成一行")

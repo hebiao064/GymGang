@@ -152,6 +152,17 @@ enum SetKind: String, CaseIterable, Identifiable, Codable {
         case .failure: tr("竭")
         }
     }
+
+    // 数法全 App 一样：热身单独数，正式、递减、力竭一起从 1 数起
+
+    /// 这排组里的第 i 个是第几组
+    static func number(_ i: Int, in kinds: [SetKind]) -> Int { kinds[...i].count { ($0 == .warmup) == (kinds[i] == .warmup) } }
+    /// 小格子里写的：「热」「3」「4减」
+    func mark(_ number: Int) -> String { self == .warmup ? badge ?? "" : "\(number)\(badge ?? "")" }
+    /// 「第 3 组」「热身第 1 组」
+    func name(_ number: Int) -> String { self == .warmup ? tr("热身第 \(number) 组") : tr("第 \(number) 组") }
+    /// 读屏念的，递减和力竭也说出来：「第 4 组，递减组」
+    func spoken(_ number: Int) -> String { name(number) + (self == .drop || self == .failure ? tr("，") + title : "") }
 }
 
 /// 身体数据项目

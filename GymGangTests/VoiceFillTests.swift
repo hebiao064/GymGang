@@ -180,6 +180,79 @@ final class VoiceFillTests: XCTestCase {
         }
     }
 
+    /// 「热身 40 公斤 10 个」不用等云端；没说做完只填好，总组数不变
+    func testWarmupNumbers() async throws {
+        logger.cloud = { [cloud] in cloud }
+        for (said, expected, reply) in [
+            ("热身40公斤10个", "40×10", "热身第 1 组改成 40 kg × 10"), ("这组是热身，40公斤12个", "40×12", "热身第 1 组改成 40 kg × 12"), ("warm up 40 kilos 10 reps", "40×10", "热身第 1 组改成 40 kg × 10"),
+            ("热身40公斤10个做完了", "✓40×10", "热身第 1 组，记了 40 kg × 10"), ("热身做完了", "✓60×10", "热身第 1 组，记了 60 kg × 10"), ("这组热身做完了", "✓60×10", "热身第 1 组，记了 60 kg × 10"),
+        ] {
+            let entry = try workout("bench_press").sortedEntries[0]
+            await logger.submit(said)
+            XCTAssertEqual(text(entry), [expected, "60×10", "60×10"], said)
+            XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal], said)
+            XCTAssertEqual(answer, reply, said)
+            logger.undo()
+            XCTAssertEqual(text(entry), untouched, said)
+            XCTAssertEqual(entry.sortedSets.map(\.kind), [.normal, .normal, .normal], said)
+            timer.stop()
+        }
+        XCTAssertEqual(cloud.asked, 0)
+    }
+
+    /// 「这组是热身」只换类型，不打勾，不改重量
+    func testChangesTheKind() async throws {
+        logger.cloud = { [cloud] in cloud }
+        for (said, kinds, reply) in [
+            ("这组是热身", [SetKind.warmup, .normal, .normal], "第 1 组改成热身组"), ("前两组是热身", [.warmup, .warmup, .normal], "第 1、2 组改成热身组"), ("第三组改成递减", [.normal, .normal, .drop], "第 3 组改成递减组"),
+            ("this is a warm-up set", [.warmup, .normal, .normal], "第 1 组改成热身组"),
+        ] {
+            let entry = try workout("bench_press").sortedEntries[0]
+            await logger.submit(said)
+            XCTAssertEqual(entry.sortedSets.map(\.kind), kinds, said)
+            XCTAssertEqual(text(entry), untouched, said)
+            XCTAssertEqual(answer, "杠铃卧推 · " + reply, said)
+            XCTAssertNil(timer.current)
+            logger.undo()
+            XCTAssertEqual(entry.sortedSets.map(\.kind), [.normal, .normal, .normal], said)
+        }
+        // 有了热身，「第二组」数的还是正式组；说不是热身，指的是热身那组
+        let mixed = try workout("bench_press").sortedEntries[0]
+        await logger.submit("第一组是热身")
+        await logger.submit("第二组改成递减")
+        XCTAssertEqual(mixed.sortedSets.map(\.kind), [.warmup, .normal, .drop])
+        await logger.submit("第一组不是热身")
+        XCTAssertEqual(mixed.sortedSets.map(\.kind), [.normal, .normal, .drop])
+        // 刚做完的那组
+        let entry = try workout("bench_press").sortedEntries[0]
+        await logger.submit("完成")
+        await logger.submit("刚才那组是热身")
+        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal])
+        XCTAssertEqual(text(entry), ["✓60×10", "60×10", "60×10"])
+        XCTAssertNotNil(timer.current, "还在休息")
+        await logger.submit("这组不是热身")
+        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal], "说的是接下来那组")
+        XCTAssertEqual(cloud.asked, 0)
+    }
+
+    /// 「加一组热身」加在正式组前面，不是加一组正式的
+    func testAddsWarmups() async throws {
+        let entry = try workout("bench_press").sortedEntries[0]
+        await logger.submit("加一组热身")
+        XCTAssertEqual(text(entry), ["30×8", "60×10", "60×10", "60×10"])
+        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal])
+        logger.undo()
+        XCTAssertEqual(text(entry), untouched)
+        // 说了重量、次数就照说的；没说到的和点按钮一样推算，不抄正式组的
+        for (said, first) in [("加一组热身 40 公斤 10 个", "40×10"), ("加一组 40 公斤 12 个的热身", "40×12"), ("加一组热身，35 公斤", "35×8"), ("加一组热身 15 个", "30×15"), ("add a warm-up set, 40 kilos 12 reps", "40×12")] {
+            await logger.submit(said)
+            XCTAssertEqual(text(entry), [first, "60×10", "60×10", "60×10"], said)
+            XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal], said)
+            logger.undo()
+            XCTAssertEqual(text(entry), untouched, said)
+        }
+    }
+
     func testNotYetChangesNothing() async throws {
         let entry = try workout("bench_press").sortedEntries[0]
         logger.cloud = { [cloud] in cloud }

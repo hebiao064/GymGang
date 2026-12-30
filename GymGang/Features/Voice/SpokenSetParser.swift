@@ -131,6 +131,8 @@ enum SpokenSetParser {
             case .number: "n"
             case .word(.kg), .word(.jin), .word(.lb): "u"
             case .word(.reps): "r"
+            // 「热身 40 公斤 10 个」也是一组，类型另外读
+            case .word(.warmup), .word(.drop), .word(.failure): ""
             case .word(let word) where skips.contains(word): ""
             default: "?"
             }

@@ -47,6 +47,8 @@ private struct TrainingView: View {
     @State private var nothingDone = false
     @State private var asksEnd = false
     @State private var rested = Rested()
+    /// 什么时候说的不轮着做了
+    @State private var unpairedAt = Date.distantPast
 
     private enum Sheet: Identifiable {
         case all, pick, more, settings(WorkoutEntry), demo(Exercise, MotionSubject)
@@ -171,7 +173,7 @@ private struct TrainingView: View {
             }
             .padding(.top, 32)
         case .set(let set, let entry):
-            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
+            SetPage(set: set, entry: entry, isFixing: set === fixing, isShort: isShort, width: width, previous: previous(for: set, in: entry), superset: superset(entry), rested: rested, nextWarmup: { nextWarmup(entry) }, typesWeight: $typesWeight, picksStep: $picksStep) { pick in
                 select(pick, in: entry)
             } onSettings: {
                 sheet = .settings(entry)
@@ -182,14 +184,14 @@ private struct TrainingView: View {
             } onUncheck: {
                 fixing = nil
                 WorkoutService.setCompleted(set, false, timer: timer)
-            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) }
+            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) } onKind: { change(set, to: $0) } onWarmup: { addWarmup(to: entry) }
                 // 按完「完成」不淡出：第一帧就是休息页，动的只是上面的东西
                 .transition(.identity)
                 .onAppear { rested.last = nil }
         case .rest(let step):
-            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested) { set in
+            RestPage(step: step, last: lastDone, isShort: isShort, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested, nextWarmup: { step.map { nextWarmup($0.entry) } ?? SetValues() }) { set in
                 if let entry = set.entry { select(set, in: entry) }
-            } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } }
+            } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } } onKind: { if let step { change(step.set, to: $0) } } onWarmup: { if let step { addWarmup(to: step.entry) } }
                 .transition(.identity)
                 .onAppear { rested.last = lastDone?.persistentModelID }
         case .entryDone(let entry):
@@ -239,7 +241,7 @@ private struct TrainingView: View {
                 if !(workout.entries ?? []).isEmpty {
                     ExerciseStrip(workout: workout, current: fixing?.entry ?? VoiceLogger.shared.current(in: workout)) { go(to: $0) } onPair: { entry in
                         if let now = VoiceLogger.shared.current(in: workout) { pair(now, entry, next: now) }
-                    } onSettings: { sheet = .settings($0) } onAll: { sheet = .all }
+                    } onUnpair: { unpair($0) } onSettings: { sheet = .settings($0) } onAll: { sheet = .all }
                 }
                 // 「结束训练」不放在「完成」「跳过休息」的位置：做完最后一组顺手再点一下，不能把训练结束了
                 if case .allDone = page { Button(tr("结束训练")) { unlessJustDone(end) }.buttonStyle(MainButtonStyle(workout.isFree ? .quiet : .main)).padding(.horizontal, 14) }
@@ -295,13 +297,37 @@ private struct TrainingView: View {
         retitleRest()
     }
 
+    /// 只换类型，重量、次数、组数都不动。做完的组也能换
+    private func change(_ set: SetEntry, to kind: SetKind) {
+        guard set.kind != kind else { return }
+        TrainingKeyboard.hide()
+        picksStep = false
+        withAnimation(.snappy(duration: 0.2)) { set.kind = kind }
+        try? context.save()
+        // 锁屏上写着是不是热身
+        retitleRest()
+    }
+
+    /// 在接下来的正式组前面插一组热身，马上就做它。正在填的数字先收好，正式组一组不少
+    private func addWarmup(to entry: WorkoutEntry) {
+        TrainingKeyboard.hide()
+        picksStep = false
+        fixing = nil
+        withAnimation(.snappy) { _ = WorkoutService.addWarmups(to: entry, in: context) }
+        if VoiceLogger.shared.current(in: workout) !== entry { VoiceLogger.shared.choose(entry) }
+        retitleRest()
+    }
+
+    private func nextWarmup(_ entry: WorkoutEntry) -> SetValues { WorkoutService.nextWarmup(for: entry, last: previous.warmups(for: entry.exercise)) }
+
     /// 刚做完最后一组，两个按钮才出现。连点两下「完成」的第二下不算
     private func unlessJustDone(_ action: () -> Void) {
         if Date().timeIntervalSince(lastDone?.completedAt ?? .distantPast) > 0.6 { action() }
     }
 
-    /// 刚从一个没做完的动作换过来做了一组，多半是想两个轮着做
+    /// 刚从一个没做完的动作换过来做了一组，多半是想两个轮着做。刚说了不轮着做，就不再问
     private var partner: WorkoutEntry? {
+        guard (lastDone?.completedAt ?? .distantPast) > unpairedAt else { return nil }
         let recent = workout.completedSets.sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }.prefix(2).compactMap(\.entry)
         guard recent.count == 2, recent[0] !== recent[1], recent.allSatisfy({ $0.supersetID.isEmpty && TrainingFlow.pending($0) != nil }) else { return nil }
         return recent[1]
@@ -313,6 +339,18 @@ private struct TrainingView: View {
             WorkoutService.group(members, in: workout)
             VoiceLogger.shared.choose(next)
         }
+        try? context.save()
+        retitleRest()
+    }
+
+    /// 不轮着做了。做过的组和填着的数字都不动，还是接着做现在这个
+    private func unpair(_ entry: WorkoutEntry) {
+        let now = VoiceLogger.shared.current(in: workout)
+        withAnimation(.snappy) {
+            WorkoutService.leaveSuperset(entry, in: workout)
+            VoiceLogger.shared.choose(now)
+        }
+        unpairedAt = Date()
         try? context.save()
         retitleRest()
     }
@@ -383,14 +421,13 @@ private struct TrainingView: View {
         UnitSwitch.toggle(in: context)
     }
 
-    private func superset(_ entry: WorkoutEntry) -> String? {
-        entry.supersetID.isEmpty ? nil : SupersetRule.letters(workout.sortedEntries.map(\.supersetID))[entry.supersetID]
-    }
+    /// 和哪几个动作轮着做，连它自己；没有是空的
+    private func superset(_ entry: WorkoutEntry) -> [String] { TrainingFlow.superset(entry).map(\.title) }
 
     /// 上次训练里同一序号的组；热身组不对比
     private func previous(for set: SetEntry, in entry: WorkoutEntry) -> SetValues? {
-        guard set.kind != .warmup else { return nil }
-        let sets = previous.sets(for: entry.exercise), i = TrainingFlow.index(set, in: entry) - 1
+        guard let i = TrainingFlow.workIndex(set, in: entry) else { return nil }
+        let sets = previous.sets(for: entry.exercise)
         return i < sets.count ? sets[i] : nil
     }
 
@@ -493,14 +530,16 @@ enum UnitSwitch {
 
 /// 「上次」成绩的缓存。训练过程中历史不会变，每个动作只查一次。
 private final class PreviousSets {
-    private var cache: [PersistentIdentifier: [SetValues]] = [:]
+    private var cache: [PersistentIdentifier: (sets: [SetValues], warmups: [SetValues])] = [:]
 
-    @MainActor func sets(for exercise: Exercise?) -> [SetValues] {
-        guard let exercise else { return [] }
+    @MainActor func sets(for exercise: Exercise?) -> [SetValues] { load(exercise).sets }
+    @MainActor func warmups(for exercise: Exercise?) -> [SetValues] { load(exercise).warmups }
+    @MainActor private func load(_ exercise: Exercise?) -> (sets: [SetValues], warmups: [SetValues]) {
+        guard let exercise, let context = exercise.modelContext else { return ([], []) }
         if let hit = cache[exercise.persistentModelID] { return hit }
-        let sets = WorkoutService.lastSets(exercise).map(\.values)
-        cache[exercise.persistentModelID] = sets
-        return sets
+        let last = WorkoutService.LastTime(in: context), found = (last.sets(exercise).map(\.values), last.warmups(exercise).map(\.values))
+        cache[exercise.persistentModelID] = found
+        return found
     }
 }
 

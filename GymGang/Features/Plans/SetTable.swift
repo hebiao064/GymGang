@@ -89,7 +89,7 @@ struct SetTable: View {
 
     private func name(_ i: Int) -> String {
         let warmups = item.warmupSets
-        return i < warmups ? tr("热身 \(i + 1)") : tr("第 \(i + 1 - warmups) 组")
+        return i < warmups ? SetKind.warmup.name(i + 1) : SetKind.normal.name(i + 1 - warmups)
     }
 
     private func row(_ i: Int, _ set: PlannedSet, _ shown: PlannedExercise) -> some View {

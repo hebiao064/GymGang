@@ -22,7 +22,7 @@ struct FriendsView: View {
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
-                PageTitle(tr("朋友")) { if store.isSignedIn { addMenu } }.padding(.leading, 20).padding(.trailing, 14).background { Color.page.ignoresSafeArea(edges: .top) }
+                PageTitle(tr("朋友")) { if store.isSignedIn { addMenu } }.padding(.horizontal, 20).background { Color.page.ignoresSafeArea(edges: .top) }
             }
             .pageBackground()
             .toolbar(.hidden, for: .navigationBar)
@@ -46,7 +46,7 @@ struct FriendsView: View {
                 Button(tr("我的二维码"), systemImage: "qrcode") { showsCode = true }
                 ShareLink(item: link, message: Text(tr("加我为朋友，一起练。"))) { Label(tr("发邀请链接"), systemImage: "link") }
             }
-        } label: { SquareKey(symbol: "plus") }
+        } label: { RoundKey(symbol: "plus", kind: .blue) }
             .accessibilityLabel(tr("加朋友"))
             .accessibilityIdentifier("addFriend")
     }

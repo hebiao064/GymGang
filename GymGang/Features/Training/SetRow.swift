@@ -141,7 +141,7 @@ struct SetRow<Trailing: View>: View {
             Picker(values.rpe > 0 ? "RPE \(SetValues.number(values.rpe))" : tr("记录 RPE"), selection: $values.rpe) { RPEOptions() }
                 .pickerStyle(.menu)
         } label: {
-            Text(values.kind.badge ?? "\(number)")
+            Text(values.kind.mark(number))
                 .font(.subheadline.bold().monospacedDigit())
                 .foregroundStyle(values.kind == .normal ? Color.primary : Color.accentColor)
                 .lineLimit(1)
@@ -149,7 +149,7 @@ struct SetRow<Trailing: View>: View {
                 .frame(width: SetColumns.badge, height: 44)
                 .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
         }
-        .accessibilityLabel(values.kind == .normal ? tr("第 \(number) 组") : values.kind.title)
+        .accessibilityLabel(values.kind.spoken(number))
         .accessibilityHint(tr("更改组类型"))
     }
 
