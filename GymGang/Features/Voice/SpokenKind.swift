@@ -80,13 +80,19 @@ enum SpokenKind {
         return nil
     }
 
-    /// 「加一组热身」「再加两组热身组」：加几组
-    static func added(_ said: String) -> Int? {
-        let warmup = kinds[0].1, end = #"\s*(吧|了)?[。.!！\s]*$"#
-        guard let range = has(#"^\s*((好|嗯|那|就|再|多|给我|帮我|我|想|要|先)[，,\s]*)*[加添补]\s*(上|个)?\s*(\#(number)\s*(个)?\s*组?)?\s*(\#(warmup))\s*(组|sets?)?\#(end)"#
-            + #"|^\s*((ok|okay|please|can you|let['’]?s)[,\s]+)*add\s+(a|an|another|\#(number))?\s*(more\s+)?(\#(warmup))(\s+sets?)?\#(end)"#, said) else { return nil }
-        let phrase = String(said[range])
-        guard let word = phrase.range(of: number, options: [.regularExpression, .caseInsensitive]), let (n, _) = SpokenSetParser.number(Array(phrase[word].lowercased()), 0) else { return 1 }
-        return (1...10).contains(n) ? Int(n) : nil
+    /// 「加一组热身」「再加两组热身组」「加一组热身 40 公斤 10 个」：加几组，后面还说了什么
+    static func added(_ said: String) -> (count: Int, rest: String)? {
+        guard let head = has(#"^\s*((好|嗯|那|就|再|多|给我|帮我|我|想|要|先)[，,\s]*)*[加添补]\s*上?\s*(\#(number)\s*(组|个\s*组?)|个)?"#
+            + #"|^\s*((ok|okay|please|can you|let['’]?s)[,\s]+)*add\s+((a|an|another|\#(number))\s+)?(more\s+)?"#, said) else { return nil }
+        var rest = String(said[head.upperBound...]), count = 1
+        guard let word = has(#"的?\s*(\#(kinds[0].1))\s*(组|sets?\b)?"#, rest) else { return nil }
+        rest.replaceSubrange(word, with: " ")
+        let phrase = String(said[head])
+        if let word = phrase.range(of: number, options: [.regularExpression, .caseInsensitive]), let (n, _) = SpokenSetParser.number(Array(phrase[word].lowercased()), 0) {
+            guard (1...10).contains(n) else { return nil }
+            count = Int(n)
+        }
+        rest = rest.replacingOccurrences(of: #"[吧了的]\s*[。.!！\s]*$"#, with: "", options: .regularExpression)
+        return (count, rest.contains { $0.isLetter || $0.isNumber } ? rest : "")
     }
 }

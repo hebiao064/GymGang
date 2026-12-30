@@ -123,22 +123,47 @@ enum WorkoutService {
         try? context.save()
     }
 
-    /// 加几组热身，放在还没做的正式组前面，按那组的重量推算。返回加的这几组
+    /// 加几组热身，插在接下来要做的正式组前面；已经有没做的热身，就排在它后面，先加的先做。做完的组和正式组都不动。
+    /// 说了重量、次数就照说的，没说的（0）按上次、再按正式组推算。返回加的这几组
     @discardableResult
-    static func addWarmups(_ count: Int, to entry: WorkoutEntry, in context: ModelContext) -> [SetEntry] {
-        let all = entry.sortedSets, at = all.firstIndex { !$0.isCompleted && $0.kind != .warmup } ?? all.count
-        let work = at < all.count ? all[at] : all.last { $0.kind != .warmup }, unit = WeightUnit.saved, isBarbell = entry.exercise?.equipment == .barbell
+    static func addWarmups(_ count: Int = 1, to entry: WorkoutEntry, _ said: SetValues? = nil, in context: ModelContext) -> [SetEntry] {
+        // 正在计时的那组不打断，排在它后面
+        let all = entry.sortedSets, at = all.firstIndex { !$0.isCompleted && $0.kind != .warmup && $0 !== SetStopwatch.shared.set } ?? all.count
+        var before = all[..<at].filter { $0.kind == .warmup }.map(\.values)
+        let work = at < all.count ? all[at] : all.last { $0.kind != .warmup }, last = LastTime(in: context).warmups(entry.exercise)
         for (i, set) in all.enumerated() { set.order = i < at ? i : i + count }
         let added = (0..<count).map { i in
-            let kg = entry.mode == .weightReps ? WarmupPlan.weight(workKg: work?.weightKg ?? 0, index: i, count: count, stepKg: WarmupPlan.stepKg(unit), minKg: isBarbell ? BarWeight.current(for: .barbell, unit: unit) : 0) : 0
-            let set = SetEntry(order: at + i, weightKg: kg, reps: work?.reps ?? (entry.mode.usesReps ? 10 : 0), kind: .warmup)
-            (set.durationSeconds, set.distanceMeters) = (work?.durationSeconds ?? 0, work?.distanceMeters ?? 0)
+            var values = warmup(after: before, workKg: work?.weightKg ?? 0, last: last, entry)
+            if let said {
+                if said.weightKg > 0 { values.weightKg = said.weightKg }
+                if said.reps > 0 { values.reps = said.reps }
+                if said.durationSeconds > 0 { values.durationSeconds = said.durationSeconds }
+                if said.distanceMeters > 0 { values.distanceMeters = said.distanceMeters }
+            }
+            before.append(values)
+            let set = SetEntry(order: at + i, weightKg: values.weightKg, reps: values.reps)
+            set.values = values
             context.insert(set)
             set.entry = entry
             return set
         }
         try? context.save()
         return added
+    }
+
+    /// 再加一组热身填多少：上次做过这一组热身就照上次，没有就按正式组推算。算不出来重量空着，不抄正式组的
+    private static func warmup(after before: [SetValues], workKg: Double, last: [SetEntry], _ entry: WorkoutEntry) -> SetValues {
+        let unit = WeightUnit.saved, isBarbell = entry.exercise?.equipment == .barbell, isLoaded = entry.mode == .weightReps
+        if before.count < last.count {
+            var values = last[before.count].values
+            if entry.mode.usesReps { values.weightKg = TrainingFlow.prefill(values.weightKg, unit: unit, isBarbell: isBarbell) }
+            values.rpe = 0
+            // 这次练得比上次轻，上次的热身可能比正式组还重
+            if !isLoaded || workKg == 0 || values.weightKg < workKg { return values }
+        }
+        let bar = isBarbell ? BarWeight.current(for: .barbell, unit: unit) : 0
+        // 自重动作没有轻一点的重量可以推，次数也空着
+        return (isLoaded ? WarmupPlan.next(after: before, workKg: workKg, stepKg: WarmupPlan.stepKg(unit), minKg: bar) : nil) ?? SetValues(reps: isLoaded ? 10 : 0, kind: .warmup)
     }
 
     /// 减掉最后一组没做的。做完的不动，没有可减的就什么都不做
@@ -162,9 +187,12 @@ enum WorkoutService {
             descriptor.fetchLimit = 30
             recent = (try? context.fetch(descriptor)) ?? []
         }
-        func sets(_ exercise: Exercise) -> [SetEntry] {
+        func sets(_ exercise: Exercise) -> [SetEntry] { done(exercise).filter { $0.kind != .warmup } }
+        /// 上次的热身组
+        func warmups(_ exercise: Exercise?) -> [SetEntry] { exercise.map(done)?.filter { $0.kind == .warmup } ?? [] }
+        private func done(_ exercise: Exercise) -> [SetEntry] {
             let entry = recent.lazy.compactMap { $0.sortedEntries.first { $0.exercise === exercise } }.first ?? exercise.finishedEntries.first
-            return entry?.sortedSets.filter { $0.isCompleted && $0.kind != .warmup } ?? []
+            return entry?.sortedSets.filter(\.isCompleted) ?? []
         }
     }
 

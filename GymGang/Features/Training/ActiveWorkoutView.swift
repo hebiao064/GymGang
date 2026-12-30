@@ -182,7 +182,7 @@ private struct TrainingView: View {
             } onUncheck: {
                 fixing = nil
                 WorkoutService.setCompleted(set, false, timer: timer)
-            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) } onKind: { change(set, to: $0) }
+            } onUnit: { switchUnit() } onSets: { changeSets($0, of: entry) } onKind: { change(set, to: $0) } onWarmup: { addWarmup(to: entry) }
                 // 按完「完成」不淡出：第一帧就是休息页，动的只是上面的东西
                 .transition(.identity)
                 .onAppear { rested.last = nil }
@@ -303,6 +303,16 @@ private struct TrainingView: View {
         withAnimation(.snappy(duration: 0.2)) { set.kind = kind }
         try? context.save()
         // 锁屏上写着是不是热身
+        retitleRest()
+    }
+
+    /// 在接下来的正式组前面插一组热身，马上就做它。正在填的数字先收好，正式组一组不少
+    private func addWarmup(to entry: WorkoutEntry) {
+        TrainingKeyboard.hide()
+        picksStep = false
+        fixing = nil
+        withAnimation(.snappy) { _ = WorkoutService.addWarmups(to: entry, in: context) }
+        if VoiceLogger.shared.current(in: workout) !== entry { VoiceLogger.shared.choose(entry) }
         retitleRest()
     }
 

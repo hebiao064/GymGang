@@ -218,10 +218,18 @@ final class VoiceFillTests: XCTestCase {
     func testAddsWarmups() async throws {
         let entry = try workout("bench_press").sortedEntries[0]
         await logger.submit("加一组热身")
-        XCTAssertEqual(text(entry), ["30×10", "60×10", "60×10", "60×10"])
+        XCTAssertEqual(text(entry), ["25×10", "60×10", "60×10", "60×10"])
         XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal])
         logger.undo()
         XCTAssertEqual(text(entry), untouched)
+        // 说了重量、次数就照说的；没说到的和点按钮一样推算，不抄正式组的
+        for (said, first) in [("加一组热身 40 公斤 10 个", "40×10"), ("加一组 40 公斤 12 个的热身", "40×12"), ("加一组热身，30 公斤", "30×10"), ("加一组热身 15 个", "25×15"), ("add a warm-up set, 40 kilos 12 reps", "40×12")] {
+            await logger.submit(said)
+            XCTAssertEqual(text(entry), [first, "60×10", "60×10", "60×10"], said)
+            XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal], said)
+            logger.undo()
+            XCTAssertEqual(text(entry), untouched, said)
+        }
     }
 
     func testNotYetChangesNothing() async throws {

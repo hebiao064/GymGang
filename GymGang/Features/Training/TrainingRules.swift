@@ -17,6 +17,13 @@ enum WarmupPlan {
         return result
     }
 
+    /// 练到一半再加一组热身，接在 before 后面：比刚才那组重一档；已经到顶了就和刚才那组一样。推算不出来是 nil。
+    /// 和正式组一样重或更重的热身不参考，免得把正式组的重量带过来
+    static func next(after before: [SetValues], workKg: Double, stepKg: Double = 2.5, minKg: Double = 0) -> SetValues? {
+        let last = before.last { $0.weightKg > 0 && $0.weightKg < workKg }
+        return sets(workKg: workKg, stepKg: stepKg, minKg: minKg).first { $0.weightKg > (last?.weightKg ?? 0) + 0.01 }.map { SetValues(weightKg: $0.weightKg, reps: $0.reps, kind: .warmup) } ?? last
+    }
+
     /// 模板和计划里的热身组没写重量时按正式重量推算：只有一组取一半，多组在 40%–80% 之间均匀递增
     static func weight(workKg: Double, index: Int, count: Int, stepKg: Double = 2.5, minKg: Double = 0) -> Double {
         guard workKg > 0, stepKg > 0, count > 0 else { return 0 }

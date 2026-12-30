@@ -185,7 +185,12 @@ struct VoiceInterpreter {
     /// 「这组是热身」「前两组是热身」「加一组热身」；「热身做完了」是照填好的记上一组热身
     private func retype(_ text: String) -> VoiceAction? {
         guard let entry = current, says(Say.plan, text) == nil, says(Say.question, text) == nil else { return nil }
-        if let count = SpokenKind.added(text) { return .addWarmups(count, entry) }
+        if let added = SpokenKind.added(text) {
+            guard !added.rest.isEmpty else { return .addWarmups(added.count, entry, nil) }
+            // 「加一组热身 40 公斤 10 个」：没说到的留 0，和点按钮一样推算，不抄正式组的
+            guard !SpokenDone.says(text), SpokenSetParser.isOneSet(added.rest), let result = SpokenSetParser.parse(added.rest, in: SpokenSetWriter.context(for: entry)), result.sets.count == 1, let set = result.sets.first else { return nil }
+            return .addWarmups(added.count, entry, SetValues(weightKg: SpokenSetParser.saysOnlyReps(added.rest) ? 0 : set.weightKg, reps: result.guessesReps ? 0 : set.reps))
+        }
         if SpokenDone.says(text) {
             if SpokenKind.read(text)?.which != .last, SpokenKind.read(SpokenDone.core(text))?.which == .now, TrainingFlow.pending(entry) != nil { return log(text) }
         }

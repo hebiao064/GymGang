@@ -901,6 +901,8 @@
 "更换%@" = "Replace %@";
 "更换图片" = "Change photo";
 "更改组类型" = "Changes the set type";
+"更改组类型，或者加一组热身" = "Changes the set type or adds a warm-up set";
+"加一组热身" = "Add a warm-up set";
 "替换" = "Replace";
 "替换之后的安排？" = "Replace later workouts?";
 "替换全部数据" = "Replace all data";

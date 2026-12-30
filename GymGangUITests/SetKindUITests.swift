@@ -95,6 +95,58 @@ final class SetKindUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["setTitle"].waitForNonExistence(timeout: wait) || app.buttons["加一组"].value as? String == "2 组")
     }
 
+    /// 点按钮，选「加一组热身」
+    @MainActor
+    private func addWarmup(_ app: XCUIApplication, then next: String, line: UInt = #line) {
+        let choice = app.buttons["加一组热身"].firstMatch
+        tap(app.buttons["setKind"], until: choice, line: line)
+        choice.tap()
+        XCTAssertTrue(title(next, app).waitForExistence(timeout: wait), "\(next)，现在是 \(app.staticTexts["setTitle"].label)", line: line)
+    }
+
+    /// 五组正式组，练起来才想起来热身：加两次，正式组还是五组，填到一半的数字也在。做完一组以后再加也一样
+    @MainActor
+    func testAddWarmupsWhileTraining() {
+        let app = launch("-free", "YES")
+        let search = app.searchFields.firstMatch, row = app.staticTexts["杠铃卧推"].firstMatch, done = app.buttons["完成这一组"], skip = app.buttons["跳过休息"]
+        tap(app.buttons["添加动作"], until: search)
+        search.tap()
+        search.typeText("杠铃卧推")
+        XCTAssertTrue(row.waitForExistence(timeout: wait))
+        row.tap()
+        XCTAssertTrue(title("第 1 组 共 5 组", app).waitForExistence(timeout: wait))
+        // 键盘还开着，只填了次数
+        let reps = app.textFields["次数"]
+        reps.tap()
+        if let old = reps.value as? String { reps.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count)) }
+        reps.typeText("7")
+        snap("add-0")
+        let work = starts("第 1 组，", app).label
+        XCTAssertTrue(work.hasSuffix("7"), work)
+
+        addWarmup(app, then: "第 1 组 共 6 组")
+        XCTAssertTrue(kind("热身组", app).exists)
+        XCTAssertEqual(app.buttons["加一组"].value as? String, "6 组")
+        XCTAssertEqual(starts("第 2 组，", app).label, work.replacingOccurrences(of: "第 1 组", with: "第 2 组"), "填好的数字还在")
+        snap("add-1")
+        addWarmup(app, then: "第 1 组 共 7 组")
+        XCTAssertTrue(starts("第 2 组，热身组，", app).exists)
+        XCTAssertTrue(starts("第 1 组，热身组，", app).isHittable, "现在这组看得见")
+        snap("add-2")
+
+        for n in 2...4 {
+            tap(done, until: skip)
+            tap(skip, until: done)
+            XCTAssertTrue(title("第 \(n) 组 共 7 组", app).waitForExistence(timeout: wait))
+        }
+        XCTAssertTrue(starts("第 4 组，", app).isHittable)
+        snap("add-3")
+        addWarmup(app, then: "第 4 组 共 8 组")
+        XCTAssertTrue(starts("第 4 组，热身组，", app).isHittable)
+        XCTAssertTrue(starts("第 5 组，", app).exists)
+        snap("add-4")
+    }
+
     /// 四种都能选；「···」里不再有第二个
     @MainActor
     func testEveryKindInOnePlace() {

@@ -13,8 +13,8 @@ enum VoiceAction {
     /// plan 为空时按上次的成绩排，组数和手动加一样
     case add(Exercise, plan: [SetValues], startsNow: Bool, isGuess: Bool)
     case addSets(Int, WorkoutEntry)
-    /// 「加一组热身」：放在正式组前面
-    case addWarmups(Int, WorkoutEntry)
+    /// 「加一组热身」：插在接下来的正式组前面。说了重量、次数就带上
+    case addWarmups(Int, WorkoutEntry, SetValues?)
     /// 「这组是热身」：只换类型，重量和次数不动
     case setKind(SetKind, [SetEntry])
     /// 「加一点」「轻一点」：还没做的这组加减一下，和点加减号一样。true 是加
@@ -121,7 +121,7 @@ struct VoiceActionRunner {
         case .correct(let values, let set): .init(exercise: set.entry?.title ?? "", detail: tr("改成 \(summary([values], set.entry?.mode ?? .weightReps))"))
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
         case .addSets(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组"))
-        case .addWarmups(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组热身"))
+        case .addWarmups(let count, let entry, let said): .init(exercise: entry.title, detail: [tr("再加 \(count) 组热身"), said.flatMap { $0.weightKg > 0 && $0.reps > 0 ? summary([$0], entry.mode) : nil }].compactMap { $0 }.joined(separator: tr("，")))
         case .setKind(let kind, let sets): .init(exercise: sets.first?.entry?.title ?? "", detail: tr("\(place(sets))改成\(kind.title)"))
         case .nudge(let set, let up): .init(exercise: set.entry?.title ?? "", detail: tr("\(set.entry.map { TrainingFlow.title(set, in: $0) } ?? "")改成 \(unit.text(nudged(set, up)))"))
         case .replace(let entry, let exercise): .init(exercise: entry.title, detail: tr("换成 \(exercise.displayName)"))
@@ -234,9 +234,9 @@ struct VoiceActionRunner {
                 return .done
             }
 
-        case .addWarmups(let count, let entry):
+        case .addWarmups(let count, let entry, let said):
             guard isHere(entry) else { return nil }
-            let added = WorkoutService.addWarmups(count, to: entry, in: context)
+            let added = WorkoutService.addWarmups(count, to: entry, said, in: context)
             return .init(note: note, entry: entry) {
                 let entry = rebuilt[entry]
                 guard isHere(entry) else { return .init(false) }

@@ -29,6 +29,7 @@ struct SetPage: View {
     let onUnit: () -> Void
     let onSets: (Bool) -> Void
     let onKind: (SetKind) -> Void
+    let onWarmup: () -> Void
 
     private var mode: TrackingMode { entry.mode }
     private var load: GearLoad { GearLoad(exercise: entry.exercise, kg: set.weightKg, unit: unit) }
@@ -86,7 +87,7 @@ struct SetPage: View {
                     .accessibilityLabel("\(TrainingFlow.title(set, in: entry)) \(TrainingFlow.total(entry))")
                     .accessibilityAddTraits([.isHeader, .isStaticText])
                     .accessibilityIdentifier("setTitle")
-                    SetKindKey(kind: set.kind, onChange: onKind)
+                    SetKindKey(kind: set.kind, onChange: onKind, onWarmup: onWarmup)
                 }
                 if let superset {
                     Text(tr("超级组 \(superset)")).font(.caption.weight(.semibold)).foregroundStyle(Color.onPale).padding(.horizontal, 8).padding(.vertical, 3).background(Color.pale, in: .rect(cornerRadius: 7)).padding(.top, 6)
@@ -265,14 +266,18 @@ struct SetPage: View {
     }
 }
 
-/// 这一组是正式组还是热身组，点开就能换。只换类型，重量、次数和组数都不动
+/// 这一组是正式组还是热身组，点开就能换。只换类型，重量、次数和组数都不动。
+/// 练到一半才想起来热身，也在这里加：正式组一组不少，前面多一组热身
 struct SetKindKey: View {
     let kind: SetKind
     let onChange: (SetKind) -> Void
+    let onWarmup: () -> Void
 
     var body: some View {
         Menu {
             Picker(tr("组类型"), selection: Binding { kind } set: { onChange($0) }) { ForEach(SetKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline)
+            Divider()
+            Button(tr("加一组热身"), systemImage: "plus", action: onWarmup)
         } label: {
             HStack(spacing: 6) {
                 Text(kind.title).font(.subheadline.weight(.semibold))
@@ -288,7 +293,7 @@ struct SetKindKey: View {
             .contentShape(.rect)
         }
         .accessibilityLabel(kind.title)
-        .accessibilityHint(tr("更改组类型"))
+        .accessibilityHint(tr("更改组类型，或者加一组热身"))
         .accessibilityIdentifier("setKind")
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
