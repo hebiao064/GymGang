@@ -68,20 +68,59 @@ struct MomentGrid: Equatable {
     }
 }
 
-/// 两个以上动作的卡片：一个动作一格，图下面是组数和名称
+/// 列表和分享预览共用这张卡片。组数、时长和柱图在上，动作在下；重量和次数只在详情显示。
 struct MomentMovesCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    let moves: [MomentMove], count: Int
-    var isCompact = false
+    let card: MomentCard, moves: [MomentMove], count: Int
+    /// 写动态时右上角有个叉，要让开
+    var isCompact = false, leavesCorner = false
 
     var body: some View {
-        if typeSize.isAccessibilitySize { list } else {
-            let grid = MomentGrid(moves, count: count)
-            VStack(spacing: 8) {
-                ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in
-                    line(row, grid.supersets[i], more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1)
-                        .padding(.top, i > 0 && !grid.supersets[i].isEmpty ? 3 : 0)
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if !moves.isEmpty {
+                if typeSize.isAccessibilitySize { list } else {
+                    let grid = MomentGrid(moves, count: count)
+                    VStack(spacing: 8) {
+                        ForEach(Array(grid.rows.enumerated()), id: \.offset) { i, row in
+                            line(row, grid.supersets[i], more: i == grid.rows.count - 1 ? grid.more : 0, isOnly: grid.rows.count == 1)
+                                .padding(.top, i > 0 && !grid.supersets[i].isEmpty ? 3 : 0)
+                        }
+                    }
                 }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { Surface(color: .fill2, radius: 18) }
+        .contentShape([.interaction, .accessibility], .rect)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(card.spoken(moves, count: count))
+    }
+
+    private var header: some View {
+        let title = Text(trName(card.name)).font(.callout.weight(.semibold)).foregroundStyle(Color.ink)
+        let stats = Text(.numerals("\(tr("\(card.sets) 组")) · \(PlanText.seconds(max(60, card.seconds / 60 * 60)))", size: 17, unit: .footnote))
+        let one = HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1), two = VStack(alignment: .leading, spacing: 1) { title; stats }
+        // 字很大时不画柱子
+        let bars = typeSize.isAccessibilitySize ? 0 : SetBars.narrowest(SetBars.levels(moves, total: card.sets))
+        // 写成一行就放不下柱子的，写成两行；两行也放不下就不画
+        return ViewThatFits(in: .horizontal) {
+            beside(one, bars)
+            beside(two, bars)
+            beside(one, 0)
+            beside(two, 0)
+        }
+        .padding(.leading, 2)
+        .padding(.trailing, leavesCorner ? 28 : 0)
+    }
+
+    /// 柱子只用字右边剩下的地方，立在下面动作图的上沿，不撑高这一行
+    private func beside(_ text: some View, _ bars: CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: bars > 0 ? 12 : 0) {
+            text.layoutPriority(1)
+            Color.clear.frame(minWidth: bars, idealWidth: bars, maxWidth: .infinity).frame(height: 0).overlay(alignment: .bottom) {
+                if bars > 0 { SetBarsView(moves, total: card.sets, compact: true).frame(height: 36).offset(y: moves.isEmpty ? 0 : 10) }
             }
         }
     }
@@ -89,11 +128,11 @@ struct MomentMovesCard: View {
     // MARK: 格子
 
     private func line(_ row: [MomentMove], _ supersets: [MomentGrid.Superset], more: Int, isOnly: Bool) -> some View {
-        let columns = row.count + (more > 0 ? 1 : 0), size = figure(columns, isOnly: isOnly)
+        let columns = row.count + (more > 0 ? 1 : 0), size = figure(columns, isOnly: isOnly), most = row.max { $0.total < $1.total }
         // 名称放不下就把长的断成两行，先断最长的；还放不下这一行就都不写，只留图和组数
         return VStack(spacing: 0) {
             EqualColumns {
-                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, top: supersets.isEmpty ? 5 : 10) }
+                ForEach(Array(row.enumerated()), id: \.offset) { _, move in tile(move, size, most: most ?? move, top: supersets.isEmpty ? 5 : 10) }
                 if more > 0 { rest(more) }
             }
             .background { SupersetLinks(supersets: supersets, columns: columns, isFill: true) }
@@ -109,15 +148,27 @@ struct MomentMovesCard: View {
         }
     }
 
-    /// 组数一直和动作图放在同一个格子里。上方的柱图已经逐组展示，不再重复画圆点。
-    private func tile(_ move: MomentMove, _ size: CGSize, top: CGFloat) -> some View {
+    /// 点多大、画不画，都按这一行组数最多的 most 来，免得有的格子有点有的没有。有超级组的一行图往下挪一点，给边上的字让开
+    private func tile(_ move: MomentMove, _ size: CGSize, most: MomentMove, top: CGFloat) -> some View {
         VStack(spacing: 2) {
-            ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: size.width, height: size.height)
-                .frame(minWidth: 0, maxWidth: .infinity)
-            sets(move)
+            ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: size.width, height: size.height).frame(minWidth: 0, maxWidth: .infinity)
+            ViewThatFits(in: .horizontal) {
+                ZStack { strip(most, dot: 5, spacing: 2.5).hidden(); strip(move, dot: 5, spacing: 2.5) }
+                ZStack { strip(most, dot: 4, spacing: 1.5).hidden(); strip(move, dot: 4, spacing: 1.5) }
+                ZStack { strip(most, dot: 3.5, spacing: 1.2).hidden(); strip(move, dot: 3.5, spacing: 1.2) }
+                sets(move)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, top).padding(.bottom, 6)
+        .padding(.top, top).padding(.bottom, 6).padding(.horizontal, 7)
         .background(Color.well, in: .rect(cornerRadius: 12))
+    }
+    private func strip(_ move: MomentMove, dot: CGFloat, spacing: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            sets(move)
+            Spacer(minLength: 0)
+            SetDots(groups: [Array(move.dots.prefix(8))], size: dot, spacing: spacing).fixedSize()
+        }
     }
     private func sets(_ move: MomentMove) -> some View { Text(.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2)).lineLimit(1).fixedSize() }
 
@@ -152,9 +203,9 @@ struct MomentMovesCard: View {
     /// 只有一行时图大一点
     private func figure(_ columns: Int, isOnly: Bool) -> CGSize {
         let (width, height): (CGFloat, CGFloat) = switch columns {
-        case ...2: isOnly ? (140, 96) : (99, 58)
-        case 3: isOnly ? (100, 76) : (82, 52)
-        default: isOnly ? (70, 56) : (64, 46)
+        case ...2: isOnly ? (140, 96) : (110, 72)
+        case 3: isOnly ? (100, 76) : (84, 62)
+        default: isOnly ? (70, 56) : (64, 50)
         }
         return isCompact ? CGSize(width: width * 0.8, height: height * 0.8) : CGSize(width: width, height: height)
     }
@@ -275,7 +326,7 @@ private struct SupersetTag: View {
         .background(Color.pale, in: .rect(cornerRadius: 6))
         // 一圈卡片的底色，和柱子、描边隔开
         .padding(1.5)
-        .background(Color.row, in: .rect(cornerRadius: 7.5))
+        .background(Color.fill2, in: .rect(cornerRadius: 7.5))
         .fixedSize(horizontal: false, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
