@@ -29,52 +29,98 @@ extension MomentCard {
     }
 }
 
-/// 动态里的训练。列表里是练了哪些动作、各做了几组；详情页，还有没带动作清单的旧动态，是主项最重的一组
+/// 列表和详情共用本次主项与每组一根的柱图。旧动态没有动作清单，仍然只显示摘要。
 struct MomentCardView: View {
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @Environment(\.dynamicTypeSize) private var typeSize
     let card: MomentCard
     var isCompact = false, isDetail = false, leavesCorner = false
 
     var body: some View {
-        if !isDetail, let listed = card.listed {
-            if listed.count > 1 { MomentMovesCard(card: card, moves: listed.moves, count: listed.count, isCompact: isCompact, leavesCorner: leavesCorner) } else { MomentLiftCard(card: card, isCompact: isCompact, only: listed.moves[0]) }
-        } else { MomentLiftCard(card: card, isCompact: isCompact) }
-    }
-}
-
-/// 一个动作的大图：人偶站在后面，一个点就是一组。大数字是主项最重的一组；只练了一个动作、又在列表里时，是做了几组
-struct MomentLiftCard: View {
-    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    let card: MomentCard
-    var isCompact = false
-    var only: MomentMove?
-
-    var body: some View {
-        let big = headline, dots = only?.dots ?? Array(repeating: .past, count: card.sets)
-        StageCard(subject: MotionSubject(key: only?.key ?? card.liftKey), load: only?.gear ?? (card.tracking.usesReps ? card.load(unit) : nil), figure: isCompact ? 138 : 190, rise: isCompact ? 0 : 16, minHeight: isCompact ? 120 : 146, showsPlate: false) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(tr("\(trName(card.name))，\(PlanText.seconds(max(60, card.seconds / 60 * 60)))")).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(big.value).font(.din(isCompact ? 32 : 42, relativeTo: .largeTitle)).foregroundStyle(Color.ink)
-                    Text(big.label).font(.footnote.weight(.medium)).foregroundStyle(Color.ink2).lineLimit(2)
-                }
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                SetDots(groups: stride(from: 0, to: min(dots.count, 40), by: 10).map { Array(dots[$0..<min($0 + 10, dots.count, 40)]) }, spacing: 4).frame(maxWidth: 112, alignment: .leading).padding(.top, 4)
+        let listed = card.listed
+        let grid = !isDetail && (listed?.count ?? 0) > 1
+        let compact = isCompact || grid
+        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
+            heading.padding(.trailing, leavesCorner ? 32 : 0)
+            if !card.lift.isEmpty || !grid {
+                lead(only: listed?.count == 1 ? listed?.moves.first : nil, compact: compact)
             }
-            .frame(maxWidth: isCompact ? 150 : 200, alignment: .leading)
+            if card.sets > 0 {
+                SetBarsView(listed?.moves ?? [], total: card.sets, compact: isCompact)
+                    .frame(height: listed == nil ? 3 : compact ? 32 : 48)
+            }
+            if grid, let listed {
+                MomentMovesCard(moves: listed.moves, count: listed.count, isCompact: isCompact)
+                    .padding(.top, 4)
+            }
         }
-        // 伸到外面的人偶不算
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, compact ? 14 : 17)
+        .padding(.horizontal, compact ? 14 : 20)
+        .background(Color.row, in: .rect(cornerRadius: 24))
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(only.map { card.spoken([$0], count: 1) } ?? tr("\(trName(card.name))，\(card.line(unit))"))
+        .accessibilityLabel(spoken(listed))
+        .accessibilityValue(card.liftText(unit, withReps: true))
     }
 
-    private var headline: (value: String, label: String) {
-        if let only { return ("\(only.total)", tr("\(only.total) 组").drop { $0.isNumber || $0 == " " } + " " + trName(only.name)) }
-        let name = trName(card.lift)
-        if card.weightKg > 0 { return ("\(card.tracking == .assisted ? "−" : card.tracking == .bodyweight ? "+" : "")\(unit.number(card.shownWeight(unit)))", "\(unit.label) \(name)") }
-        if card.reps > 0, !name.isEmpty { return ("\(card.reps)", tr("次", "reps") + " " + name) }
-        return ("\(card.sets)", [tr("组"), name].filter { !$0.isEmpty }.joined(separator: " "))
+    private func spoken(_ listed: (moves: [MomentMove], count: Int)?) -> String {
+        listed.map { card.spoken($0.moves, count: $0.count) }
+            ?? [trName(card.name), tr("\(card.sets) 组"), time].joined(separator: tr("、"))
+    }
+
+    private var time: String { PlanText.seconds(max(60, card.seconds / 60 * 60)) }
+
+    private var heading: some View {
+        let name = Text(trName(card.name)).font(.headline).foregroundStyle(Color.ink)
+        let stats = Text([time, tr("\(card.sets) 组")].joined(separator: " · ")).font(.subheadline).foregroundStyle(Color.ink3)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                name
+                Circle().fill(Color.ink3).frame(width: 3, height: 3).offset(y: -4)
+                stats
+            }
+            VStack(alignment: .leading, spacing: 4) { name; stats }
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func lead(only: MomentMove?, compact: Bool) -> some View {
+        let title = trName(card.lift.isEmpty ? only?.name ?? "" : card.lift)
+        let subject = MotionSubject(key: card.liftKey.isEmpty ? only?.key ?? "" : card.liftKey)
+        let load = card.lift.isEmpty ? only?.gear : card.load(unit)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            VStack(alignment: .leading, spacing: 3) {
+                let text = result
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(text.value).font(.big(compact ? 39 : 50)).tracking(-1)
+                    Text(text.unit).font(.headline)
+                }
+                .foregroundStyle(Color.ink)
+                .lineLimit(1).minimumScaleFactor(0.56)
+                if !title.isEmpty { Text(title).font(.callout.weight(.semibold)).foregroundStyle(Color.ink) }
+                if let only, only.warmupSets > 0 {
+                    Text(only.setsText).font(.footnote).foregroundStyle(Color.ink2)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if subject != nil || load != nil {
+                ExerciseFigure(subject, load: load, width: compact ? 118 : 151, height: compact ? 82 : 140)
+            }
+        }
+    }
+
+    private var result: (value: String, unit: String) {
+        if card.weightKg > 0 {
+            let sign = card.tracking == .assisted ? "−" : card.tracking == .bodyweight ? "+" : ""
+            let reps = card.reps > 0 ? " × \(card.reps)" : ""
+            return (sign + unit.number(card.shownWeight(unit)), unit.label + reps)
+        }
+        if card.reps > 0 { return ("\(card.reps)", tr("次", "reps")) }
+        return ("\(card.sets)", tr("组"))
     }
 }
 

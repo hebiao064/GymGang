@@ -84,7 +84,8 @@ final class MomentDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今天很顺 \(id)"].waitForExistence(timeout: wait))
         XCTAssertFalse(bench.exists, "信息流里没有明细")
         for text in ["推日、17 组、62 分钟", "杠铃卧推 热身 2 组 + 3 组", "阿哲自己编的绳索夹胸 3 组", "跑步机跑步 1 组"] { XCTAssertTrue(card.label.contains(text), "\(text)：\(card.label)") }
-        XCTAssertFalse(card.label.contains("kg"), "每组多重只在详情里：\(card.label)")
+        XCTAssertTrue((card.value as? String)?.contains("80 kg × 5") == true, "主项显示本次最重的一组")
+        XCTAssertFalse(card.label.contains("26 kg"), "各组明细只在详情里：\(card.label)")
         snap("feed")
         tap(card, until: bench)
         XCTAssertTrue(page.exists)
@@ -117,6 +118,23 @@ final class MomentDetailUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["momentExercise"].firstMatch.waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["重试"].exists)
         snap("old")
+    }
+
+    @MainActor
+    func testSavePostAsTemplate() async throws {
+        try await needsServer()
+        let id = UUID().uuidString.prefix(6).lowercased(), other = try await Person("other-\(id)", name: "推日")
+        _ = try await Person("me-\(id)", name: "练腿")
+        try await other.post("存模板 \(id)", Self.detailed)
+        let app = launch("me-\(id)", "-tab", "2")
+        XCTAssertTrue(app.staticTexts["存模板 \(id)"].waitForExistence(timeout: wait))
+        let button = app.buttons["momentTemplate"].firstMatch
+        for _ in 0..<3 where !button.isHittable { app.swipeUp(velocity: 300) }
+        tap(button, until: app.buttons["saveMomentRoutine"])
+        XCTAssertFalse(app.navigationBars["详情"].exists)
+        app.buttons["saveMomentRoutine"].tap()
+        XCTAssertTrue(app.buttons["saveMomentRoutine"].waitForNonExistence(timeout: wait))
+        tap(button, until: app.staticTexts.matching(NSPredicate(format: "label CONTAINS '已经存过了'")).firstMatch)
     }
 
     /// 动作有多有少，卡片都不占满一屏，点哪里都进详情。大字号、小屏也跑这一条看截图
