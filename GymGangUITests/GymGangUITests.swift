@@ -138,6 +138,27 @@ final class GymGangUITests: XCTestCase {
         XCTAssertEqual(done.count, before + 1)
     }
 
+    /// 说完一组，面板升起来时，「接下来」整块在它上面，不会只露半行字；面板收起来又回到底下
+    @MainActor
+    func testVoicePanelKeepsNextClear() {
+        for (language, words, undo) in [("zh", "80公斤8个，做完了", "撤销"), ("en", "80 kilos 8 reps, done", "Undo")] {
+            let app = launch("-openWorkout", "YES", "-appLanguage", language, "-say", words, "-undoSeconds", "5")
+            XCTAssertTrue(app.buttons["mic"].firstMatch.waitForExistence(timeout: wait))
+            app.buttons["mic"].firstMatch.tap()
+            XCTAssertTrue(app.buttons[undo].waitForExistence(timeout: 15), language)
+            usleep(600_000)
+            snap("voice-next-\(language)")
+            let next = app.descendants(matching: .any)["upNext"].firstMatch, panel = app.descendants(matching: .any)["voicePanel"].firstMatch
+            XCTAssertTrue(next.exists, language)
+            let lifted = next.frame
+            XCTAssertLessThanOrEqual(lifted.maxY, panel.frame.minY, "\(language)：面板压在「接下来」上")
+            XCTAssertTrue(app.buttons[undo].waitForNonExistence(timeout: 12))
+            usleep(600_000)
+            snap("voice-next-\(language)-after")
+            XCTAssertGreaterThan(next.frame.minY, lifted.minY, language)
+        }
+    }
+
     /// 「确定」连点两下只算一下：同一个位置换成「撤销」以后，第二下不能把刚记的撤掉
     @MainActor
     func testDoubleTapOnDoneKeepsTheSet() {

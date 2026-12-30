@@ -192,7 +192,7 @@ private struct WeekCells: View {
         HStack(spacing: 3) {
             ForEach(0..<7, id: \.self) { day in
                 RoundedRectangle(cornerRadius: 6).fill(days[day] == nil ? Color.well : .trained).frame(width: Self.width, height: 25)
-                    .overlay { if let name = days[day] { Text(name.prefix(1)).font(.fixed(11, .semibold)).foregroundStyle(Color.onTrained) } }
+                    .overlay { if let name = days[day] { Text(HistoryText.mark(name, isTight: true)).font(.fixed(11, .semibold)).lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 1).foregroundStyle(Color.onTrained) } }
             }
         }
         .accessibilityHidden(true)

@@ -356,6 +356,8 @@ struct SetKindKey: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let kind: SetKind
     let mode: TrackingMode
+    /// 地方不够，只放一个图标
+    var isTight = false
     let next: () -> SetValues
     let onChange: (SetKind) -> Void
     let onWarmup: () -> Void
@@ -367,8 +369,10 @@ struct SetKindKey: View {
             Button(tr("加一组热身") + preview, systemImage: "plus", action: onWarmup)
         } label: {
             HStack(spacing: 6) {
-                Text(kind.title)
-                Image(systemName: "chevron.down").imageScale(.small)
+                if isTight { Image(systemName: "ellipsis").frame(width: 18) } else {
+                    Text(kind.title)
+                    Image(systemName: "chevron.down").imageScale(.small)
+                }
             }
             .sized(15, .semibold, as: .subheadline)
             .foregroundStyle(Color.link)

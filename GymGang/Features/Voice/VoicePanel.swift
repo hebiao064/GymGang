@@ -85,7 +85,8 @@ struct VoicePanel: View {
                     .background { RoundedRectangle(cornerRadius: 28).fill(Color.tray).shadow(color: .popShadow, radius: 22, y: 12) }
                     .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(Color.hairline) }
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                    // 再高一点，底下的主按钮会露出一条边
+                    .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("voicePanel")

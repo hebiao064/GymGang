@@ -19,6 +19,22 @@ final class HistoryTests: XCTestCase {
 
     // MARK: 日历
 
+    /// 英文的推日、拉日、推举日头一个字母都是 P，格子里要分得出来；中文还是一个字
+    func testCalendarMarks() {
+        for (name, wide, tight) in [("推日", "推", "推"), ("拉日 2", "拉", "拉"), ("腿日", "腿", "腿"),
+                                    ("Push day", "Push", "Ps"), ("Pull day", "Pull", "Pl"), ("Press day", "Press", "Pr"),
+                                    ("Leg day", "Leg", "Lg"), ("Legs", "Legs", "Lg"), ("Squat day", "Squat", "Sq"), ("Bench day", "Bench", "Bn"),
+                                    ("Deadlift day", "Dead", "Dl"), ("Upper A", "Upper", "Up"), ("Lower B", "Lower", "Lw"), ("Workout", "Work", "Wr"), ("Arms", "Arms", "Ar"), ("5x5", "5x5", "5x"),
+                                    ("A", "A", "A"), ("💪 day", "💪", "💪"), ("", "", "")] {
+            XCTAssertEqual(HistoryText.mark(name), wide, name)
+            XCTAssertEqual(HistoryText.mark(name, isTight: true), tight, name)
+            // 月历的格子里能写 36 宽，朋友那一周的格子能写 17 宽
+            func width(_ text: String, _ size: CGFloat) -> CGFloat { (text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: .semibold)]).width }
+            XCTAssertLessThanOrEqual(width(wide, 10), 36, name)
+            XCTAssertLessThanOrEqual(width(tight, 11), 17, name)
+        }
+    }
+
     func testGridCoversWholeWeeks() {
         let june = HistoryMath.grid(for: date(2023, 6, 15))
         XCTAssertEqual(june.count, 35)

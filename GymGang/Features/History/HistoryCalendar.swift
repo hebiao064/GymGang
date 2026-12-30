@@ -41,7 +41,7 @@ struct HistoryCalendar: View {
         let name = data.sessions.last?.name ?? ""
         return VStack(spacing: -1) {
             Text("\(cal.component(.day, from: day))").font(.din(16, relativeTo: .callout))
-            if isTrained { Text(name.prefix(1)).font(.fixed(10, .semibold)) } else if !data.plans.isEmpty { Circle().fill(isSelected ? Color.onBrand : .link).frame(width: 5, height: 5).padding(.top, 3) }
+            if isTrained { Text(HistoryText.mark(name)).font(.fixed(10, .semibold)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 2) } else if !data.plans.isEmpty { Circle().fill(isSelected ? Color.onBrand : .link).frame(width: 5, height: 5).padding(.top, 3) }
         }
         .foregroundStyle(isSelected ? Color.onBrand : isTrained ? .onTrained : isToday ? .ink : .ink2)
         .frame(width: 40, height: 38)

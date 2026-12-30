@@ -41,6 +41,10 @@ private struct TrainingView: View {
     @State private var fits = false
     @State private var editing = false
     @State private var bottomInset: CGFloat = 34
+    @State private var barHeight: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+    /// 说话的面板比底下的按钮高出多少，上面再留一点空
+    private var covered: CGFloat { panelHeight > barHeight && barHeight > 0 ? panelHeight - barHeight + 8 : 0 }
     /// 正在直接输入重量、打开了选刻度的面板、正在自己填刻度
     @State private var typesWeight = false
     @State private var picksStep = false
@@ -92,7 +96,7 @@ private struct TrainingView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(page) }
-        .overlay(alignment: .bottom) { VoicePanel() }
+        .overlay(alignment: .bottom) { VoicePanel().onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { panelHeight = $0 } }
         .pageBackground()
         .onAppear { VoiceLogger.shared.openWorkout = workout }
         .onDisappear { if VoiceLogger.shared.openWorkout === workout { VoiceLogger.shared.openWorkout = nil } }
@@ -198,7 +202,7 @@ private struct TrainingView: View {
                 .transition(.identity)
                 .onAppear { rested.last = nil }
         case .rest(let step):
-            RestPage(step: step, last: lastDone, size: size, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested, nextWarmup: { step.map { nextWarmup($0.entry) } ?? SetValues() }) { set in
+            RestPage(step: step, last: lastDone, size: size, covered: covered, isNewEntry: step.map { $0.entry !== lastDone?.entry } ?? false, partner: partner?.title, rested: rested, nextWarmup: { step.map { nextWarmup($0.entry) } ?? SetValues() }) { set in
                 if let entry = set.entry { select(set, in: entry) }
             } onPair: { if let partner, let entry = lastDone?.entry { pair(partner, entry, next: partner) } } onKind: { if let step { change(step.set, to: $0) } } onWarmup: { if let step { addWarmup(to: step.entry) } }
                 .transition(.identity)
@@ -264,6 +268,7 @@ private struct TrainingView: View {
         // 有横条的手机下面本来就空着一截
         .padding(.bottom, bottomInset > 0 ? 5 : 12)
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { barHeight = $0 }
         .background { if stepExercise(page) != nil { StepPanel.Backdrop() } }
         .background(Color.page)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)

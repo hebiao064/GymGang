@@ -228,6 +228,17 @@ enum HistoryMath {
 
 /// 数值和日期的显示文字
 enum HistoryText {
+    /// 小格子里的训练名。中文写头一个字；英文只写一个字母时 Push 和 Pull 都是 P，所以写整个词，太长的写前四个字母。
+    /// 格子很窄时写两个字母：头一个，加上后面第一个不一样的辅音，Push 是 Ps，Pull 是 Pl，Press 是 Pr
+    static func mark(_ name: String, isTight: Bool = false) -> String {
+        let word = name.prefix { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        guard word.count > 1, let first = word.first else { return String(name.prefix(1)) }
+        guard isTight else { return String(word.count > 5 ? word.prefix(4) : word) }
+        let rest = word.dropFirst()
+        let second = rest.first { !"aeiou".contains($0.lowercased()) && $0.lowercased() != first.lowercased() } ?? rest.first
+        return String([first, second].compactMap { $0 })
+    }
+
     /// 固定公历，手机设成佛历、和历时年份也和日历对得上
     private static var style: Date.FormatStyle { Date.FormatStyle(locale: .app, calendar: .training) }
 
