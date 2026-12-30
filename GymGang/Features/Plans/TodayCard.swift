@@ -110,9 +110,9 @@ struct TemplateRow: View {
     }
 }
 
-/// 模板还在路上时先占着位置，内容到了不会跳
+/// 朋友的模板还在路上时先占着位置，一样高，内容到了不会跳
 struct TemplateRowPlaceholder: View {
     var body: some View {
-        TemplateRow(title: "推日", detail: "3 个动作", subject: nil).redacted(reason: .placeholder).accessibilityHidden(true)  // l10n: 只占位置，看不见
+        TemplateRow(title: "推日", detail: "3 个动作", owner: MomentPerson(id: "", name: "阿棠", relation: .friend)).redacted(reason: .placeholder).accessibilityHidden(true)  // l10n: 只占位置，看不见
     }
 }
