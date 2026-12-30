@@ -102,55 +102,72 @@ struct WorkoutSummaryView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !writing {
-                VStack(spacing: 0) {
-                    HStack(spacing: 8) {
-                        if AccountConfig.isAvailable { target(draft) }
-                        Spacer(minLength: 0)
-                        MicKey(isFloating: !AccountConfig.isAvailable)
+                if AccountConfig.isAvailable {
+                    endings(draft).padding(.top, 10).padding(.bottom, 12).padding(.horizontal, 14).background { Color.page.ignoresSafeArea(edges: .bottom) }
+                } else {
+                    // 不能分享时只有一个键，话筒浮在内容上
+                    VStack(alignment: .trailing, spacing: 0) {
+                        MicKey()
+                        endKey(.main).padding(.vertical, 12).background { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) }
                     }
-                    // 左边没有字时，话筒浮在内容上
-                    endings
-                        .padding(.vertical, 12)
-                        .background { if !AccountConfig.isAvailable { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) } }
+                    .padding(.horizontal, 14)
                 }
-                .padding(.horizontal, 14)
-                .background { if AccountConfig.isAvailable { Color.page.ignoresSafeArea(edges: .bottom) } }
             }
         }
         .overlay(alignment: .bottom) { VoicePanel() }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    /// 会发给谁、点开能看到什么，一直停在「结束并分享」上面
-    @ViewBuilder private func target(_ draft: FinishFlow.Draft) -> some View {
-        if MomentStore.shared.isSignedIn {
-            let scope = draft.scope ?? MomentPref.scope
-            VStack(alignment: .leading, spacing: -4) {
-                HStack(spacing: 18) {
-                    Text(tr("分享到")).font(.subheadline).foregroundStyle(Color.ink2).accessibilityHidden(true)
-                    TextTabs(title: tr("分享到哪里"), options: [(MomentScope.everyone, tr("广场")), (.friends, tr("朋友"))], selection: Binding(get: { scope }, set: { flow.draft?.scope = $0 }))
+    /// 左边是「结束」，右边从上到下是发给谁、谁能看到、「结束并分享」，一看就是一组。两个键一样大。
+    /// 字太大放不下时上下排
+    @ViewBuilder private func endings(_ draft: FinishFlow.Draft) -> some View {
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: 14) {
+                sharing(draft)
+                HStack(spacing: 10) {
+                    endKey(.quiet)
+                    MicKey(isFloating: false)
                 }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(scope.explanation)
-                    if draft.card?.hasDetail == true { MomentDetailNote() }
-                }
-                .font(.caption)
-                .foregroundStyle(Color.ink2)
-                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                .minimumScaleFactor(0.7)
             }
-            .padding(.leading, 6)
         } else {
-            Button { signingIn = true } label: { Text("\(tr("分享到广场或朋友，要先登录。")) \(Text(tr("登录")).foregroundStyle(Color.link))").font(.subheadline).foregroundStyle(Color.ink2).multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(.rect) }.buttonStyle(.plain).padding(.leading, 6)
+            HStack(alignment: .bottom, spacing: 10) {
+                VStack(alignment: .leading, spacing: 14) {
+                    MicKey(isFloating: false)
+                    endKey(.quiet)
+                }
+                sharing(draft)
+            }
         }
     }
 
-    /// 两个按钮并排、一样大。字太大放不下时上下排
-    private var endings: some View {
-        let canShare = AccountConfig.isAvailable, layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 10))
-        return layout {
-            Button(tr("结束", "finish")) { finish(.save) }.buttonStyle(MainButtonStyle(canShare ? .quiet : .main)).accessibilityIdentifier("finishWorkout")
-            if canShare { Button(tr("结束并分享")) { finish(.share) }.buttonStyle(.main).accessibilityIdentifier("finishAndShare") }
+    private func endKey(_ kind: MainButtonStyle.Kind) -> some View {
+        Button(tr("结束", "finish")) { finish(.save) }.buttonStyle(MainButtonStyle(kind)).accessibilityIdentifier("finishWorkout")
+    }
+
+    /// 选了只是选了，点「结束并分享」才发
+    private func sharing(_ draft: FinishFlow.Draft) -> some View {
+        let scope = draft.scope ?? MomentPref.scope, isSignedIn = MomentStore.shared.isSignedIn
+        return VStack(spacing: 7) {
+            if isSignedIn {
+                SegmentPicker(title: tr("分享到哪里"), options: [(MomentScope.everyone, tr("广场")), (.friends, tr("朋友"))], symbols: [.everyone: MomentScope.everyone.symbol, .friends: MomentScope.friends.symbol], selection: Binding(get: { scope }, set: { flow.draft?.scope = $0 }))
+                Text(draft.card?.hasDetail != true ? scope.explanation : scope == .everyone ? tr("发出后所有人能看到每组重量和次数") : tr("发出后只有朋友能看到每组重量和次数"))
+                    .font(.caption)
+                    .foregroundStyle(Color.ink2)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                Button { signingIn = true } label: { Text(tr("先登录，再分享")).font(.subheadline.weight(.medium)).foregroundStyle(Color.link).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect) }.buttonStyle(.plain)
+            }
+            Button { finish(.share) } label: {
+                HStack(spacing: 7) {
+                    if isSignedIn { Image(systemName: scope.symbol).font(.callout.weight(.semibold)).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true) }
+                    Text(tr("结束并分享"))
+                }
+            }
+            .buttonStyle(.main)
+            .accessibilityValue(isSignedIn ? scope.title : "")
+            .accessibilityIdentifier("finishAndShare")
         }
     }
 

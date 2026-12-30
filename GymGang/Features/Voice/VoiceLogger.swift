@@ -123,6 +123,8 @@ final class VoiceLogger {
     @ObservationIgnored private var lastShown = Date.distantPast
     /// 每次重新开始都换一个号，上一次还没走完的步骤就不再生效
     @ObservationIgnored private var round = 0
+    /// 上一次记上是什么时候
+    @ObservationIgnored private var loggedAt = Date.distantPast
     /// 麦克风正在打开，这时不能再开一次
     @ObservationIgnored private var isOpening = false
     /// 这一轮已经放宽了最多听多久
@@ -156,14 +158,15 @@ final class VoiceLogger {
         case .record: try await record()
         case .finish: await finish()
         case .cancel: cancel()
-        case .undo: undo()
+        // 锁屏上「撤销」出现在「确定」的位置，连点两下不能把刚记的又撤掉
+        case .undo: if Date().timeIntervalSince(loggedAt) > 0.8 { undo() }
         }
         await LiveActivityController.flush()
     }
 
     // MARK: - 听
 
-    /// 再按一次等于说完了。isAnswer：刚问完，自己接着听
+    /// 再按一次等于「确定」。isAnswer：刚问完，自己接着听
     func record(isAnswer: Bool = false) async throws {
         switch phase {
         case .listening: return await finish()
@@ -839,6 +842,7 @@ final class VoiceLogger {
             return show(.init(phase: .answer, text: text, exercise: note.exercise))
         }
         phase = .logged(note)
+        loggedAt = Date()
         show(.init(phase: .logged, text: text, exercise: note.exercise, until: Date().addingTimeInterval(undoWindow), isFilled: note.isFilled))
         openUndoWindow(note)
     }

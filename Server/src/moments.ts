@@ -42,15 +42,17 @@ export type Report = { post?: string | undefined; comment?: string | undefined; 
 // MARK: 谁能看到什么。拼进查询里用：:me 是正在看的人，:now 是现在，p 是动态，a 是作者的资料
 
 export const blocked = (x: string) => `EXISTS (SELECT 1 FROM blocks WHERE (user_id = :me AND blocked_id = ${x}) OR (user_id = ${x} AND blocked_id = :me))`;
+/** 违规被禁的人，TA 的东西别人都看不到。解除后自己会回来 */
+export const banned = (x: string) => `EXISTS (SELECT 1 FROM profiles WHERE user_id = ${x} AND banned = 1)`;
 export const isFriend = (x: string) => `EXISTS (SELECT 1 FROM friends WHERE user_id = :me AND friend_id = ${x})`;
 const LISTED = "EXISTS (SELECT 1 FROM json_each(p.people) WHERE value = :me)";
 const RECENT = `(a.look_back = 0 OR p.at >= :now - a.look_back * ${DAY})`;
 export const notHiddenFromMe = (x: string) => `NOT EXISTS (SELECT 1 FROM friends WHERE user_id = ${x} AND friend_id = :me AND hides_mine = 1)`;
 const NOT_HIDDEN_FROM_ME = notHiddenFromMe("p.user_id");
-const VISIBLE = `(p.user_id = :me OR (p.state = 'ok' AND p.visible_at <= :now AND NOT ${blocked("p.user_id")} AND (p.scope = 'public' OR (
+const VISIBLE = `(p.user_id = :me OR (p.state = 'ok' AND a.banned = 0 AND p.visible_at <= :now AND NOT ${blocked("p.user_id")} AND (p.scope = 'public' OR (
   ${RECENT} AND ${isFriend("p.user_id")} AND ${NOT_HIDDEN_FROM_ME} AND CASE p.scope WHEN 'friends' THEN 1 WHEN 'only' THEN ${LISTED} WHEN 'except' THEN NOT ${LISTED} ELSE 0 END))))`;
 /** 非公开动态下，互相不是朋友的人看不到对方的赞和评论 */
-const shown = (x: string) => `(NOT ${blocked(x)} AND (p.scope = 'public' OR :me IN (${x}, p.user_id) OR ${x} = p.user_id OR ${isFriend(x)}))`;
+const shown = (x: string) => `(NOT ${blocked(x)} AND (${x} = :me OR NOT ${banned(x)}) AND (p.scope = 'public' OR :me IN (${x}, p.user_id) OR ${x} = p.user_id OR ${isFriend(x)}))`;
 /** 自己举报过的，不再给自己看 */
 const reported = (kind: "post" | "comment", x: string) => `EXISTS (SELECT 1 FROM reports WHERE reporter_id = :me AND ${kind}_id = ${x})`;
 /** 翻朋友页和主页时才管的：多久以前、不让 TA 看 */
@@ -141,7 +143,8 @@ export class Moments {
 
   update(me: string, body: Record<string, unknown>) {
     const name = body.name === undefined ? undefined : parseLine(body.name, 30), { avatar, lookBackDays } = body;
-    if (name && this.filter.blocks(name)) throw new HttpError(422, "blocked_words");
+    if (name !== undefined || avatar) this.needAllowed(me);
+    if (name) this.filter.check("public", name);
     if (lookBackDays !== undefined && ![0, 3, 30, 180].includes(lookBackDays as number)) throw new HttpError(400, "bad_request", "lookBackDays 不对");
     transaction(this.db, () => {
       if (name !== undefined) this.run("UPDATE profiles SET name = :name WHERE user_id = :me", me, { name });
@@ -154,6 +157,9 @@ export class Moments {
     });
     return this.me(me);
   }
+
+  /** 被禁的人不能再发东西、改名字和头像、加人 */
+  private needAllowed(me: string): void { if (this.one("SELECT 1 FROM profiles WHERE user_id = :me AND banned = 1", me)) throw new HttpError(403, "banned"); }
 
   private needBlobs(me: string, shas: string[]): void {
     const { n } = this.one<{ n: number }>("SELECT count(*) AS n FROM json_each(:shas) s WHERE NOT EXISTS (SELECT 1 FROM blobs WHERE user_id = :me AND sha = s.value)", me, { shas: JSON.stringify(shas) })!;
@@ -241,8 +247,9 @@ export class Moments {
   save(me: string, id: string, draft: Draft): Post {
     const { text, scope, photos } = draft, card = this.withExercises(me, id, draft.card), now = Date.now(), shas = photos.flatMap((p) => [p.sha, p.thumb]);
     if (!text && !card && !photos.length) throw new HttpError(400, "bad_request", "没有内容");
-    if (this.one("SELECT 1 FROM profiles WHERE user_id = :me AND banned = 1", me)) throw new HttpError(403, "banned");
-    if (scope === "public" && this.filter.blocks(text, card?.name ?? "", card?.lift ?? "", ...(card?.exercises ?? []).map((e) => e.name))) throw new HttpError(422, "blocked_words");
+    this.needAllowed(me);
+    // 只有自己看的不用查，改成给别人看时再查
+    if (scope !== "self") this.filter.check(scope === "public" ? "public" : "friends", text, card?.name ?? "", card?.lift ?? "", ...(card?.exercises ?? []).map((e) => e.name));
     transaction(this.db, () => {
       const old = this.one<{ user_id: string; visible_at: number; scope: Scope }>("SELECT user_id, visible_at, scope FROM posts WHERE id = :id", me, { id });
       if (old && old.user_id !== me) throw new HttpError(409, "conflict");
@@ -318,8 +325,8 @@ export class Moments {
 
   comment(me: string, id: string, commentID: string, text: string, replyTo: string | undefined): Comment {
     const { author, scope } = this.post(me, id);
-    if (this.one("SELECT 1 FROM profiles WHERE user_id = :me AND banned = 1", me)) throw new HttpError(403, "banned");
-    if (scope === "public" && this.filter.blocks(text)) throw new HttpError(422, "blocked_words");
+    this.needAllowed(me);
+    this.filter.check(scope === "public" ? "public" : "friends", text);
     const find = (which: string, where = "") => this.one<CommentRow>(`${COMMENTS} WHERE c.id = :which AND c.post_id = :id ${where}`, me, { id, which });
     transaction(this.db, () => {
       if (find(commentID, "AND c.user_id = :me")) return;
@@ -407,6 +414,7 @@ export class Moments {
     const { relation } = this.reachable(me, id);
     if (relation === "received") return this.accept(me, id);
     if (relation !== "none") return { relation };
+    this.needAllowed(me);
     this.checkRoom(me, me);
     transaction(this.db, () => {
       this.run("INSERT INTO friend_requests VALUES (:me, :id, :now)", me, { id });
@@ -465,10 +473,10 @@ export class Moments {
   // MARK: 网页，不用登录
 
   publicPost(id: string): { author: string; text: string; card: Card | null } | undefined {
-    const row = this.one<{ name: string; text: string; card: string | null }>(`SELECT a.name, p.text, p.card FROM ${POSTS} WHERE p.id = :id AND p.scope = 'public' AND p.state = 'ok' AND p.visible_at <= :now`, "", { id });
+    const row = this.one<{ name: string; text: string; card: string | null }>(`SELECT a.name, p.text, p.card FROM ${POSTS} WHERE p.id = :id AND p.scope = 'public' AND p.state = 'ok' AND a.banned = 0 AND p.visible_at <= :now`, "", { id });
     return row && { author: row.name, text: row.text, card: toSummary(row.card) };
   }
-  inviter(code: string): string | undefined { return this.one<{ name: string }>("SELECT name FROM profiles WHERE code = :code", "", { code })?.name; }
+  inviter(code: string): string | undefined { return this.one<{ name: string }>("SELECT name FROM profiles WHERE code = :code AND banned = 0", "", { code })?.name; }
 }
 
 const SETTINGS = `f.since, coalesce(f.hides_mine, 0) AS hidesMine, EXISTS (SELECT 1 FROM mutes WHERE user_id = :me AND muted_id = a.user_id) AS mutes, EXISTS (SELECT 1 FROM blocks WHERE user_id = :me AND blocked_id = a.user_id) AS blocked`;

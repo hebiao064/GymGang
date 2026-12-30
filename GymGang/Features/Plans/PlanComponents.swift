@@ -333,12 +333,17 @@ struct PlanItemFields: View {
     }
 }
 
-/// 数字键盘没有回车键，统一加一个收起按钮
+/// 数字键盘没有回车键，键盘上面一排的最右边统一放「确认」
 struct KeyboardDismissToolbar: ToolbarContent {
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .keyboard) {
             Spacer()
-            Button(tr("收起键盘")) { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+            KeyboardConfirm()
         }
     }
+}
+
+/// 收起键盘。数是边打边存的，不用另外存
+struct KeyboardConfirm: View {
+    var body: some View { Button(tr("确认")) { TrainingKeyboard.hide() }.fontWeight(.semibold).accessibilityIdentifier("hideKeyboard") }
 }

@@ -121,7 +121,14 @@ private struct TrainingHome: View {
         .figuresMove()
         .pageBackground()
         // 和右下角的话筒对称，同一条底线
-        .overlay(alignment: .bottomLeading) { addMenu.padding(FloatingKey.margin) }
+        .overlay {
+            // 别的页面在上面打字时，这个键留在原处。让它跟着键盘走，被盖住的玻璃会留下一个结束不了的动画
+            ZStack(alignment: .bottomLeading) {
+                Color.clear.allowsHitTesting(false)
+                addMenu.padding(FloatingKey.margin)
+            }
+            .ignoresSafeArea(.keyboard)
+        }
         .startsTraining($request)
         .problemAlert($problem)
         .navigationDestination(isPresented: $building) { PlanBuilderView().pushed(tr("智能定制")) }

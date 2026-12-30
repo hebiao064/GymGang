@@ -74,7 +74,7 @@ struct OneRepMaxView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .keyboardDoneButton()
+        .toolbar { KeyboardDismissToolbar() }
         .navigationTitle(tr("1RM 计算"))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -87,20 +87,6 @@ struct OneRepMaxView: View {
             Text(StatsFormat.weight(kg, unit)).monospacedDigit().fontWeight(.medium)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-extension View {
-    /// 数字键盘没有回车键，在键盘上方放一个收起按钮
-    fileprivate func keyboardDoneButton() -> some View {
-        toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") {
-                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                }
-            }
-        }
     }
 }
 
@@ -146,7 +132,7 @@ struct PowerliftingView: View {
             profile
         }
         .scrollDismissesKeyboard(.interactively)
-        .keyboardDoneButton()
+        .toolbar { KeyboardDismissToolbar() }
         .navigationTitle(tr("三大项"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

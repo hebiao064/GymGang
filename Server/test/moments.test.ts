@@ -8,7 +8,6 @@ import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
 import { openDB } from "../src/db.ts";
-import { WordFilter } from "../src/filter.ts";
 import { setBars } from "../src/moments.ts";
 import { sha, startApp } from "./helpers.ts";
 
@@ -57,16 +56,6 @@ test("资料：第一次访问就有，名字和头像要合规", async () => {
   assert.equal((await s.call("GET", "/v1/moments/me")).status, 401);
 });
 
-test("屏蔽词：大小写、全角、插空格都算，不误伤，能从文件里加", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "gymgang-")), filter = new WordFilter(folder);
-  for (const text of ["约 炮", "ＰＯＲＮ", "P.o.r.n", "赌博平\u200b台", "a CUNT!"]) assert.ok(filter.blocks(text), text);
-  for (const text of ["今天深蹲 140 公斤", "Scunthorpe popcorn", "class assessment", ""]) assert.ok(!filter.blocks(text), text);
-  assert.ok(!filter.blocks("减肥药"));
-  appendFileSync(join(folder, "blocked-words.txt"), "# 说明\n\n减肥药\n");
-  assert.ok(filter.blocks("好用的", "减肥药"));
-  assert.ok(!filter.blocks("说明"));
-  rmSync(folder, { recursive: true });
-});
 
 test("发动态：重复发是同一条，编辑保留时间，别人改不了删不掉", async () => {
   const [a, b] = [await person("甲"), await person("乙")], id = randomUUID(), at = Date.now() - 5000;
@@ -99,11 +88,17 @@ test("发动态：不合规的被拒绝", async () => {
   assert.equal((await b.call("PUT", `posts/${randomUUID()}`, { scope: "public", photos: Array(10).fill(photo) })).body.error.code, "too_many_photos");
 });
 
-test("发动态：公开内容过滤屏蔽词，照片要先传", async () => {
+test("发动态：别人看得到的都过滤屏蔽词，照片要先传", async () => {
   const a = await person("甲"), put = (body: unknown) => a.call("PUT", `posts/${randomUUID()}`, body);
   assert.equal((await put({ text: "色情 网站", scope: "public" })).body.error.code, "blocked_words");
   assert.equal((await put({ card: { name: "porn" }, scope: "public" })).body.error.code, "blocked_words");
-  assert.equal((await put({ text: "色情 网站", scope: "friends" })).status, 200, "只给朋友看的不管");
+  assert.deepEqual((await put({ text: "色情 网站", scope: "friends" })).body.error, { code: "blocked_words", message: "里面有色情内容", kind: "sexual" });
+  assert.equal((await put({ text: "色情 网站", scope: "self" })).status, 200, "只有自己看的不管");
+  const id = randomUUID(), said = (text: string) => a.call("PUT", `posts/${id}/comments/${randomUUID()}`, { text });
+  await a.post({ text: "练到傻逼", scope: "friends" }, id);
+  assert.equal((await said("傻逼")).status, 200, "朋友之间开玩笑不管");
+  assert.equal((await said("约 炮")).body.error.kind, "sexual");
+  assert.equal((await a.call("PUT", `posts/${id}`, { text: "练到傻逼", scope: "public" })).body.error.kind, "abuse", "改成公开时再查");
   assert.equal((await put({ scope: "public", photos: [{ sha: "a".repeat(64), thumb: "b".repeat(64), w: 1, h: 1 }] })).body.error.code, "missing_blobs");
   assert.equal((await put({ card: { name: "推".repeat(100) }, scope: "public" })).body.card.name.length, 80);
 });
@@ -266,12 +261,12 @@ test("训练明细：不合规的被拒绝，一般的训练都放得下", async
   assert.equal((await put(people[3]!, many(50, { ...e, sets: many(8, set(62.5, 8)) }))).status, 200);
 });
 
-test("训练明细：公开的动作名要过屏蔽词，只改范围也要查", async () => {
+test("训练明细：别人看得到的动作名要过屏蔽词，只改范围也要查", async () => {
   const me = await person("我"), id = randomUUID(), card = { ...SUMMARY, exercises: [EXERCISES[0], { ...EXERCISES[1], name: "色情 网站" }] };
   assert.equal((await me.call("PUT", `posts/${id}`, { card, scope: "public" })).body.error.code, "blocked_words");
-  await me.ok("PUT", `posts/${id}`, { card, scope: "friends" });
+  await me.ok("PUT", `posts/${id}`, { card, scope: "self" });
   assert.equal((await me.call("PUT", `posts/${id}`, { card: SUMMARY, scope: "public" })).body.error.code, "blocked_words", "没带明细，也会按留着的明细查");
-  assert.equal((await me.ok("GET", `posts/${id}`)).scope, "friends");
+  assert.equal((await me.ok("GET", `posts/${id}`)).scope, "self");
 });
 
 test("训练明细：旧动态和旧版 App 照常，编辑时不丢也不补", async () => {
@@ -465,6 +460,52 @@ test("拉黑：互相什么都看不到，朋友关系解除，解除拉黑后�
   assert.deepEqual([await b.sees(mine), (await b.ok("GET", `people/${a.id}`)).person.relation], [true, "none"]);
 });
 
+test("禁止一个人：动态、评论、赞、模板和链接别人都看不到，解除后都回来", async () => {
+  const [me, a, b] = [await person("我"), await person("甲"), await person("乙")], said = randomUUID(), routine = randomUUID();
+  await befriend(me, a);
+  const open = await me.post(), close = await me.post({ scope: "friends" }), other = await a.post();
+  await me.ok("PUT", `posts/${other}/comments/${said}`, { text: "一条评论" });
+  await me.ok("PUT", `posts/${other}/like`);
+  await me.ok("PUT", `routines/${routine}`, { name: "推日", items: [] });
+  const look = async () => {
+    const post = await b.ok("GET", `posts/${other}`), web = async (path: string) => (await s.call("GET", path)).body.toString() as string;
+    return [await b.sees(open), await a.sees(close), (await b.feed("plaza")).includes(open), post.commentCount, post.likes.count, (await a.ok("GET", `people/${me.id}/routines`)).routines.length, (await web(`/w/${open}`)).includes("练完了"), (await web(`/u/${me.code}`)).includes("我"), (await a.notices()).filter((n) => n.post).length];
+  };
+  const shown = [true, true, true, 1, 1, 1, true, true, 2], before = await look();
+  assert.deepEqual(before, shown);
+  await moderate("ban", me.id);
+  assert.deepEqual(await look(), [false, false, false, 0, 0, 0, false, false, 0]);
+  assert.ok(await me.sees(open), "自己还看得到自己的");
+  assert.equal((await me.ok("GET", `posts/${other}`)).commentCount, 1);
+  await me.ok("DELETE", `posts/${close}`);
+  await moderate("unban", me.id);
+  assert.deepEqual(await look(), shown.map((x, i) => i === 1 ? false : x));
+});
+
+test("看举报的照片：网址一小时内有效，只有那几张，数据库里不存原来的网址", async () => {
+  const me = await person("我"), photo = { sha: await me.upload("大图"), thumb: await me.upload("小图"), w: 3, h: 2 }, avatar = await me.upload("头像");
+  await me.ok("PUT", "me", { avatar });
+  const id = await me.post({ photos: [photo] }), link = async (which: string) => /：(\/review\/\S+)$/m.exec(await moderate("show", which))?.[1] ?? "";
+  const path = await link(id), html = await s.call("GET", path);
+  assert.match(path, /^\/review\/[\w-]{32}$/);
+  assert.equal(html.body.toString().match(/<img /g)?.length, 1);
+  assert.match((await fetch(s.base + path)).headers.get("content-security-policy")!, /img-src 'self'/);
+  assert.equal((await s.call("GET", `${path}/0`)).body.toString(), "大图");
+  assert.equal((await s.call("GET", `${path}/1`)).status, 404);
+  assert.equal((await s.call("GET", `${await link(me.id)}/0`)).body.toString(), "头像");
+  assert.equal(await link(await me.post()), "", "没有照片就没有网址");
+  assert.equal(db((d) => d.prepare("SELECT count(*) AS n FROM meta WHERE key LIKE ? OR value LIKE ?").get(`%${path.slice(8)}%`, `%${path.slice(8)}%`) as { n: number }).n, 0);
+  db((d) => d.exec("UPDATE meta SET value = json_set(value, '$.until', 1) WHERE key LIKE 'review:%'"));
+  assert.equal((await s.call("GET", path)).body.toString().includes("<img"), false);
+  assert.equal((await s.call("GET", `${path}/0`)).status, 404);
+  assert.equal((await s.call("GET", `/review/${"a".repeat(32)}/0`)).status, 404);
+  await s.app.maintain();
+  assert.equal(db((d) => d.prepare("SELECT count(*) AS n FROM meta WHERE key LIKE 'review:%'").get() as { n: number }).n, 0);
+  assert.equal(db((d) => d.prepare("SELECT count(*) AS n FROM meta").get() as { n: number }).n, 1, "别的不动");
+  await moderate("clear-avatar", me.id);
+  assert.equal((await me.ok("GET", "me")).profile.avatar, null);
+});
+
 test("举报：3 个不同的人举报后公开动态隐藏，命令行可以处理", async () => {
   const [me, ...others] = [await person("我"), await person("甲"), await person("乙"), await person("丙")], [a, b, c] = others as [User, User, User];
   const id = await me.post({ text: "一条动态" }), report = (u: User, target: unknown = { post: id }) => u.ok("POST", "reports", { reason: "spam", text: "广告", ...target as object });
@@ -473,7 +514,8 @@ test("举报：3 个不同的人举报后公开动态隐藏，命令行可以处
   assert.ok(await c.sees(id), "同一个人反复举报只算一次");
   await report(c);
   assert.deepEqual([await c.sees(id), (await c.feed("plaza")).includes(id), await me.sees(id), (await s.call("GET", `/w/${id}`)).body.toString().includes("一条动态")], [false, false, true, false]);
-  assert.match(await moderate("list"), new RegExp(`spam：广告  共 3 人举报\n  动态 ${id}（已隐藏），来自 我`));
+  assert.match(await moderate("list"), new RegExp(`不到 1 小时前  spam  3 人举报\n  动态 ${id}（已隐藏），来自 我（用户 ${me.id}）\n  一条动态\n`));
+  assert.match(await moderate("show", id), /公开，已隐藏\n一条动态\n(举报：不到 1 小时前 spam：广告\n){3}$/);
   await moderate("restore", id);
   assert.ok(await c.sees(id));
   await report(a);
@@ -490,13 +532,20 @@ test("举报：3 个不同的人举报后公开动态隐藏，命令行可以处
   assert.equal((await a.ok("GET", `posts/${other}`)).commentCount, 0);
   await moderate("ban", me.id);
   assert.equal((await moderate()).includes(me.id), false);
+  assert.match(await moderate("show", me.id), /已禁止.*\n.*公开动态.*\n.*处理过/s);
   assert.equal((await me.call("PUT", `posts/${randomUUID()}`, { text: "a", scope: "public" })).body.error.code, "banned");
   assert.equal((await me.call("PUT", `posts/${other}/comments/${randomUUID()}`, { text: "a" })).body.error.code, "banned");
+  assert.equal((await me.call("PUT", "me", { name: "换个名字" })).body.error.code, "banned");
+  assert.equal((await me.call("PUT", `friends/${a.id}`)).body.error.code, "banned");
+  assert.equal((await me.call("PUT", "me", { lookBackDays: 3 })).status, 200, "收紧谁能看总是可以的");
   await moderate("unban", me.id);
   await me.post();
+  await moderate("clear-name", me.id);
+  assert.equal((await me.ok("GET", "me")).profile.name, `user-${me.id.slice(0, 4)}`);
   await moderate("delete", id);
   assert.equal(await me.sees(id), false);
   await assert.rejects(moderate("hide", "nope"));
+  await assert.rejects(moderate("show", "nope"));
   assert.equal((await a.call("POST", "reports", { reason: "spam", post: id })).status, 404);
   for (const body of [{ reason: "spam" }, { reason: "x", person: me.id }, { reason: "spam", person: me.id, post: other }]) assert.equal((await a.call("POST", "reports", body)).status, 400);
 });

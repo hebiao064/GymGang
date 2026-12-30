@@ -24,7 +24,7 @@ struct RecordSetIntent: AudioRecordingIntent, LiveActivityIntent {
     }
 }
 
-/// 听的过程中和听完之后的按钮：说完了、取消、撤销
+/// 听的过程中和听完之后的按钮：确定、取消、撤销
 struct VoiceActionIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "语音记组"
     static let isDiscoverable = false

@@ -103,7 +103,7 @@ final class WeightStepUITests: XCTestCase {
         XCTAssertEqual(number(), 0)
         // 次数的键盘上面没有刻度
         app.textFields["次数"].tap()
-        XCTAssertTrue(app.buttons["收起键盘"].waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["hideKeyboard"].waitForExistence(timeout: wait))
         XCTAssertFalse(ten.exists)
     }
 

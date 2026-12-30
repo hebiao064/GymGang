@@ -205,12 +205,7 @@ struct LiftCalibrationView: View {
                 Text(tr("估算膝、髋、肩、肘的角度，会慢一些")).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button(tr("完成")) { TrainingKeyboard.hide() }
-            }
-        }
+        .toolbar { KeyboardDismissToolbar() }
     }
 
     @ViewBuilder private var candidateRow: some View {

@@ -45,10 +45,7 @@ struct WorkoutEditorView: View {
                         }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button(tr("保存"), action: save) }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(tr("收起键盘")) { TrainingKeyboard.hide() }
-                }
+                KeyboardDismissToolbar()
             }
             .alert(tr("还不能保存"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button(tr("好"), role: .cancel) {}

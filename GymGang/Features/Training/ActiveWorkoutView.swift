@@ -231,7 +231,7 @@ private struct TrainingView: View {
             } else if editing {
                 HStack {
                     Spacer()
-                    Button(tr("收起键盘"), systemImage: "keyboard.chevron.compact.down") { TrainingKeyboard.hide() }.buttonStyle(.pill)
+                    KeyboardConfirm().buttonStyle(.pill(on: true))
                 }
                 .padding(.horizontal, 14)
                 .padding(.bottom, 8)

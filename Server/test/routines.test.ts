@@ -273,6 +273,7 @@ test("名字过滤屏蔽词，动作名也算；被禁止发布的人不能分�
   const id = await me.share();
   assert.deepEqual(code(await me.call("PUT", `routines/${id}`, { name: "约炮", items: [bench] })), [422, "blocked_words"]);
   assert.equal((await me.ok("GET", `people/${me.id}/routines/${id}`)).name, "推日", "没改成的不动原来的");
+  await me.ok("PUT", `routines/${randomUUID()}`, { name: "练到傻逼", items: [bench] });
   const db = new DatabaseSync(join(s.dataDir, "gymgang.db"));
   db.prepare("UPDATE profiles SET banned = 1 WHERE user_id = ?").run(me.id);
   db.close();

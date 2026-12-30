@@ -82,7 +82,7 @@ final class CloudConnectionTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: Pref.voiceProblem))
     }
 
-    /// 自己点「说完了」
+    /// 自己点「确定」
     func testTappingDoneSendsTheRequest() async throws {
         let entry = try workout().sortedEntries[0]
         use(try FakeServer(.reply(200, FakeServer.rest(75))))

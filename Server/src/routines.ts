@@ -1,7 +1,7 @@
 import { type DB, transaction } from "./db.ts";
 import type { WordFilter } from "./filter.ts";
 import { HttpError } from "./http.ts";
-import { blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, parseLine, parseNumber, type Person, person, toPerson, word } from "./moments.ts";
+import { banned, blocked, isFriend, type Moments, notFound, notHiddenFromMe, type Page, parseLine, parseNumber, type Person, person, toPerson, word } from "./moments.ts";
 
 // 给朋友看的训练模板。默认都给看，App 登录后自己传上来；本人可以关掉一个或全部，关掉的在服务器上删掉并记住，
 // 别的设备晚到的内容不会又打开。收藏的跟着对方变；对方存成自己的那一份和这里无关。
@@ -18,8 +18,8 @@ type Content = { name: string; items: Item[] };
 type Shared = Content & { id: string; owner: Person; at: number };
 type Row = Person & { routine_id: string; at: number; body: string };
 
-/** 谁能看：自己，和没被拉黑、没被设成「不让 TA 看」的朋友 */
-const READABLE = `(r.user_id = :me OR (${isFriend("r.user_id")} AND NOT ${blocked("r.user_id")} AND ${notHiddenFromMe("r.user_id")}))`;
+/** 谁能看：自己，和没被拉黑、没被设成「不让 TA 看」的朋友。违规被禁的人的都看不到 */
+const READABLE = `(r.user_id = :me OR (${isFriend("r.user_id")} AND NOT ${blocked("r.user_id")} AND ${notHiddenFromMe("r.user_id")} AND NOT ${banned("r.user_id")}))`;
 const SELECT = `SELECT r.id AS routine_id, r.at, r.body, ${person("a")} FROM shared_routines r JOIN profiles a ON a.user_id = r.user_id WHERE ${READABLE}`;
 
 export class Routines {
@@ -82,7 +82,7 @@ export class Routines {
   /** 编号只在自己名下有意义，用别人的编号也只会存成自己的。关掉的不收 */
   save(me: string, id: string, content: Content): Shared {
     if (this.db.prepare("SELECT 1 FROM profiles WHERE user_id = ? AND banned = 1").get(me)) throw new HttpError(403, "banned");
-    if (this.filter.blocks(content.name, ...content.items.map((i) => i.name))) throw new HttpError(422, "blocked_words");
+    this.filter.check("friends", content.name, ...content.items.map((i) => i.name));
     const body = JSON.stringify(content);
     transaction(this.db, () => {
       if (this.db.prepare("SELECT 1 FROM hidden_routines WHERE user_id = ? AND id IN (?, ?)").get(me, id, ALL)) throw new HttpError(410, "not_shared");
