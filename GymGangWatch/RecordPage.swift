@@ -187,14 +187,13 @@ private struct SetPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if isFixing { Image(systemName: "checkmark.circle.fill").font(.footnote).foregroundStyle(Color.done).accessibilityLabel(tr("已完成")) }
                 // 英文的「热身第 1 组」长，放不下时省掉「共几组」，第几组要看得见
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        title(of: set)
-                        Text(entry.total(of: set)).font(.caption2).foregroundStyle(Color.ink2)
+                if set.values.isWarmup {
+                    ViewThatFits(in: .horizontal) {
+                        titleAndTotal
+                        title(spoken: tr("，") + entry.total(of: set))
                     }
-                    title(of: set, spoken: tr("，") + entry.total(of: set))
-                }
-                .layoutPriority(1)
+                    .layoutPriority(1)
+                } else { titleAndTotal }
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
                     Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).fixedSize().accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
@@ -215,8 +214,14 @@ private struct SetPanel: View {
         .contentShape(.rect)
     }
 
+    private var titleAndTotal: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            title()
+            Text(entry.total(of: set)).font(.caption2).foregroundStyle(Color.ink2)
+        }
+    }
     /// spoken 是省掉没写、只念出来的
-    private func title(of set: WatchSet, spoken: String = "") -> some View {
+    private func title(spoken: String = "") -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(entry.title(of: set)).font(.title3.bold()).accessibilityLabel(entry.title(of: set) + spoken)
             if let kind = set.values.kindTitle { Text(kind).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).layoutPriority(1) }
@@ -441,7 +446,8 @@ private struct RestPanel: View {
                     Label("\(entry.title(of: set)) \(value)", systemImage: "checkmark").padding(.horizontal, 10).frame(minHeight: 30)
                 } else {
                     VStack(spacing: 0) {
-                        Label(entry.title(of: set), systemImage: "checkmark").font(.caption2)
+                        // 小表盘上英文的「热身第 1 组」放不下勾，绿色已经看得出做完了
+                        if set.values.isWarmup, !isLargeScreen { Text(entry.title(of: set)).font(.caption2) } else { Label(entry.title(of: set), systemImage: "checkmark").font(.caption2) }
                         Text(value)
                     }
                     .padding(.horizontal, 8)
