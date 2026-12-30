@@ -42,14 +42,27 @@ final class TrainingHomeTests: XCTestCase {
         XCTAssertEqual(all(UIScrollView.self, in: view).count, 1)
     }
 
-    /// 模板卡片都用会动的格子；加载中的占位和真的卡片差不多高，内容到了不跳
-    func testTilesMove() async throws {
+    /// 模板一行一个，左边的图会动；加载中的占位和真的一样高，内容到了不跳
+    func testRowsMove() async throws {
         let owner = MomentPerson(id: "friend", name: "阿棠", relation: .friend), subject = try XCTUnwrap(MotionSubject(key: "bench_press"))
-        let tile = FigureTile(title: "推日", detail: "3 个动作", subject: subject, owner: owner)
-        let view = try await show(tile, width: 160)
+        let row = TemplateRow(title: "推日", detail: "3 个动作", subject: subject, owner: owner), mine = TemplateRow(title: "推日", detail: "3 个动作", subject: subject)
+        let view = try await show(row, width: 335)
         XCTAssertEqual(all(MotionTileView.self, in: view).count, 1)
-        func height(_ view: some View) -> CGFloat { UIHostingController(rootView: view.frame(width: 160).fixedSize(horizontal: false, vertical: true)).sizeThatFits(in: CGSize(width: 160, height: 1000)).height }
-        XCTAssertEqual(height(tile), height(TilePlaceholder()), accuracy: 2)
-        XCTAssertGreaterThan(height(tile), height(FigureTile(title: "推日", detail: "3 个动作", subject: subject)), "朋友的多一行名字")
+        func height(_ view: some View) -> CGFloat { UIHostingController(rootView: view.frame(width: 335).fixedSize(horizontal: false, vertical: true)).sizeThatFits(in: CGSize(width: 335, height: 1000)).height }
+        XCTAssertEqual(height(row), height(TemplateRowPlaceholder()), accuracy: 2)
+        XCTAssertEqual(height(mine), 80, accuracy: 1, "设计稿里一行 80 点")
+        XCTAssertGreaterThan(height(row), height(mine), "朋友的多一行名字")
+    }
+
+    /// 进度条：格子不管多少都画得下，太多时排成两行
+    func testRailKeepsEverySet() {
+        func height(_ groups: [Int]) -> CGFloat {
+            let rail = SetRail(groups: groups.map { Array(repeating: .left, count: $0) })
+            return UIHostingController(rootView: rail.frame(width: 326)).sizeThatFits(in: CGSize(width: 326, height: 100)).height
+        }
+        XCTAssertEqual(height([4, 3, 3, 3, 3]), 6)
+        XCTAssertEqual(height([12, 12, 12]), 6)
+        XCTAssertEqual(height(Array(repeating: 5, count: 9)), 18)
+        XCTAssertEqual(height([50]), 6, "只有一个动作时分不成两行")
     }
 }
