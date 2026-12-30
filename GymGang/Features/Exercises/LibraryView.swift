@@ -119,20 +119,22 @@ struct LibraryView: View {
             }
             .padding(.horizontal, 20)
             searchField.padding(.horizontal, 20).padding(.top, 5)
-            if !filter.isSearching { LibraryPlaces(place: $filter.place).padding(.top, 10) }
             listTitle
             ZStack {
                 // 搜索时不拆掉下面的列表，清掉搜索后还在原来的位置。
-                NextFrame {
-                    LibraryRows(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses, ranking: filter.place == .recent, focus: $made, jump: filter.isSearching ? .constant(nil) : $jump) { emptyPlace }
-                        .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])
+                HStack(spacing: 0) {
+                    LibrarySidebar(place: $filter.place)
+                    NextFrame {
+                        LibraryRows(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses, ranking: filter.place == .recent, focus: $made, jump: filter.isSearching ? .constant(nil) : $jump) { emptyPlace }
+                            .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])
+                    }
                 }
                 .opacity(filter.isSearching ? 0 : 1)
                 .allowsHitTesting(!filter.isSearching)
                 .accessibilityHidden(filter.isSearching)
                 .figuresMove(!filter.isSearching)
                 if filter.isSearching {
-                    LibraryRows(sections: filter.found(exercises), uses: uses, jump: $jump) { notFound }
+                    LibraryRows(sections: filter.found(exercises), uses: uses, inSearch: true, jump: $jump) { notFound }
                         .id(filter.equipment)
                         .figuresMove()
                 }
@@ -287,80 +289,95 @@ private struct LibraryIndex: View {
     }
 }
 
-/// 切换部位后才显示细分，保留一键回到整个部位的入口。
-private struct LibraryPlaces: View {
+/// 左边一列部位，选中的展开细分
+private struct LibrarySidebar: View {
     @Binding var place: LibraryFilter.Place
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var scale = 1.0
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 7) {
-                    chip(tr("常用"), .recent)
-                    chip(tr("全部"), .all)
-                    chip(tr("收藏", "list"), .favorites)
-                    ForEach(Muscle.allCases) { muscle in chip(muscle.title, .muscle(muscle, nil)) }
-                }
-                .answersTouchesAtOnce()
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(tr("部位"))
-            if case .muscle(let muscle, let sub) = place, !muscle.subs.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 14) {
-                        ForEach(muscle.subs) { part in
-                            let on = part == sub
-                            Button { place = .muscle(muscle, on ? nil : part) } label: {
-                                Text(part.title).font(.subheadline.weight(on ? .semibold : .regular))
-                                    .foregroundStyle(on ? Color.link : Color.ink2)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .overlay(alignment: .bottom) {
-                                        if on { Capsule().fill(Color.brand).frame(width: 21, height: 3) }
-                                    }
-                                    .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                        }
+        ScrollView {
+            VStack(spacing: 2) {
+                row(tr("全部"), .all)
+                row(tr("常用"), .recent)
+                row(tr("收藏", "list"), .favorites)
+                ForEach(Muscle.allCases) { muscle in
+                    row(muscle.title, .muscle(muscle, nil), isOpen: isOpen(muscle))
+                    if isOpen(muscle), !muscle.subs.isEmpty {
+                        VStack(spacing: 0) { ForEach(muscle.subs) { sub in subRow(sub.title, muscle, sub) } }
+                            .padding(.vertical, 2)
+                            .well(radius: 12)
                     }
-                    .answersTouchesAtOnce()
                 }
-                .id(muscle)
             }
+            .padding(.leading, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
+            .answersTouchesAtOnce()
         }
-        .contentMargins(.horizontal, 20, for: .scrollContent)
         .scrollIndicators(.hidden)
+        .frame(width: min(88 * scale, 112))
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(tr("部位"))
     }
 
-    private func chip(_ text: String, _ target: LibraryFilter.Place) -> some View {
-        let on: Bool = {
-            if case .muscle(let current, _) = place { return target == .muscle(current, nil) }
-            return place == target
-        }()
-        return Button { place = target } label: {
-            Text(text).sized(15, on ? .semibold : .medium, as: .subheadline)
-                .foregroundStyle(on ? Color.page : .ink)
-                .padding(.horizontal, 15).padding(.vertical, 6)
-                .frame(minWidth: 64, minHeight: 36)
-                .background(on ? Color.ink : .row, in: .capsule)
-                .frame(minHeight: 46)
+    private func isOpen(_ muscle: Muscle) -> Bool { if case .muscle(muscle, _) = place { true } else { false } }
+
+    private func row(_ title: String, _ target: LibraryFilter.Place, isOpen: Bool = false) -> some View {
+        let isOn = place == target || isOpen
+        return Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { place = target } } label: {
+            Text(title)
+                .font(.subheadline.weight(isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Color.ink : .ink2)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.leading, 12).padding(.trailing, 4)
+                .background { if isOn { RoundedRectangle(cornerRadius: 12).fill(Color.row) } }
+                .overlay(alignment: .leading) { if isOn { Capsule().fill(Color.brand).frame(width: 3.5, height: 20) } }
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// 再点一次回到整个部位
+    private func subRow(_ title: String, _ muscle: Muscle, _ sub: SubMuscle) -> some View {
+        let isOn = place == .muscle(muscle, sub)
+        return Button { place = .muscle(muscle, isOn ? nil : sub) } label: {
+            Text(title)
+                .font(.footnote.weight(isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? Color.link : .ink2)
+                .lineLimit(title.contains(" ") ? 2 : 1)
+                .minimumScaleFactor(0.7)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.leading, 12).padding(.trailing, 4)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
 private struct LibraryRows<Empty: View>: View {
     let sections: [LibraryFilter.Section]
     let uses: [String: ExerciseUse]?
-    var ranking = false
+    var ranking = false, inSearch = false
     var focus: Binding<UUID?> = .constant(nil)
     @Binding var jump: Equipment?
     @ViewBuilder let empty: Empty
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
 
     var body: some View {
+        GeometryReader { geometry in
+            rows(width: geometry.size.width - (inSearch ? 40 : 28))
+        }
+    }
+
+    private func rows(width: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -369,7 +386,7 @@ private struct LibraryRows<Empty: View>: View {
                             ForEach(section.items) { exercise in
                                 NavigationLink(value: exercise) {
                                     LibraryRow(exercise: exercise, use: uses?[exercise.refKey], loaded: uses != nil, unit: unit,
-                                               ranking: ranking, first: ranking && exercise === section.items.first)
+                                               ranking: ranking, first: ranking && exercise === section.items.first, width: width)
                                 }
                                 .buttonStyle(CardButtonStyle())
                                 .accessibilityIdentifier("exerciseCard")
@@ -384,7 +401,7 @@ private struct LibraryRows<Empty: View>: View {
                         }
                     }
                 }
-                .padding(.horizontal, 20).padding(.bottom, 12)
+                .padding(.leading, inSearch ? 20 : 12).padding(.trailing, inSearch ? 20 : 16).padding(.bottom, 12)
                 .answersTouchesAtOnce()
             }
             .scrollDismissesKeyboard(.immediately)
@@ -415,34 +432,27 @@ private struct LibraryRow: View {
     let loaded: Bool
     let unit: WeightUnit
     let ranking: Bool, first: Bool
+    let width: CGFloat
 
     var body: some View {
-        let large = typeSize > .xLarge
-        HStack(spacing: 12) {
-            FigureThumb(exercise, load: exercise.isCustom ? GearLoad(exercise: exercise, kg: nil, unit: unit) : nil, width: 78, height: 71)
-                .overlay(alignment: .topTrailing) {
-                    if exercise.isFavorite {
-                        Image(systemName: "star.fill").font(.caption).foregroundStyle(Color.link)
-                            .padding(3).background(Color.page, in: .circle)
-                            .accessibilityLabel(tr("已收藏"))
+        Group {
+            if typeSize.isAccessibilitySize || width < 220 {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { figure; Spacer(minLength: 0); chart; chevron }
+                    labels
+                }
+            } else {
+                HStack(spacing: width >= 320 ? 12 : 8) {
+                    figure
+                    if typeSize > .large || width < 244 {
+                        VStack(alignment: .leading, spacing: 4) { labels; chart }
+                    } else {
+                        labels
+                        chart
                     }
+                    chevron
                 }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(exercise.displayName).font(.headline).foregroundStyle(Color.ink)
-                Text(detail).sized(14, as: .subheadline).foregroundStyle(Color.ink3)
-                    .accessibilityLabel(spoken)
-                if ranking, let use {
-                    Text([first ? tr("练得最多") : "", tr("\(use.count) 次"),
-                          first && use.bestKg > 0 ? tr("近一年最高 \(unit.text(use.bestKg))") : ""]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.footnote).foregroundStyle(Color.ink2)
-                }
-                if large { chart }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !large { chart }
-            Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Color.ink3).accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)
         .padding(.vertical, 10)
@@ -450,6 +460,38 @@ private struct LibraryRow: View {
         .overlay(alignment: .bottom) { Color.hairline.frame(height: 0.75) }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private var figure: some View {
+        FigureThumb(exercise, load: exercise.isCustom ? GearLoad(exercise: exercise, kg: nil, unit: unit) : nil, width: width < 270 ? 66 : 78, height: width < 270 ? 61 : 71)
+            .overlay(alignment: .topTrailing) {
+                if exercise.isFavorite {
+                    Image(systemName: "star.fill").font(.caption).foregroundStyle(Color.link)
+                        .padding(3).background(Color.page, in: .circle)
+                        .accessibilityLabel(tr("已收藏"))
+                }
+            }
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(exercise.displayName).font(.headline).foregroundStyle(Color.ink)
+            Text(detail).sized(14, as: .subheadline).foregroundStyle(Color.ink3)
+                .minimumScaleFactor(0.9)
+                .accessibilityLabel(spoken)
+            if ranking, let use {
+                Text([first ? tr("练得最多") : "", tr("\(use.count) 次"),
+                      first && use.bestKg > 0 ? tr("近一年最高 \(unit.text(use.bestKg))") : ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(Color.ink2)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Color.ink3).accessibilityHidden(true)
     }
 
     private var area: String {
@@ -485,7 +527,7 @@ private struct LibraryRow: View {
     @ViewBuilder private var chart: some View {
         if let use, use.trend.count > 1 {
             ExerciseSparkline(values: use.trend)
-                .frame(width: 64, height: 36)
+                .frame(width: width < 320 && !typeSize.isAccessibilitySize ? 48 : 64, height: 36)
                 .accessibilityElement()
                 .accessibilityLabel(tr("近 \(use.trend.count) 次训练"))
                 .accessibilityValue(use.trend.map { value in
