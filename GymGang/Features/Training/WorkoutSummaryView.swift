@@ -37,7 +37,7 @@ struct WorkoutSummaryView: View {
     }
     /// 一个动作，或者轮着做的几个。顺序和分组跟发出去的动态一样
     private struct RowGroup: Identifiable {
-        var superset: String?, rows: [Row]
+        var isSuperset: Bool, rows: [Row]
         var id: Int { rows[0].id }
     }
 
@@ -70,9 +70,9 @@ struct WorkoutSummaryView: View {
                 VStack(spacing: 0) {
                     ForEach(facts.groups) { group in
                         if group.id > 0 { Divider() }
-                        if let letter = group.superset {
+                        if group.isSuperset {
                             VStack(alignment: .leading, spacing: 0) {
-                                SupersetTitle(letter: letter, count: group.rows.count).padding(.top, 10)
+                                SupersetTitle(members: group.rows.map(\.title)).padding(.top, 10)
                                 ForEach(group.rows) { row in Playing(time: showTime) { line(row, of: facts, at: $0) } }
                             }
                             // 和编辑模板时一样，左边一条竖线把几个连起来
@@ -293,7 +293,7 @@ struct WorkoutSummaryView: View {
         flow.begin(workout, at: workout.endedAt ?? Date())
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
-        let entries = workout.doneGroups, letters = SupersetRule.letters(entries.joined().map(\.supersetID))
+        let entries = workout.doneGroups
         var count = 0, dots = 0
         func row(_ entry: WorkoutEntry) -> Row {
             defer { count += 1 }
@@ -302,7 +302,7 @@ struct WorkoutSummaryView: View {
             defer { dots += min(8, done.count) }
             return Row(id: count, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best }, firstDot: dots)
         }
-        let groups = entries.map { RowGroup(superset: letters[$0[0].supersetID], rows: $0.map(row)) }
+        let groups = entries.map { RowGroup(isSuperset: $0.count > 1, rows: $0.map(row)) }
         let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
         facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil)
         celebrate()

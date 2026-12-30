@@ -56,17 +56,11 @@ enum SupersetRule {
         others.allSatisfy { $0.done >= min(current.done, $0.total) }
     }
 
-    /// 按出现顺序给超级组编号 A、B、C…；只剩一个动作的不算
-    static func letters(_ ids: [String]) -> [String: String] {
-        var result: [String: String] = [:]
-        for id in ids where !id.isEmpty && result[id] == nil && ids.filter({ $0 == id }).count > 1 {
-            result[id] = String(UnicodeScalar(UInt8(65 + result.count % 26)))
-        }
-        return result
-    }
+    /// 真的是超级组的编号；只剩一个动作的不算。编号只用来认谁和谁一组，不给人看，看得到的都只叫「超级组」
+    static func valid(_ ids: [String]) -> Set<String> { Set(ids.filter { id in !id.isEmpty && ids.count { $0 == id } > 1 }) }
 
-    /// 总结页、历史和动态里都用它：「超级组 A · 2 个动作」
-    static func title(_ letter: String, count: Int) -> String { tr("超级组 \(letter) · \(count) 个动作") }
+    /// 读屏念的，带上成员：「超级组，杠铃卧推和哑铃侧平举」
+    static func spoken(_ members: [String]) -> String { tr("超级组，\(members.formatted(.list(type: .and).locale(.app)))") }
 
     /// 新的排列顺序：把同组动作集中到组内第一个动作之后，其余相对顺序不变
     static func gathered(_ ids: [String], group: String) -> [Int] {

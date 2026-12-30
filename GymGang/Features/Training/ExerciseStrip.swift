@@ -49,7 +49,7 @@ struct ExerciseStrip: View {
     private func isPaired(_ a: WorkoutEntry, _ b: WorkoutEntry) -> Bool { !a.supersetID.isEmpty && a.supersetID == b.supersetID }
 
     private func chip(_ entry: WorkoutEntry, now: SetEntry?) -> some View {
-        let isOn = entry === current, sets = entry.sortedSets, done = sets.filter(\.isCompleted).count
+        let isOn = entry === current, superset = TrainingFlow.superset(entry), sets = entry.sortedSets, done = sets.filter(\.isCompleted).count
         return Button { onPick(entry) } label: {
             HStack(spacing: 6) {
                 ExerciseFigure(entry.exercise, load: GearLoad(exercise: entry.exercise, kg: nil, unit: .kg), width: 40, height: 40)
@@ -74,6 +74,7 @@ struct ExerciseStrip: View {
         // 读屏不用长按，上下滑就能选
         .accessibilityActions { actions(entry) }
         .accessibilityLabel(tr("\(entry.title)，\(done) / \(sets.count) 组"))
+        .accessibilityValue(superset.isEmpty ? "" : SupersetRule.spoken(superset.map(\.title)))
         .accessibilityHint(isOn ? "" : tr("换到这个动作"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("entryChip")
@@ -81,7 +82,7 @@ struct ExerciseStrip: View {
 
     @ViewBuilder private func actions(_ entry: WorkoutEntry) -> some View {
         if let current, entry !== current, !isPaired(entry, current) { Button(tr("和\(current.title)轮着做"), systemImage: "arrow.left.arrow.right") { onPair(entry) } }
-        let others = workout.sortedEntries.filter { $0 !== entry && isPaired($0, entry) }
+        let others = TrainingFlow.superset(entry).filter { $0 !== entry }
         if !others.isEmpty { Button(tr("不和\(others.map(\.title).joined(separator: tr("、", "separator")))轮着做了"), systemImage: "arrow.left.arrow.right.circle") { onUnpair(entry) } }
         Button(tr("动作设置"), systemImage: "slider.horizontal.3") { onSettings(entry) }
     }

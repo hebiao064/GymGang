@@ -15,7 +15,8 @@ struct SetPage: View {
     let isShort: Bool
     let width: CGFloat
     let previous: SetValues?
-    let superset: String?
+    /// 和哪几个动作轮着做，连它自己；没有是空的
+    let superset: [String]
     let rested: Rested
     /// 再加一组热身会填多少
     let nextWarmup: () -> SetValues
@@ -91,8 +92,8 @@ struct SetPage: View {
                     .accessibilityIdentifier("setTitle")
                     SetKindKey(kind: set.kind, mode: mode, next: nextWarmup, onChange: onKind, onWarmup: onWarmup)
                 }
-                if let superset {
-                    Text(tr("超级组 \(superset)")).font(.caption.weight(.semibold)).foregroundStyle(Color.onPale).padding(.horizontal, 8).padding(.vertical, 3).background(Color.pale, in: .rect(cornerRadius: 7)).padding(.top, 6)
+                if !superset.isEmpty {
+                    Text(tr("超级组")).font(.caption.weight(.semibold)).foregroundStyle(Color.onPale).padding(.horizontal, 8).padding(.vertical, 3).background(Color.pale, in: .rect(cornerRadius: 7)).padding(.top, 6).accessibilityLabel(SupersetRule.spoken(superset)).accessibilityIdentifier("supersetTag")
                 }
             }
             .padding(.leading, 20)
@@ -569,22 +570,28 @@ struct WorkoutEntriesView: View {
     let onAction: (Action) -> Void
 
     var body: some View {
-        let entries = workout.sortedEntries, letters = SupersetRule.letters(entries.map(\.supersetID)), current = VoiceLogger.shared.current(in: workout)
+        let entries = workout.sortedEntries, current = VoiceLogger.shared.current(in: workout)
         NavigationStack {
             PageList {
                 ForEach(entries) { entry in
+                    let superset = TrainingFlow.superset(entry), sets = entry.sortedSets, shown = TrainingFlow.pending(entry) ?? sets.last
+                    let facts = [tr("\(sets.filter(\.isCompleted).count) / \(sets.count) 组")] + (shown.map { [SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit)] } ?? [])
                     HStack(spacing: 0) {
                         Button { onAction(.choose(entry)) } label: {
-                            let sets = entry.sortedSets, shown = TrainingFlow.pending(entry) ?? sets.last
-                            PlainRow(title: entry.title, detail: [letters[entry.supersetID].map { tr("超级组 \($0)") }, tr("\(sets.filter(\.isCompleted).count) / \(sets.count) 组"), shown.map { SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }].compactMap { $0 }.joined(separator: " · "), height: 60) {
+                            PlainRow(title: entry.title, detail: ((superset.isEmpty ? [] : [tr("超级组")]) + facts).joined(separator: " · "), height: 60) {
                                 ExerciseThumb(exercise: entry.exercise, size: 46)
                             }
                         }
+                        .accessibilityLabel(([entry.title] + (superset.isEmpty ? [] : [SupersetRule.spoken(superset.map(\.title))]) + facts).joined(separator: tr("，")))
                         .accessibilityAddTraits(entry === current ? .isSelected : [])
                         Button { onAction(.settings(entry)) } label: { Image(systemName: "ellipsis").font(.title3).frame(width: 48, height: 48).contentShape(.rect) }
                             .accessibilityLabel(tr("\(entry.title)设置"))
                     }
                     .buttonStyle(.plain)
+                    // 轮着做的几个左边连成一条竖线，两个超级组挨着也分得开
+                    .overlay(alignment: .leading) {
+                        if !superset.isEmpty { Rectangle().fill(Color.link).frame(width: 3).padding(.top, entry === superset.first ? 8 : 0).padding(.bottom, entry === superset.last ? 8 : 0).offset(x: -10).accessibilityHidden(true) }
+                    }
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 8))
                     .listRowSeparator(.hidden)
                     .listRowBackground(entry === current ? Color.pale : .page)

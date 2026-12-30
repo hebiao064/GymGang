@@ -66,28 +66,29 @@ final class SetKindUITests: XCTestCase {
         let before = starts("第 1 组，", app).label
         change(to: "热身组", app)
         snap("warmup-1")
-        XCTAssertTrue(title("第 1 组 共 5 组", app).exists, "总组数不变")
-        XCTAssertEqual(app.buttons["加一组"].value as? String, "5 组")
-        XCTAssertEqual(starts("第 1 组，热身组，", app).label, before.replacingOccurrences(of: "第 1 组，", with: "第 1 组，热身组，"), "重量和次数不变")
+        XCTAssertTrue(title("热身第 1 组 热身 1 组，正式 4 组", app).exists, "热身单独数")
+        XCTAssertEqual(app.buttons["加一组"].value as? String, "5 组", "总组数不变")
+        XCTAssertEqual(starts("热身第 1 组，", app).label, "热身" + before, "重量和次数不变")
 
         tap(done, until: skip)
         snap("rest")
         tap(skip, until: done)
-        XCTAssertTrue(title("第 2 组 共 5 组", app).waitForExistence(timeout: wait))
+        XCTAssertTrue(title("第 1 组 热身 1 组，正式 4 组", app).waitForExistence(timeout: wait), "正式组从 1 数起")
         XCTAssertTrue(kind("正式组", app).exists, "下一组还是正式组")
         change(to: "热身组", app)
         snap("warmup-2")
         tap(done, until: skip)
         tap(skip, until: done)
-        XCTAssertTrue(title("第 3 组 共 5 组", app).waitForExistence(timeout: wait))
+        XCTAssertTrue(title("第 1 组 热身 2 组，正式 3 组", app).waitForExistence(timeout: wait))
         snap("work")
 
         // 做完的组点开也能换
-        tap(starts("第 2 组，热身组，", app), until: app.buttons["改好了"])
+        tap(starts("热身第 2 组，", app), until: app.buttons["改好了"])
         change(to: "正式组", app)
         tap(app.buttons["改好了"], until: done)
-        XCTAssertFalse(starts("第 2 组，热身组，", app).exists)
-        XCTAssertTrue(starts("第 1 组，热身组，", app).exists)
+        XCTAssertTrue(title("第 2 组 热身 1 组，正式 4 组", app).waitForExistence(timeout: wait))
+        XCTAssertFalse(starts("热身第 2 组，", app).exists)
+        XCTAssertTrue(starts("热身第 1 组，", app).exists)
 
         // 减到底：热身也算在里面，做完的不减
         let less = app.buttons["减一组"]
@@ -95,10 +96,10 @@ final class SetKindUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["setTitle"].waitForNonExistence(timeout: wait) || app.buttons["加一组"].value as? String == "2 组")
     }
 
-    /// 点按钮，选「加一组热身」
+    /// 点按钮，选「加一组热身」。右边写着会填多少
     @MainActor
     private func addWarmup(_ app: XCUIApplication, then next: String, line: UInt = #line) {
-        let choice = app.buttons["加一组热身"].firstMatch
+        let choice = starts("加一组热身", app)
         tap(app.buttons["setKind"], until: choice, line: line)
         choice.tap()
         XCTAssertTrue(title(next, app).waitForExistence(timeout: wait), "\(next)，现在是 \(app.staticTexts["setTitle"].label)", line: line)
@@ -124,27 +125,80 @@ final class SetKindUITests: XCTestCase {
         let work = starts("第 1 组，", app).label
         XCTAssertTrue(work.hasSuffix("7"), work)
 
-        addWarmup(app, then: "第 1 组 共 6 组")
+        addWarmup(app, then: "热身第 1 组 热身 1 组，正式 5 组")
         XCTAssertTrue(kind("热身组", app).exists)
         XCTAssertEqual(app.buttons["加一组"].value as? String, "6 组")
-        XCTAssertEqual(starts("第 2 组，", app).label, work.replacingOccurrences(of: "第 1 组", with: "第 2 组"), "填好的数字还在")
+        XCTAssertEqual(starts("第 1 组，", app).label, work, "填好的数字还在，还是第 1 组")
         snap("add-1")
-        addWarmup(app, then: "第 1 组 共 7 组")
-        XCTAssertTrue(starts("第 2 组，热身组，", app).exists)
-        XCTAssertTrue(starts("第 1 组，热身组，", app).isHittable, "现在这组看得见")
+        addWarmup(app, then: "热身第 1 组 热身 2 组，正式 5 组")
+        XCTAssertTrue(starts("热身第 2 组，", app).exists)
+        XCTAssertTrue(starts("热身第 1 组，", app).isHittable, "现在这组看得见")
+        XCTAssertLessThan(kg("热身第 1 组，", app), kg("热身第 2 组，", app), "后一组重一点")
+        XCTAssertLessThan(kg("热身第 2 组，", app), kg("第 1 组，", app), "比正式组轻")
         snap("add-2")
 
-        for n in 2...4 {
+        for next in ["热身第 2 组", "第 1 组", "第 2 组"] {
             tap(done, until: skip)
             tap(skip, until: done)
-            XCTAssertTrue(title("第 \(n) 组 共 7 组", app).waitForExistence(timeout: wait))
+            XCTAssertTrue(title("\(next) 热身 2 组，正式 5 组", app).waitForExistence(timeout: wait), next)
         }
-        XCTAssertTrue(starts("第 4 组，", app).isHittable)
+        XCTAssertTrue(starts("第 2 组，", app).isHittable)
         snap("add-3")
-        addWarmup(app, then: "第 4 组 共 8 组")
-        XCTAssertTrue(starts("第 4 组，热身组，", app).isHittable)
-        XCTAssertTrue(starts("第 5 组，", app).exists)
+        addWarmup(app, then: "热身第 3 组 热身 3 组，正式 5 组")
+        XCTAssertTrue(starts("热身第 3 组，", app).isHittable)
+        XCTAssertTrue(starts("第 2 组，", app).exists)
         snap("add-4")
+    }
+
+    /// 小块上写的重量：「热身第 1 组，40×8」是 40
+    @MainActor
+    private func kg(_ cell: String, _ app: XCUIApplication) -> Double {
+        Double(starts(cell, app).label.dropFirst(cell.count).prefix { $0 != "×" }) ?? -1
+    }
+
+    /// 休息时也能加热身：倒计时照走，休息完先做它
+    @MainActor
+    func testAddWarmupWhileResting() {
+        let app = launch(), done = app.buttons["完成这一组"], skip = app.buttons["跳过休息"]
+        tap(done, until: skip)
+        XCTAssertTrue(kind("正式组", app).waitForExistence(timeout: wait))
+        let choice = starts("加一组热身", app)
+        tap(app.buttons["setKind"], until: choice)
+        snap("rest-menu")
+        choice.tap()
+        XCTAssertTrue(kind("热身组", app).waitForExistence(timeout: wait))
+        XCTAssertTrue(skip.exists, "还在休息")
+        snap("rest-warmup")
+        tap(skip, until: done)
+        XCTAssertTrue(title("热身第 1 组 热身 1 组，正式 4 组", app).waitForExistence(timeout: wait), app.staticTexts["setTitle"].label)
+    }
+
+    /// 长按另一个动作设成超级组，再长按一次就取消，能反复来回
+    @MainActor
+    func testLongPressPairsAndUnpairs() {
+        let app = launch(), chips = app.buttons.matching(identifier: "entryChip"), first = chips.element(boundBy: 0), second = chips.element(boundBy: 1)
+        let pair = app.buttons["和杠铃卧推轮着做"], unpair = app.buttons["不和杠铃卧推轮着做了"], tag = app.staticTexts["supersetTag"]
+        func hold(_ chip: XCUIElement, until item: XCUIElement, line: UInt = #line) {
+            for _ in 0..<4 {
+                chip.press(forDuration: 1.2)
+                if item.waitForExistence(timeout: wait / 4) { return }
+            }
+            XCTFail("长按没有出现菜单", line: line)
+        }
+        for round in 1...2 {
+            hold(second, until: pair)
+            XCTAssertFalse(unpair.exists)
+            pair.tap()
+            XCTAssertTrue(tag.waitForExistence(timeout: wait))
+            hold(second, until: unpair)
+            XCTAssertFalse(pair.exists)
+            snap("unpair-\(round)")
+            unpair.tap()
+            XCTAssertTrue(tag.waitForNonExistence(timeout: wait))
+            XCTAssertTrue(first.isSelected, "还在做原来的动作")
+            XCTAssertTrue(title("第 3 组 共 4 组", app).exists, "做过的组不动")
+        }
+        snap("unpaired")
     }
 
     /// 四种都能选；「···」里不再有第二个
@@ -154,7 +208,7 @@ final class SetKindUITests: XCTestCase {
         for name in ["递减组", "力竭组", "热身组", "正式组"] {
             change(to: name, app)
             snap("kind-\(name)")
-            XCTAssertTrue(title("第 3 组 共 4 组", app).exists)
+            XCTAssertTrue(title(name == "热身组" ? "热身第 1 组 热身 1 组，正式 3 组" : "第 3 组 共 4 组", app).waitForExistence(timeout: wait), name)
         }
         let more = app.buttons["杠铃卧推设置"].firstMatch
         tap(more, until: app.buttons["动作设置"])
@@ -168,7 +222,7 @@ final class SetKindUITests: XCTestCase {
         let app = launch("-appLanguage", "en", size: "UICTContentSizeCategoryAccessibilityXXXL")
         change(to: "Warm-up set", app)
         snap("en-largest")
-        let key = app.buttons["setKind"], cell = starts("Set 1, ", app), window = app.windows.firstMatch.frame
+        let key = app.buttons["setKind"], cell = starts("Warm-up set 1, ", app), window = app.windows.firstMatch.frame
         XCTAssertTrue(key.isHittable)
         XCTAssertGreaterThanOrEqual(key.frame.height, 44)
         XCTAssertTrue(window.contains(key.frame), "\(key.frame)")

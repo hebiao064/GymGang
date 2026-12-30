@@ -74,7 +74,7 @@ final class TrainingTests: XCTestCase {
         XCTAssertFalse(SupersetRule.roundFinished(current: .init(done: 2, total: 3), others: [.init(done: 1, total: 3)]))
         XCTAssertTrue(SupersetRule.roundFinished(current: .init(done: 2, total: 3), others: [.init(done: 2, total: 3)]))
         XCTAssertTrue(SupersetRule.roundFinished(current: .init(done: 3, total: 4), others: [.init(done: 2, total: 2)]))
-        XCTAssertEqual(SupersetRule.letters(["", "x", "x", "y", "z", "z"]), ["x": "A", "z": "B"])
+        XCTAssertEqual(SupersetRule.valid(["", "", "x", "x", "y", "z", "z"]), ["x", "z"])
         XCTAssertEqual(SupersetRule.gathered(["", "g", "a", "g", ""], group: "g"), [0, 1, 3, 2, 4])
         XCTAssertEqual(SupersetRule.gathered(["a", "b"], group: "g"), [0, 1])
     }

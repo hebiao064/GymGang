@@ -421,9 +421,8 @@ private struct TrainingView: View {
         UnitSwitch.toggle(in: context)
     }
 
-    private func superset(_ entry: WorkoutEntry) -> String? {
-        entry.supersetID.isEmpty ? nil : SupersetRule.letters(workout.sortedEntries.map(\.supersetID))[entry.supersetID]
-    }
+    /// 和哪几个动作轮着做，连它自己；没有是空的
+    private func superset(_ entry: WorkoutEntry) -> [String] { TrainingFlow.superset(entry).map(\.title) }
 
     /// 上次训练里同一序号的组；热身组不对比
     private func previous(for set: SetEntry, in entry: WorkoutEntry) -> SetValues? {
