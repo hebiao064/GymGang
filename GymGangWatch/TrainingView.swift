@@ -93,20 +93,16 @@ private struct EntryListPage: View {
 
     var body: some View {
         if let workout = training.workout {
-            let letters = workout.supersetLetters
             List {
-                ForEach(workout.entries) { entry in
-                    Button {
-                        training.select(entry: entry.id)
-                        showRecord()
-                    } label: {
-                        row(entry, superset: letters[entry.superset], isCurrent: training.target?.entry == entry.id)
-                    }
-                    .swipeActions {
-                        Button(entry.isSkipped ? tr("恢复", "unskip") : tr("跳过"), systemImage: entry.isSkipped ? "arrow.uturn.backward" : "forward.fill") { training.toggleSkip(entry.id) }
-                            .tint(.orange)
-                    }
-                    .accessibilityAction(named: entry.isSkipped ? tr("恢复", "unskip") : tr("跳过")) { training.toggleSkip(entry.id) }
+                // 轮着做的几个圈成一段，段与段分开，两个超级组也分得清
+                ForEach(blocks(workout), id: \.first?.id) { block in
+                    if block.count > 1 {
+                        Section {
+                            ForEach(block) { row($0) }
+                        } header: {
+                            Label(tr("超级组"), systemImage: "arrow.left.arrow.right").foregroundStyle(Color.brand).accessibilityLabel(SupersetRule.spoken(block.map(\.displayName)))
+                        }
+                    } else { ForEach(block) { row($0) } }
                 }
                 if !workout.isFromPhone {
                     Button(tr("添加动作"), systemImage: "plus") { picking = true }
@@ -116,11 +112,36 @@ private struct EntryListPage: View {
         }
     }
 
-    private func row(_ entry: WatchEntry, superset: String?, isCurrent: Bool) -> some View {
+    private func blocks(_ workout: WatchWorkout) -> [[WatchEntry]] {
+        let supersets = workout.supersets
+        return workout.entries.reduce(into: []) { result, entry in
+            if let last = result.last?.last, supersets.contains(entry.superset), last.superset == entry.superset { result[result.count - 1].append(entry) } else { result.append([entry]) }
+        }
+    }
+
+    private func row(_ entry: WatchEntry) -> some View {
+        Button {
+            training.select(entry: entry.id)
+            showRecord()
+        } label: { label(entry, isCurrent: training.target?.entry == entry.id) }
+            .swipeActions {
+                Button(entry.isSkipped ? tr("恢复", "unskip") : tr("跳过"), systemImage: entry.isSkipped ? "arrow.uturn.backward" : "forward.fill") { training.toggleSkip(entry.id) }
+                    .tint(.orange)
+                // 和手机上长按动作一样：加进来和现在这个轮着做
+                if let current = training.current(pairingWith: entry.id) {
+                    Button(tr("和\(current.displayName)轮着做"), systemImage: "arrow.left.arrow.right") { training.pairWithCurrent(entry.id) }.tint(.brand)
+                }
+            }
+            .accessibilityActions {
+                Button(entry.isSkipped ? tr("恢复", "unskip") : tr("跳过")) { training.toggleSkip(entry.id) }
+                if let current = training.current(pairingWith: entry.id) { Button(tr("和\(current.displayName)轮着做")) { training.pairWithCurrent(entry.id) } }
+            }
+    }
+
+    private func label(_ entry: WatchEntry, isCurrent: Bool) -> some View {
         let done = entry.doneCount == entry.sets.count
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                if let superset { Text(tr("超级组 \(superset)")).font(.caption2.weight(.semibold)).foregroundStyle(Color.brand) }
                 Text(entry.displayName).font(.headline).lineLimit(2)
                 Text(entry.isSkipped ? tr("已跳过") : tr("\(entry.doneCount)/\(entry.sets.count) 组")).font(.caption2).foregroundStyle(.secondary)
             }

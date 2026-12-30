@@ -49,9 +49,9 @@ extension WatchValues {
         }
     }
 
+    /// 递减、力竭要另外写出来；热身写在第几组里，正式组不用写
     var kindTitle: String? {
         switch kind {
-        case "warmup": tr("热身组")
         case "drop": tr("递减组")
         case "failure": tr("力竭组")
         default: nil
@@ -60,19 +60,16 @@ extension WatchValues {
 }
 
 extension WatchEntry {
-    /// 「第 2 组」「热身组」；序号只数正式组
+    /// 「第 2 组」「热身第 1 组」。和手机一样，热身单独数，正式、递减、力竭一起从 1 数起
     func title(of set: WatchSet) -> String {
-        if let title = set.values.kindTitle { return title }
-        let index = sets.firstIndex { $0.id == set.id } ?? 0
-        return tr("第 \(sets.prefix(index + 1).filter { $0.values.kindTitle == nil }.count) 组")
+        let n = (same(set).firstIndex { $0.id == set.id } ?? 0) + 1
+        return set.values.isWarmup ? tr("热身第 \(n) 组") : tr("第 \(n) 组")
     }
-
-    /// 「第 2 组」和「共 4 组」；热身组和其他组分开数
-    func position(of set: WatchSet) -> (title: String, total: String) {
-        let same = sets.filter { $0.values.isWarmup == set.values.isWarmup }
-        let n = (same.firstIndex { $0.id == set.id } ?? 0) + 1
-        return set.values.isWarmup ? (tr("热身 \(n)"), tr("共 \(same.count) 组热身")) : (tr("第 \(n) 组"), tr("共 \(same.count) 组"))
-    }
+    /// 「共 5 组」，只数同一种，接在第几组后面写
+    func total(of set: WatchSet) -> String { tr("共 \(same(set).count) 组") }
+    private func same(_ set: WatchSet) -> [WatchSet] { sets.filter { $0.values.isWarmup == set.values.isWarmup } }
+    /// 有热身时分开写：「热身 2 组，正式 5 组」
+    var totalText: String? { count.warmup > 0 && count.work > 0 ? tr("热身 \(count.warmup) 组，正式 \(count.work) 组") : nil }
 }
 
 /// 一组里能用表冠调的数值
