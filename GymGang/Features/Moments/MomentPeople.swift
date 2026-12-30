@@ -58,7 +58,7 @@ struct MomentPersonView: View {
                     }
                     if page.person.relation != .friend {
                         if page.settings.mutes { Button(tr("恢复看 TA")) { update { $0.mutes = false } } } else { Button(tr("不看 TA")) { isMuting = true } }
-                        Button(tr("举报")) { reporting = .init(target: .person(page.person.id)) }
+                        Button(tr("举报")) { reporting = .init(target: .person(page.person.id), person: page.person) }
                     }
                 }
             }
@@ -154,6 +154,7 @@ struct MomentPermissionsView: View {
     let person: MomentPerson
     @State private var settings: MomentSettings?
     @State private var confirm: Confirm?
+    @State private var reporting: MomentReport?
     private enum Confirm: String, Identifiable { case block, remove; var id: String { rawValue } }
 
     var body: some View {
@@ -172,8 +173,9 @@ struct MomentPermissionsView: View {
                     Text(tr("发到广场的，TA 还是能看到。想完全看不到，请加入黑名单。") + tr("不让 TA 看时，你的训练模板 TA 也看不到。")).font(.footnote).foregroundStyle(Color.ink2).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 16).padding(.top, 10)
                 }
                 RowGroup {
-                    danger(tr("加入黑名单"), .block)
-                    danger(tr("删除朋友"), .remove)
+                    danger(tr("举报")) { reporting = .init(target: .person(person.id), person: person) }
+                    danger(tr("加入黑名单")) { confirm = .block }
+                    danger(tr("删除朋友")) { confirm = .remove }
                 }
                 .padding(.top, 20)
             }
@@ -181,6 +183,7 @@ struct MomentPermissionsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .pageBackground()
+        .momentReport($reporting)
         .navigationTitle(tr("朋友权限"))
         .navigationBarTitleDisplayMode(.inline)
         .task { settings = (try? await AccountStore.shared.signedIn?.person(person.id))?.settings ?? settings }
@@ -202,8 +205,8 @@ struct MomentPermissionsView: View {
         .frame(minHeight: 58)
         .padding(.horizontal, 16)
     }
-    private func danger(_ title: String, _ item: Confirm) -> some View {
-        Button { confirm = item } label: { Text(title).foregroundStyle(Color.danger).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).padding(.horizontal, 16).contentShape(.rect) }.buttonStyle(.plain)
+    private func danger(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).foregroundStyle(Color.danger).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).padding(.horizontal, 16).contentShape(.rect) }.buttonStyle(.plain)
     }
     private func run(_ item: Confirm) {
         Task {

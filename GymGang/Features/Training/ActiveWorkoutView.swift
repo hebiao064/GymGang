@@ -513,6 +513,7 @@ enum UnitSwitch {
         changed(from: old, to: new, in: context)
     }
     static func changed(from old: WeightUnit, to new: WeightUnit, in context: ModelContext) {
+        FirstRun.unitIsKnown()
         if let workout = context.activeWorkout { TrainingFlow.convertPending(in: workout, from: old, to: new) }
         AppEvents.refresh(in: context)
     }

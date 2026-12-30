@@ -1195,7 +1195,9 @@ final class GymGangUITests: XCTestCase {
         tap(pick.buttons.firstMatch, until: app.navigationBars["谁可以看"])
         tap(app.navigationBars["谁可以看"].buttons.firstMatch, until: app.buttons["scope"])
         snap("compose")
-        tap(app.buttons["publish"], until: app.staticTexts["悄悄话 \(id)"])
+        app.buttons["publish"].tap()
+        app.agreeToPost()
+        XCTAssertTrue(app.staticTexts["悄悄话 \(id)"].waitForExistence(timeout: wait))
 
         // 对方看得到，去点个赞、评论一句
         let feed = try await other.call("GET", "/v1/moments/feed?tab=friends"), posts = feed["posts"] as? [[String: Any]] ?? []
@@ -1437,8 +1439,9 @@ final class GymGangUITests: XCTestCase {
         let named = app.alerts["用什么名字发？"]
         tap(finish, until: named)
         XCTAssertEqual(named.textFields.firstMatch.value as? String, "测试员")
+        XCTAssertTrue(named.buttons["看用户协议"].exists, "第一次发之前还要同意用户协议")
         snap("name")
-        tap(named.buttons["用这个名字"], until: app.staticTexts["todayTitle"])
+        tap(named.buttons["同意并继续"], until: app.staticTexts["todayTitle"])
 
         tap(app.tabBars.buttons["朋友圈"], until: app.staticTexts[words])
         snap("plaza")
@@ -1535,9 +1538,7 @@ final class GymGangUITests: XCTestCase {
         tap(app.buttons["朋友"].firstMatch, until: app.staticTexts["发出后只有朋友能看到每组重量和次数"])
         snap("summary-friends")
         app.buttons["finishAndShare"].doubleTap()
-        // 本机还没读到名字时会先问一次
-        let named = app.alerts["用什么名字发？"]
-        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        app.agreeToPost()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         for _ in 0..<10 where seen.isEmpty { sleep(1); seen = try await posts() }
         sleep(3)
@@ -1565,8 +1566,7 @@ final class GymGangUITests: XCTestCase {
         let share = app.buttons["finishAndShare"]
         XCTAssertTrue(share.waitForExistence(timeout: wait))
         share.tap()
-        let named = app.alerts["用什么名字发？"]
-        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        app.agreeToPost()
         XCTAssertTrue(app.staticTexts["todayTitle"].waitForExistence(timeout: wait))
         for _ in 0..<10 where seen.isEmpty { sleep(1); seen = try await scopes() }
         XCTAssertEqual(seen, ["friends"])

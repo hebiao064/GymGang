@@ -171,6 +171,9 @@ enum BackupPreferences {
     /// overwrite 为 false 时只补上还没设置过的项
     static func restore(_ data: Data, overwrite: Bool, to defaults: UserDefaults = .standard) {
         guard let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return }
-        for (key, value) in values where isIncluded(key) && (overwrite || defaults.object(forKey: key) == nil) { defaults.set(value, forKey: key) }
+        for (key, value) in values where isIncluded(key) && (overwrite || defaults.object(forKey: key) == nil || FirstRun.isGuessed(key, in: defaults)) {
+            defaults.set(value, forKey: key)
+            if key == Pref.unit { FirstRun.unitIsKnown(in: defaults) }
+        }
     }
 }

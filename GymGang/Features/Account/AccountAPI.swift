@@ -10,6 +10,7 @@ struct AccountProfile: Codable, Equatable, Sendable {
 struct AccountError: LocalizedError, Equatable {
     var code: String
     static let offline = AccountError(code: "offline"), server = AccountError(code: "server")
+    var isBlockedWords: Bool { code.hasPrefix("blocked_words") }
 
     var errorDescription: String? {
         switch code {
@@ -17,14 +18,21 @@ struct AccountError: LocalizedError, Equatable {
         case "signed_out": tr("登录已失效，请重新登录。")
         case "challenge_expired": tr("登录等待太久了，请再试一次。")
         case "invalid_identity": tr("没能确认你的身份，请再试一次。")
-        case "provider_unavailable": tr("暂时连不上 Apple 或 Google 的验证服务，请稍后再试。")
+        case "provider_unavailable": tr("暂时连不上登录验证服务，请稍后再试。")
         case "identity_in_use": tr("这个账号已经单独登录过本 App，不能再绑定到当前账号。")
         case "provider_already_linked": tr("当前账号已经绑定了另一个同类账号，请先解绑。")
         case "last_identity": tr("这是唯一的登录方式，解绑后就登录不了了。")
         case "quota_exceeded": tr("云端空间已满，新内容暂时没有上传。可以关闭进度照片同步来腾出空间。")
         case "rate_limited": tr("操作太频繁，请过一会儿再试。")
         case "apple_failed": tr("Apple 登录没有完成。请先在系统设置里登录 Apple 账号，再试一次。")
-        case "blocked_words": tr("里面有不能公开发的词，改一改再发。")
+        // 点后面是原因，见服务器的 filter.ts。认不出的原因用最后一句
+        case "blocked_words.sexual": tr("里面有色情内容，不能发。改一改再试。")
+        case "blocked_words.hate": tr("里面有歧视或仇恨的话，不能发。改一改再试。")
+        case "blocked_words.threat": tr("里面有威胁别人的话，不能发。改一改再试。")
+        case "blocked_words.illegal": tr("里面像是在说赌博或违禁品买卖，不能发。改一改再试。")
+        case "blocked_words.abuse": tr("里面有骂人的话，不能发到大家都看得到的地方。改一改再试。")
+        case "blocked_words.ads": tr("里面像是广告或联系方式，不能发到大家都看得到的地方。改一改再试。")
+        case _ where isBlockedWords: tr("里面有不能发的词，改一改再发。")
         case "too_many_photos": tr("最多 9 张照片。")
         case "too_many_routines": tr("最多给朋友看 100 个模板。")
         case "too_many_favorites": tr("最多收藏 200 个朋友的模板。")
@@ -118,8 +126,8 @@ struct AccountAPI: SyncCloud {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            struct Reply: Decodable { struct Detail: Decodable { var code: String }; var error: Detail }
-            throw (try? JSONDecoder().decode(Reply.self, from: data)).map { AccountError(code: $0.error.code) } ?? .server
+            struct Reply: Decodable { struct Detail: Decodable { var code: String, kind: String? }; var error: Detail }
+            throw (try? JSONDecoder().decode(Reply.self, from: data)).map { AccountError(code: [$0.error.code, $0.error.kind].compactMap(\.self).joined(separator: ".")) } ?? .server
         }
         return data
     }

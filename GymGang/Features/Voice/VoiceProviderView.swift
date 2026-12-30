@@ -10,8 +10,8 @@ struct VoiceProviderView: View {
     var body: some View {
         PageForm {
             Section {
-                ForEach(VoiceProvider.allCases) { option in
-                    ChoiceRow(isChosen: provider == option) { choose(option) } label: {
+                ForEach(VoiceProvider.allowed) { option in
+                    ChoiceRow(isChosen: provider == option || VoiceProvider.allowed.count == 1) { choose(option) } label: {
                         Text(option.title)
                         Text(option.summary).font(.caption).foregroundStyle(.secondary)
                         if let score = option.ownScore { ScoreText(score: score) }
@@ -20,7 +20,7 @@ struct VoiceProviderView: View {
             } footer: {
                 Text(tr("把说的话转成文字始终由苹果的语音识别完成，这里选的是由谁来理解这句话的意思。「80 公斤 8 个，做完了」这种简单的话都在本机直接处理，不用等，也不花钱。"))
             }
-            if provider != .onDevice {
+            if provider != .onDevice, VoiceProvider.allowed.contains(provider) {
                 VoiceKeySection(provider: provider).id(provider)
                 if failure != nil, let last = CloudFailure.last, last.provider == provider.rawValue { FailureSection(failure: last, provider: provider) }
                 VoiceModelSection(provider: provider).id(provider)
@@ -57,7 +57,7 @@ extension VoiceProvider {
         }
     }
     static func sentContent(to provider: VoiceProvider) -> String {
-        tr("训练中会发送：转成文字的这句话、正在练的训练、长期计划和动作名单。没在训练时会发送：这句话、模板和训练日的名字、动作名单。都从手机直接发给 \(provider.company)，不经过我们的服务器。不会发送：录音、身体数据、姓名和账号。")
+        tr("训练中会发送：转成文字的这句话（反问后还有上一句和问题）、正在练的训练和每组的重量次数、长期计划、全部动作的名称（包括你自己建的）、单位、杆重和星期几。没在训练时会发送：这句话、模板和训练日的名字、动作的名称。都从手机直接发给 \(provider.company)，不经过我们的服务器，按它的隐私政策处理。不会发送：录音、身体数据、姓名和账号。")
     }
     /// 以前同意过训练中的，再问没在训练时的
     static func homeQuestion(_ provider: VoiceProvider) -> String {

@@ -162,7 +162,7 @@ final class SharedRoutineStore {
                 switch error.code {
                 case "not_shared": return true
                 // 内容不能发、或者太多了：不反复传，改了再试
-                case "blocked_words", "bad_request", "too_many_exercises", "too_many_routines", "too_large", "banned": refused[id] = (content, error)
+                case _ where error.isBlockedWords, "bad_request", "too_many_exercises", "too_many_routines", "too_large", "banned": refused[id] = (content, error)
                 default: throw error
                 }
             }

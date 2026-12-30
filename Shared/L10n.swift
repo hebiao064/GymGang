@@ -20,6 +20,8 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     }()
 
     static let key = "appLanguage"
+    /// 没在 App 里选过，跟着手机变
+    static let automaticKey = "appLanguageIsAutomatic"
     /// 小组件也要读，所以存在共享空间
     static var defaults: UserDefaults { UserDefaults(suiteName: WidgetSnapshot.appGroup) ?? .standard }
 
@@ -28,13 +30,44 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     nonisolated(unsafe) private static var chosen = saved
     static var current: AppLanguage { scoped ?? chosen }
 
-    /// 没选过就是中文
     static var saved: AppLanguage {
         #if DEBUG
         // 截图和测试用：-appLanguage en
         if let forced = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key] as? String { return AppLanguage(rawValue: forced) ?? .zh }
         #endif
-        return defaults.string(forKey: key).flatMap(AppLanguage.init) ?? .zh
+        return defaults.string(forKey: key).flatMap(AppLanguage.init) ?? initial
+    }
+    /// 还没存过。App 打开一次就会存下来，所以只有升级以后还没打开过 App 时，小组件和手表会读到这里：
+    /// 留下过内容的以前一直是中文，照旧；第一次用的跟着手机
+    private static var initial: AppLanguage {
+        #if DEBUG
+        if isScripted { return .zh }
+        #endif
+        return ["widgetSnapshot", "watchGlance"].contains { defaults.object(forKey: $0) != nil } ? .zh : phone
+    }
+    #if DEBUG
+    /// 正在跑测试或看演示数据
+    static var isScripted: Bool {
+        let settings = UserDefaults.standard
+        return (settings.bool(forKey: "demo") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) && !settings.bool(forKey: "firstRun")
+    }
+    #endif
+
+    /// 中文的手机显示中文，其他都显示英文
+    static func matching(_ languages: [String]) -> AppLanguage { languages.first.map { $0.hasPrefix("zh") || $0.hasPrefix("yue") } == true ? .zh : .en }
+    /// 手机的语言。applyToSystem 会改掉这个 App 自己的那份，所以读整台手机的
+    private static var phone: AppLanguage {
+        matching(UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)?["AppleLanguages"] as? [String] ?? Locale.preferredLanguages)
+    }
+
+    /// App 每次打开时调用。没选过的跟着手机；以前的版本没选过就是中文，升级上来的一直是中文
+    static func start(isUpgrade: Bool) { start(isUpgrade: isUpgrade, phone: phone, in: defaults) }
+    static func start(isUpgrade: Bool, phone: AppLanguage, in defaults: UserDefaults) {
+        if defaults.string(forKey: key) == nil {
+            defaults.set((isUpgrade ? .zh : phone).rawValue, forKey: key)
+            if !isUpgrade { defaults.set(true, forKey: automaticKey) }
+        } else if defaults.bool(forKey: automaticKey) { defaults.set(phone.rawValue, forKey: key) }
+        reload()
     }
 
     /// 小组件进程会被系统反复使用，每次刷新前重新读一遍
@@ -42,6 +75,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     static func set(_ language: AppLanguage) {
         defaults.set(language.rawValue, forKey: key)
+        defaults.removeObject(forKey: automaticKey)
         chosen = language
         applyToSystem()
     }

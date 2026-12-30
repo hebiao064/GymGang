@@ -118,7 +118,7 @@ final class PhoneStore {
 
     /// 换成手机上选的语言，表盘组件一起换
     private func use(_ language: String?) {
-        guard let language = language.flatMap(AppLanguage.init), language != .current else { return }
+        guard let language = language.flatMap(AppLanguage.init), language != .current || AppLanguage.defaults.string(forKey: AppLanguage.key) == nil else { return }
         AppLanguage.set(language)
         WidgetCenter.shared.reloadAllTimelines()
     }

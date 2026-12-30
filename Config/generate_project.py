@@ -20,7 +20,7 @@ IOS = {"SDKROOT": "iphoneos", "IPHONEOS_DEPLOYMENT_TARGET": "18.0", "TARGETED_DE
 WATCH = {"SDKROOT": "watchos", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "TARGETED_DEVICE_FAMILY": "4", "SUPPORTED_PLATFORMS": "watchos watchsimulator"}
 EXT_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
 health = {"INFOPLIST_KEY_NSHealthShareUsageDescription": "用于读取体重、体脂率、心率、热量和训练，合并到你的记录里。",
-          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、体重、体脂率和腰围写入「健康」App。"}
+          "INFOPLIST_KEY_NSHealthUpdateUsageDescription": "用于把训练、活动热量、体重、体脂率和腰围写入「健康」App。"}
 T = {
  "GymGang": dict(type="application", ext="app", dirs=["GymGang", "Shared"], deps=["GymGangWidgets", "GymGangWatch"], cfg={**IOS, **health,
     "PRODUCT_BUNDLE_IDENTIFIER": BUNDLE, "CODE_SIGN_ENTITLEMENTS": "Config/App.entitlements",

@@ -15,7 +15,7 @@ struct WorkoutSummaryView: View {
     @State private var closing: FinishFlow.Draft?
     @State private var summary = WorkoutSummary()
     @State private var signingIn = false
-    @State private var isNaming = false
+    @State private var isAsking = false
     @FocusState private var writing: Bool
     /// 练完那一刻播到第几秒，见 Celebration
     @State private var time = Celebration.over
@@ -54,7 +54,7 @@ struct WorkoutSummaryView: View {
         .onDisappear { VoiceLogger.shared.page = nil }
         .task { summary = await WorkoutSummary.load(workoutID: workout.id, container: context.container) }
         .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
-        .asksPublicName($isNaming) { finish(.share) }
+        .asksBeforePosting($isAsking) { finish(.share) }
     }
 
     private func content(_ facts: Facts, _ draft: FinishFlow.Draft) -> some View {
@@ -316,7 +316,7 @@ struct WorkoutSummaryView: View {
         if ending == .share {
             // 登录好了回到这一页，看过发到哪里再点一次
             if !MomentStore.shared.isSignedIn { return signingIn = true }
-            if !MomentStore.shared.hasName { return isNaming = true }
+            if !MomentStore.shared.hasName || !MomentStore.shared.hasAgreed { return isAsking = true }
         }
         closing = flow.draft
         flow.complete(workout, in: context, ending)

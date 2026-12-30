@@ -15,6 +15,7 @@ struct MomentPostView: View {
     var detail: MomentDetail.Loading?
     let onComment: (MomentComment?) -> Void
     @State private var isDeleting = false
+    @State private var isBlocking = false
     @State private var reporting: MomentReport?
     @State private var shown: PhotoViewer.Page?
     private var store: MomentStore { .shared }
@@ -74,7 +75,10 @@ struct MomentPostView: View {
             if isMine {
                 Button(tr("编辑"), systemImage: "pencil") { composing = MomentCompose(post) }
                 Button(tr("删除"), systemImage: "trash", role: .destructive) { isDeleting = true }
-            } else { Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .post(post.id)) } }
+            } else {
+                Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .post(post.id), person: post.author) }
+                Button(tr("加入黑名单"), systemImage: "hand.raised", role: .destructive) { isBlocking = true }
+            }
         } label: { Image(systemName: "ellipsis").font(.callout.weight(.medium)).foregroundStyle(Color.ink2).frame(width: 44, height: 44).contentShape(.rect) }
             .accessibilityLabel(tr("更多"))
             .accessibilityIdentifier("momentMore")
@@ -82,6 +86,10 @@ struct MomentPostView: View {
                 Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post.id) } }
                 Button(tr("取消"), role: .cancel) {}
             } message: { if post.card != nil { Text(tr("训练记录还在，只删掉朋友圈里的这条。")) } }
+            .confirmationDialog(tr("把\(post.author.shownName)加入黑名单？"), isPresented: $isBlocking, titleVisibility: .visible) {
+                Button(tr("加入黑名单"), role: .destructive) { Task { _ = await store.setPerson(post.author.id, .init(blocked: true)) } }
+                Button(tr("取消"), role: .cancel) {}
+            } message: { Text(tr("加入黑名单后，你们互相看不到对方的任何内容。")) }
     }
 
     private var actions: some View {
@@ -131,7 +139,7 @@ struct MomentPostView: View {
                     .contextMenu {
                         if comment.author.id != store.me?.profile.id { Button(tr("回复"), systemImage: "arrowshape.turn.up.left") { onComment(comment) } }
                         Button(tr("复制"), systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.text }
-                        if comment.author.id != store.me?.profile.id { Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .comment(comment.id)) } }
+                        if comment.author.id != store.me?.profile.id { Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .comment(comment.id), person: comment.author) } }
                         if comment.canDelete { Button(tr("删除"), systemImage: "trash", role: .destructive) { Task { await store.deleteComment(comment, in: post.id) } } }
                     }
                     .accessibilityHint(tr("回复"))
@@ -286,6 +294,10 @@ private struct ZoomablePhoto: View {
 struct MomentReport: Identifiable {
     let id = UUID()
     let target: AccountAPI.Target
+    /// 是谁的，举报完可以顺手拉黑
+    var person: MomentPerson?
+    /// 举报的是 TA 的哪样东西，会写在说明前面
+    var subject = ""
 }
 
 extension View {
@@ -309,11 +321,15 @@ private struct MomentReportView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(tr("收到了")).font(.title2.bold())
                         Text(isPerson ? tr("我们会尽快查看。不想再看到 TA，可以加入黑名单。") : tr("我们会尽快查看。你不会再看到这条内容。")).foregroundStyle(Color.ink2)
+                        if let person = report.person {
+                            Button(tr("把\(person.shownName)加入黑名单")) { block(person) }.buttonStyle(.quiet).disabled(isBusy).padding(.top, 10).accessibilityIdentifier("blockAfterReport")
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
+                        if !report.subject.isEmpty { Text(report.subject).foregroundStyle(Color.ink2).padding(.horizontal, 6) }
                         RowGroup { ForEach(Self.reasons, id: \.0) { item in RadioRow(title: item.1, isOn: reason == item.0) { reason = item.0 } } }
                         TextField(tr("补充说明（可不填）"), text: $text, axis: .vertical).lineLimit(2...5).padding(16).surface()
                     }
@@ -328,11 +344,22 @@ private struct MomentReportView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { if !isDone { Button(tr("取消")) { dismiss() } } } }
         }
+        .onDisappear { if isDone { MomentStore.shared.dropReported(report.target) } }
     }
     private func submit() {
         isBusy = true
         Task {
-            if await MomentStore.shared.report(report.target, reason: reason, text: String(text.prefix(300))) { isDone = true } else { dismiss() }
+            if await MomentStore.shared.report(report.target, reason: reason, text: String([report.subject, text].filter { !$0.isEmpty }.joined(separator: "\n").prefix(300))) { isDone = true } else { dismiss() }
+            isBusy = false
+        }
+    }
+}
+
+private extension MomentReportView {
+    func block(_ person: MomentPerson) {
+        isBusy = true
+        Task {
+            if await MomentStore.shared.setPerson(person.id, .init(blocked: true)) != nil { dismiss() }
             isBusy = false
         }
     }
@@ -367,6 +394,8 @@ private struct ReplyBar: ViewModifier {
     @Binding var reply: MomentReply?
     @State private var text = ""
     @State private var isSending = false
+    /// 第一次评论前先问，同意后接着发这一条
+    @State private var isAsking = false
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
@@ -380,6 +409,7 @@ private struct ReplyBar: ViewModifier {
             // 收起键盘就算不写了；写了一半的先留着
             .onChange(of: isFocused) { if !isFocused, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isSending { reply = nil } }
             .onDisappear { session.isCommenting = false }
+            .asksBeforePosting($isAsking, isComment: true) { if let reply { send(reply) } }
     }
 
     private func bar(_ reply: MomentReply) -> some View {
@@ -401,6 +431,7 @@ private struct ReplyBar: ViewModifier {
     private func send(_ target: MomentReply) {
         let body = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
         guard !body.isEmpty, !isSending else { return }
+        guard MomentStore.shared.hasAgreed else { return isAsking = true }
         isSending = true
         // 回复自己的评论就当成普通评论
         let to = target.comment.flatMap { $0.author.id == MomentStore.shared.me?.profile.id ? nil : $0 }

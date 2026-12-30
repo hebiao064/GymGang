@@ -4,7 +4,11 @@ struct AboutView: View {
     private static func info(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
     static var appName: String { info("CFBundleDisplayName") }
 
+    /// 商店地区变了，这一页跟着变。没用到的不会触发刷新，所以在 body 里读一下
+    @AppStorage(StoreRegion.key) private var region = ""
+
     var body: some View {
+        let _ = region
         PageForm {
             Section {
                 VStack(spacing: 8) {
@@ -27,17 +31,24 @@ struct AboutView: View {
                 } else {
                     text(tr("不需要注册账号，没有广告和统计代码，记录不会上传，都保存在这台设备上。"))
                 }
-                text(tr("只有在你打开「Apple 健康」同步后，才会和「健康」App 之间读写训练和身体数据。进度照片不会写入「健康」。"))
+                text(tr("「Apple 健康」要你允许以后才会用。在手机上打开同步后，会写入训练、活动热量、体重、体脂率和腰围，并读取训练时的平均心率。点了导入，才会读取体重、体脂率，或其他 App 的训练和里面的热量、心率。用手表练时，会读取心率和活动热量，并写入这次训练。读到的内容不会上传。进度照片不会写入「健康」。"))
                 text(tr("相机只在你拍照、拍训练视频或扫码时使用。保存海报时只申请写入相册，不读取你的其他照片。"))
                 text(tr("你说的话由苹果的语音识别转成文字：手机支持时在本机完成，不支持时会发给苹果处理。我们收不到录音，App 也不保存录音。"))
-                text(tr("如果你在语音设置里改由 Claude 或 GPT 听懂，转好的文字、正在练的训练、长期计划和动作名会从手机直接发给 Anthropic 或 OpenAI，不经过我们的服务器。你填的 key 只存在这台手机的钥匙串里。默认不开启。"))
+                if StoreRegion.allowsCloudVoice {
+                    text(tr("如果你在语音设置里改由 Claude 或 GPT 听懂，转好的文字、正在练的训练、长期计划、模板和训练日的名字、动作名会从手机直接发给 Anthropic 或 OpenAI，不经过我们的服务器。你填的 key 只存在这台手机的钥匙串里。默认不开启，开启前会先问你。"))
+                }
                 text(tr("备份、海报和表格只有在你主动分享时才会离开这台设备。"))
             }
             Section(tr("免责声明")) {
                 text(tr("本 App 提供的训练计划、热量和力量水平都是按通用公式得出的参考，不是医疗建议，不能用于诊断或治疗。"))
                 text(tr("如果你有伤病、慢性病、正在怀孕，或训练时感到胸闷、头晕、剧烈疼痛，请停止训练并咨询医生。大重量训练请使用保护架或请人保护。"))
             }
-            Section { NavigationLink(tr("字体许可证")) { FontLicenseView() } }
+            Section {
+                if let link = AccountConfig.privacyPolicy { Link(tr("隐私政策"), destination: link) }
+                if let link = AccountConfig.terms { Link(tr("用户协议"), destination: link) }
+                if let link = AccountConfig.support { Link(tr("联系我们"), destination: link) }
+                NavigationLink(tr("字体许可证")) { FontLicenseView() }
+            }
         }
         .navigationTitle(tr("关于"))
         .navigationBarTitleDisplayMode(.inline)

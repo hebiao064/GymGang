@@ -100,8 +100,13 @@ enum VoiceProvider: String, CaseIterable, Identifiable {
         nonmutating set { UserDefaults.standard.set(newValue?.id, forKey: Pref.voiceModel + rawValue) }
     }
 
+    /// 这个地区能选的
+    static var allowed: [VoiceProvider] { StoreRegion.allowsCloudVoice ? allCases : [.onDevice] }
     static var current: VoiceProvider {
-        get { UserDefaults.standard.string(forKey: Pref.voiceProvider).flatMap(VoiceProvider.init) ?? .onDevice }
+        get {
+            let chosen = UserDefaults.standard.string(forKey: Pref.voiceProvider).flatMap(VoiceProvider.init) ?? .onDevice
+            return allowed.contains(chosen) ? chosen : .onDevice
+        }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: Pref.voiceProvider)
             UserDefaults.standard.removeObject(forKey: Pref.voiceProblem)

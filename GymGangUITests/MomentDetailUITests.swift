@@ -146,8 +146,8 @@ final class MomentDetailUITests: XCTestCase {
             sleep(1)
             snap("cards-\(n)")
         }
-        // 点格子中间也进详情
-        let two = try XCTUnwrap(app.buttons.matching(identifier: "momentCard").allElementsBoundByIndex.first { $0.isHittable })
+        // 点格子中间也进详情。快滑出去的那张中间在标题栏后面，点了没反应，不选它
+        let two = try XCTUnwrap(app.buttons.matching(identifier: "momentCard").allElementsBoundByIndex.first { $0.isHittable && $0.frame.midY > 130 })
         tap(two, until: exercise(app, "杠铃深蹲"))
         snap("cards-open")
         app.navigationBars["详情"].buttons.firstMatch.tap()
@@ -251,8 +251,7 @@ final class MomentDetailUITests: XCTestCase {
         XCTAssertTrue(title.exists, "总结页也连在一起")
         snap("superset-finish")
         share.tap()
-        let named = app.alerts["用什么名字发？"]
-        if named.waitForExistence(timeout: 3) { named.buttons["用这个名字"].tap() }
+        app.agreeToPost()
         var post: [String: Any]?
         for _ in 0..<20 where post == nil {
             try await Task.sleep(for: .seconds(1))
@@ -277,6 +276,7 @@ final class MomentDetailUITests: XCTestCase {
         text.typeText(words)
         snap("compose")
         app.buttons["publish"].tap()
+        app.agreeToPost()
         var post: [String: Any]?
         for _ in 0..<20 where post == nil {
             try await Task.sleep(for: .seconds(1))

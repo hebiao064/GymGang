@@ -11,6 +11,7 @@ enum MomentPref {
     // 旧版的 moments.autoPost（练完自动发）不再用，值留着：设置会同步，别的手机上的旧版还认它
     static let defaultScope = "moments.autoScope"  // MomentScope，总结页上先选好分享给谁，默认广场
     static let namedFor = "moments.namedFor"     // String，账号编号。这个账号确认过别人看到的名字，只是还没传上去
+    static let agreedFor = "moments.agreedFor"   // String，账号编号。这个账号发第一条动态或评论之前同意过用户协议
     static let tab = "moments.tab"                 // MomentTab，上次看的页
     static var scope: MomentScope { UserDefaults.standard.string(forKey: defaultScope).flatMap(MomentScope.init) == .friends ? .friends : .everyone }
 }
@@ -80,6 +81,7 @@ final class MomentStore {
     var problem: String?
     let outbox = MomentOutbox()
     private var namedFor = UserDefaults.standard.string(forKey: MomentPref.namedFor)
+    private var agreedFor = UserDefaults.standard.string(forKey: MomentPref.agreedFor)
 
     var isSignedIn: Bool { AccountStore.shared.profile != nil }
     private var api: AccountAPI? { AccountStore.shared.signedIn }
@@ -135,6 +137,13 @@ final class MomentStore {
 
     /// 别人看得到的名字已经由用户自己定过。没定过的，发第一条之前先问
     var hasName: Bool { me?.profile.name.isEmpty == false || (namedFor != nil && namedFor == AccountStore.shared.profile?.id) }
+
+    /// 发动态和评论之前要同意用户协议，每个账号问一次
+    var hasAgreed: Bool { agreedFor != nil && agreedFor == AccountStore.shared.profile?.id }
+    func agree() {
+        agreedFor = AccountStore.shared.profile?.id
+        UserDefaults.standard.set(agreedFor, forKey: MomentPref.agreedFor)
+    }
 
     /// 断网时先记下，联网后再传
     func confirmName(_ name: String) async throws {
@@ -269,20 +278,20 @@ final class MomentStore {
         for tab in MomentTab.allCases { feeds[tab]?.ids.removeAll { $0 == id } }
     }
 
-    /// 举报后自己先看不到
     func report(_ target: AccountAPI.Target, reason: String, text: String = "") async -> Bool {
         guard let api else { return false }
-        return await attempt {
-            try await api.report(target, reason: reason, text: text)
-            switch target {
-            case .post(let id): self.forget(id)
-            case .comment(let id):
-                for post in self.posts.values where post.comments.contains(where: { $0.id == id }) {
-                    self.posts[post.id]?.comments.removeAll { $0.id == id }
-                    self.posts[post.id]?.commentCount -= 1
-                }
-            case .person: break
+        return await attempt { try await api.report(target, reason: reason, text: text) }
+    }
+    /// 举报后自己先看不到。举报那一页是从这条动态上打开的，关上以后再拿走，不然「收到了」会跟着一起消失
+    func dropReported(_ target: AccountAPI.Target) {
+        switch target {
+        case .post(let id): forget(id)
+        case .comment(let id):
+            for post in posts.values where post.comments.contains(where: { $0.id == id }) {
+                posts[post.id]?.comments.removeAll { $0.id == id }
+                posts[post.id]?.commentCount -= 1
             }
+        case .person: break
         }
     }
 
@@ -306,7 +315,7 @@ final class MomentStore {
         guard let api else { return nil }
         var result: MomentSettings?
         await attempt { result = try await api.setPerson(id, settings) }
-        if settings.blocked || settings.mutes { hide(id) }
+        if settings.blocked { forget(author: id) } else if settings.mutes { hide(id) }
         if let result { if result.blocked { SharedRoutineStore.shared.lost(id) } else if result.mutes { SharedRoutineStore.shared.muted(id) } }
         return result
     }
@@ -319,6 +328,17 @@ final class MomentStore {
             await loadMe()
         }
         return result
+    }
+    /// 拉黑以后，正开着的页面上也不再有 TA 的动态和评论
+    private func forget(author: String) {
+        for var post in posts.values {
+            if post.author.id == author { forget(post.id); continue }
+            let left = post.comments.filter { $0.author.id != author }
+            guard left.count < post.comments.count else { continue }
+            post.commentCount -= post.comments.count - left.count
+            post.comments = left
+            posts[post.id] = post
+        }
     }
     private func hide(_ person: String) {
         for tab in MomentTab.allCases { feeds[tab]?.ids.removeAll { posts[$0]?.author.id == person } }
