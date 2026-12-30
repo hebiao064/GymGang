@@ -23,9 +23,19 @@ final class TrainingEngine {
         var target: WatchTarget?
         var rest: Rest?
         var timing: Timing?
+        /// 以前没有这两项：没有 startedHere 的，看 workout.isFromPhone
+        var startedHere: Bool?
+        var removed: [String]?
     }
 
+    /// isFromPhone 为真时手机上有同一场，改哪里都告诉手机；为假时还只在手表上
     private(set) var workout: WatchWorkout?
+    /// 在手表上开始的。手机收下以后也还能在手表上放弃
+    private(set) var startedHere = false
+    /// 手机收下以前，在手表上减掉的组
+    private var removed: [String] = []
+    /// 上次手机说的休息和接下来做什么，变了才跟着改
+    @ObservationIgnored private var heard: (rest: WatchRest?, next: String?) = (nil, nil)
     private(set) var target: WatchTarget?
     private(set) var rest: Rest?
     private(set) var timing: Timing?
@@ -64,11 +74,13 @@ final class TrainingEngine {
         self.store = store
         self.health = health
         store.onLive = { [weak self] in self?.phoneChanged() }
+        store.onConnect = { [weak self] in self?.offer() }
         #if DEBUG
         if WatchDemo.isEnabled { return }
         #endif
         guard let saved = LocalFiles.load(Saved.self, from: Self.file) else { return }
         (workout, target, rest, timing) = (saved.workout, saved.target, saved.rest, saved.timing)
+        (startedHere, removed) = (saved.startedHere ?? !saved.workout.isFromPhone, saved.removed ?? [])
         health.start(at: saved.workout.startedAt)
         startAlarm()
         // 退出期间手机上可能已经改过或结束
@@ -103,6 +115,8 @@ final class TrainingEngine {
         shared = nil
         isFinishing = false
         workout = new
+        (startedHere, removed) = (!new.isFromPhone, [])
+        heard = new.isFromPhone ? (store.live?.rest, store.live?.next) : (nil, nil)
         target = new.next(after: nil)
         save(now: true)
         play(.start)
@@ -131,6 +145,8 @@ final class TrainingEngine {
         play(.success)
         target = workout?.next(after: entry.id) ?? WatchTarget(entry: entry.id, set: nil)
         startRest(after: id, at: date)
+        // 跳过只有手表知道，手机会轮到跳过的那个
+        if workout?.entries.contains(where: \.isSkipped) == true { tellNext() }
         save(now: true)
     }
 
@@ -148,6 +164,7 @@ final class TrainingEngine {
         fixing = nil
         setDone(false, set: id, at: Date())
         target = WatchTarget(entry: entry.id, set: id)
+        tellNext()
         save(now: true)
     }
 
@@ -164,12 +181,14 @@ final class TrainingEngine {
         fixing = nil
         let next = set ?? w.entries[i].sets.first { !$0.isDone }?.id
         target = WatchTarget(entry: id, set: next)
+        tellNext()
         save(now: true)
     }
 
     func goNext() {
         guard let next = workout?.next(after: target?.entry) else { return }
         target = next
+        tellNext()
         save(now: true)
     }
 
@@ -177,9 +196,17 @@ final class TrainingEngine {
         guard let i = workout?.entries.firstIndex(where: { $0.id == id }) else { return }
         if let timing, workout?.entryIndex(ofSet: timing.set) == i { stopTiming() }
         workout?.entries[i].isSkipped.toggle()
-        if target?.entry == id || target?.set == nil { moveOn(from: id) }
+        if target?.entry == id || target?.set == nil {
+            moveOn(from: id)
+            tellNext()
+        }
         save(now: true)
     }
+
+    /// 手机上接下来也做这个
+    private func tellNext() { if let workout, isLive, let target { store.submit(.choose(entry: target.entry), for: workout.id, soon: true) } }
+    /// 手机上有同一场，而且认识所有的改法
+    private var isLive: Bool { workout?.isFromPhone == true && store.canStart }
 
     func addSet(to id: String) {
         guard let w = workout, let i = w.entries.firstIndex(where: { $0.id == id }), let new = w.newSet(for: id) else { return }
@@ -196,13 +223,16 @@ final class TrainingEngine {
         if timing?.set == id { stopTiming() }
         if fixing == id { fixing = nil }
         workout?.entries[i].sets.removeAll { $0.id == id }
-        if w.isFromPhone { store.submit(.remove(set: id), for: w.id, soon: true) }
+        if w.isFromPhone { store.submit(.remove(set: id), for: w.id, soon: true) } else { removed.append(id) }
         if target?.set == id { moveOn(from: w.entries[i].id) }
         save(now: true)
     }
 
+    /// 旧版手机收不到手表加的动作，跟着它练时不能加
+    var canAddExercise: Bool { workout.map { !$0.isFromPhone || store.canStart } ?? false }
     func addExercise(_ exercise: WatchExercise) {
-        guard let id = workout?.add(exercise) else { return }
+        guard canAddExercise, let id = workout?.add(exercise) else { return }
+        if let workout, workout.isFromPhone, let entry = workout.entry(id) { store.submit(.addEntry(entry), for: workout.id, soon: true) }
         select(entry: id)
     }
 
@@ -276,12 +306,15 @@ final class TrainingEngine {
         rest = Rest(start: date, end: end)
         startAlarm()
     }
+    /// 手机上的休息也跟着变
+    private func tellRest() { if let workout, isLive { store.submit(.rest(rest.map { WatchRest(start: $0.start, end: $0.end) }), for: workout.id, soon: true) } }
 
     func adjustRest(_ delta: TimeInterval) {
         guard var new = rest else { return }
         new.end = new.end.addingTimeInterval(delta)
         guard new.end > Date() else { return stopRest() }
         rest = new
+        tellRest()
         startAlarm()
         save(now: true)
     }
@@ -289,6 +322,7 @@ final class TrainingEngine {
     func stopRest() {
         guard rest != nil else { return }
         rest = nil
+        tellRest()
         startAlarm()
         save(now: true)
     }
@@ -298,7 +332,7 @@ final class TrainingEngine {
     /// 计时动作按目标倒计时；有氧往上计时
     func startTiming() {
         guard let entry, let set else { return }
-        rest = nil
+        stopRest()
         timing = Timing(set: set.id, start: Date(), target: entry.trackingMode == .duration ? set.values.seconds : 0)
         play(.start)
         startAlarm()
@@ -415,8 +449,17 @@ final class TrainingEngine {
     }
     private func handedOver(_ id: UUID) { if shared?.id == id { shared?.isSubmitted = true } }
 
-    /// 放弃手表上的训练；对手机的训练只是不再跟随
+    /// 放弃在手表上开始的训练，手机上已经有的也删掉
     func discard() {
+        if let workout, startedHere, store.canStart, workout.isFromPhone || store.wasOffered(workout.id) {
+            store.hidePhoneWorkout(workout.id)
+            store.submit(.discard, for: workout.id, soon: true)
+        }
+        leave()
+    }
+
+    /// 手表不再跟着手机的训练，手机上的不动
+    func leave() {
         followUntil = .distantPast
         health.discard()
         clear()
@@ -428,6 +471,7 @@ final class TrainingEngine {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
         (workout, target, rest, timing, fixing) = (nil, nil, nil, nil, nil)
         isFinishing = false
+        (startedHere, removed) = (false, [])
         LocalFiles.remove(Self.file)
     }
 
@@ -462,7 +506,7 @@ final class TrainingEngine {
             if Date() < followUntil { followPhone() }
             return
         }
-        guard old.isFromPhone else { return }
+        guard old.isFromPhone else { return handOver(old) }
         guard let phone = store.live?.workout, phone.id == old.id else {
             let isInvited = Date() < followUntil
             endedOnPhone(old)
@@ -471,7 +515,7 @@ final class TrainingEngine {
         }
 
         let new = rebased(phone)
-        guard new != old else { return }
+        guard new != old else { return followRest() }
         workout = new
         // 正在计时的组在手机上打了勾或被删掉
         if let timing, new.set(timing.set)?.isDone != false { stopTiming() }
@@ -494,13 +538,66 @@ final class TrainingEngine {
         }
         let isValid = target?.set.map { new.set($0)?.isDone == false } ?? false
         if !isValid, timing == nil { target = new.next(after: target?.entry) ?? new.entries.last.map { WatchTarget(entry: $0.id, set: nil) } }
+        followRest()
+        save(now: true)
+    }
+
+    /// 手机上加减、跳过了休息，或者换了接下来的动作，手表也跟着。自己刚改的手机还没处理时先不看，免得跳回去
+    private func followRest() {
+        guard let live = store.live, let workout, isLive, !store.hasEdits(for: workout.id) else { return }
+        let old = heard
+        heard = (live.rest, live.next)
+        if live.next != old.next, timing == nil, target?.entry != live.next, let entry = workout.entry(live.next), !entry.isSkipped, let set = entry.pending {
+            target = WatchTarget(entry: entry.id, set: set.id)
+            save(now: true)
+        }
+        guard live.rest != old.rest, timing == nil else { return }
+        if let new = live.rest {
+            guard new.end > Date(), rest != Rest(start: new.start, end: new.end) else { return }
+            rest = Rest(start: new.start, end: new.end)
+        } else {
+            // 手机上跳过了同一次休息
+            guard let rest, let was = old.rest, abs(was.start.timeIntervalSince(rest.start)) < 2 else { return }
+            self.rest = nil
+        }
+        startAlarm()
+        save(now: true)
+    }
+
+    /// 没连上手机，或者手机上有另一场没练完：说清楚现在记在哪。平时为空
+    var offlineNote: String? {
+        guard let workout else { return nil }
+        if store.isOffline { return tr("先记在手表上，连上后传到手机") }
+        if !workout.isFromPhone, store.canStart, let other = store.phoneWorkout, other.id != workout.id { return tr("手机上有另一场没练完，这场练完再传过去") }
+        return nil
+    }
+
+    // MARK: 在手表上开始的
+
+    /// 把现在的样子发给手机。手机不在旁边、手机太旧、手机上有别的训练时都不发，先记在手表上
+    private func offer() {
+        guard let workout, !workout.isFromPhone else { return }
+        store.offer(start(workout))
+        if store.wasOffered(workout.id) { health.mirror() }
+    }
+    private func start(_ workout: WatchWorkout) -> WatchStart {
+        WatchStart(workout: workout, removed: removed, next: target?.entry, rest: rest.map { WatchRest(start: $0.start, end: $0.end) })
+    }
+
+    /// 手机收下了：从现在起和跟着手机练一样，编号都没变，正在做的组和休息也不动。
+    /// 发出去以后又改过的，手机那份还没有，再发一遍
+    private func handOver(_ old: WatchWorkout) {
+        guard let phone = store.live?.workout, start(old).isCovered(by: phone) else { return offer() }
+        workout = rebased(phone)
+        removed = []
+        heard = (store.live?.rest, store.live?.next)
         save(now: true)
     }
 
     private func endedOnPhone(_ old: WatchWorkout) {
         // 手机那边没有心率和热量，补给它；健康由手机写，手表不重复写
         store.submit(.finish(.init(endedAt: Date(), calories: health.calories, heartRate: health.averageHeartRate)), for: old.id, soon: true)
-        discard()
+        leave()
         phoneEnded = true
         play(.stop)
     }
@@ -519,7 +616,8 @@ final class TrainingEngine {
 
     private func write() {
         guard let workout else { return }
-        LocalFiles.save(Saved(workout: workout, target: target, rest: rest, timing: timing), to: Self.file)
+        LocalFiles.save(Saved(workout: workout, target: target, rest: rest, timing: timing, startedHere: startedHere, removed: removed.isEmpty ? nil : removed), to: Self.file)
+        offer()
     }
 
     #if DEBUG

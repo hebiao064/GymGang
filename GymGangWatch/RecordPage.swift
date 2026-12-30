@@ -50,9 +50,7 @@ struct RecordPage: View {
             if workout.entries.isEmpty {
                 Image(systemName: "dumbbell.fill").font(.title).foregroundStyle(Color.brand).accessibilityHidden(true)
                 Text(tr("还没有动作")).font(.headline)
-                if workout.isFromPhone { Text(tr("请在手机上添加")).font(.footnote).foregroundStyle(.secondary) } else {
-                    Button(tr("添加动作"), systemImage: "plus") { picking = true }.tint(.brand)
-                }
+                if training.canAddExercise { Button(tr("添加动作"), systemImage: "plus") { picking = true }.tint(.brand) } else { Text(tr("请在手机上添加")).font(.footnote).foregroundStyle(.secondary) }
             } else {
                 Image(systemName: "checkmark.circle.fill").font(.title).foregroundStyle(.green).accessibilityHidden(true)
                 Text(workout.hasPending ? tr("「\(training.entry?.displayName ?? "")」做完了") : tr("全部做完了")).font(.headline).multilineTextAlignment(.center)
@@ -62,7 +60,7 @@ struct RecordPage: View {
                     Button(tr("结束训练"), systemImage: "checkmark") { training.isFinishing = true }.tint(.brand)
                 }
                 if let entry = training.entry { Button(tr("再加一组"), systemImage: "plus") { training.addSet(to: entry.id) } }
-                if !workout.isFromPhone { Button(tr("添加动作"), systemImage: "plus.square.on.square") { picking = true } }
+                if training.canAddExercise { Button(tr("添加动作"), systemImage: "plus.square.on.square") { picking = true } }
             }
         }
         .frame(maxWidth: .infinity)
@@ -358,7 +356,10 @@ private struct RestPanel: View {
                 }
                 .padding(.top, hasPairRow && isExtraLargeScreen ? 4 : 0) // 右上角是标题「休息」，别挨着
             }
-            if !hasPairRow {
+            if store.isOffline, !hasPairRow, let note = training.offlineNote {
+                // 占的地方和进度条一样，小表盘上也不会把上面的标题盖住
+                OfflineNote(text: note).font(.system(size: isLargeScreen ? 13 : 11)).imageScale(.small).lineLimit(1).frame(height: isLargeScreen ? 14 : 11)
+            } else if !hasPairRow {
                 ProgressView(timerInterval: rest.start...max(rest.end, rest.start), countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
                     .tint(.brand)
                     .accessibilityHidden(true)

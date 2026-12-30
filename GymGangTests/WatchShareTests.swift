@@ -222,7 +222,9 @@ final class WatchShareTests: XCTestCase {
     func testCardMatchesThePhoneAndLeaksNothing() async throws {
         WatchBridge().receive(record(me), in: context)
         let item = try XCTUnwrap(outbox.items.first), text = String(decoding: try JSONEncoder().encode(item), as: UTF8.self)
-        for secret in ["膝盖", "肩膀", "71.3", "137", "288"] { XCTAssertFalse(text.contains(secret), secret) }
+        for secret in ["膝盖", "肩膀"] { XCTAssertFalse(text.contains(secret), secret) }
+        // 只看整个的数：时间和编号里碰巧会有一样的几位
+        for secret in ["71.3", "137", "288"] { XCTAssertNil(text.range(of: "[:\\[,]\(secret)[,}\\]]", options: .regularExpression), secret) }
         XCTAssertEqual(item.text, "")
 
         let workout = try phoneWorkout()

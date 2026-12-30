@@ -17,6 +17,8 @@ final class RestTimer {
         var isCountUp = false
         /// 正计时没开提醒时为 false，此时 end 只用来画进度
         var alerts = true
+        /// 在手表上做完的组：到点由手表提醒，手机不再发通知，免得手表上又响一遍
+        var isOnWatch: Bool?
         var total: TimeInterval { end.timeIntervalSince(start) }
     }
 
@@ -52,13 +54,13 @@ final class RestTimer {
         restore()
     }
 
-    func start(_ seconds: Int, title: String = "", next: String? = nil) {
+    /// date 是那一组做完的时间。手表上做的，传过来要一会儿，两边的倒计时要对得上
+    func start(_ seconds: Int, title: String = "", next: String? = nil, at date: Date = Date(), onWatch: Bool = false) {
         guard seconds > 0 else { return }
         let countUp = defaults.bool(forKey: Pref.restCountUp)
         let alertAfter = defaults.integer(forKey: Pref.countUpAlert)
         let target = countUp && alertAfter > 0 ? alertAfter : seconds
-        let now = Date()
-        run(Rest(start: now, end: now.addingTimeInterval(TimeInterval(target)), title: title, next: next, isCountUp: countUp, alerts: !countUp || alertAfter > 0))
+        run(Rest(start: date, end: date.addingTimeInterval(TimeInterval(target)), title: title, next: next, isCountUp: countUp, alerts: !countUp || alertAfter > 0, isOnWatch: onWatch ? true : nil))
         CuePlayer.shared.play(say: countUp ? tr("开始休息") : tr("休息\(spokenDuration(target))"))
     }
 
@@ -71,6 +73,16 @@ final class RestTimer {
             return stop()
         }
         run(rest)
+    }
+
+    /// 在手表上加减了时间，或者手表上的训练刚传过来、正在休息
+    func follow(_ rest: WatchRest, title: String, next: String?) {
+        if var now = current {
+            guard now.end != rest.end else { return }
+            now.end = rest.end
+            return run(now)
+        }
+        run(Rest(start: rest.start, end: rest.end, title: title, next: next, isCountUp: defaults.bool(forKey: Pref.restCountUp), isOnWatch: true))
     }
 
     /// 休息到一半换了接下来的动作
@@ -158,7 +170,7 @@ final class RestTimer {
     private func scheduleNotification(for rest: Rest) {
         Self.removeNotifications()
         let wait = rest.end.timeIntervalSinceNow
-        guard rest.alerts, wait > 0 else { return }
+        guard rest.alerts, rest.isOnWatch != true, wait > 0 else { return }
         let content = UNMutableNotificationContent()
         content.title = rest.isCountUp ? tr("已休息\(spokenDuration(Int(rest.total)))") : tr("休息结束")
         content.body = rest.title.isEmpty ? tr("开始下一组吧") : rest.next.map { "\(rest.title)\n\($0)" } ?? tr("\(rest.title)，开始下一组吧")

@@ -18,8 +18,8 @@ enum LiveActivityController {
     private static let maxAge: TimeInterval = 8 * 3600
     private static var active: [RestActivity] { RestActivity.activities.filter { $0.activityState == .active || $0.activityState == .stale } }
 
-    /// 训练开始时调用，显示训练名和已用时间
-    static func start(_ workout: Workout) {
+    /// 训练开始时调用，显示训练名和已用时间。fromWatch：在手表上开始的，手机 App 可能在后台
+    static func start(_ workout: Workout, fromWatch: Bool = false) {
         voice = nil
         workoutName = workout.displayName
         workoutStart = workout.startedAt
@@ -27,7 +27,7 @@ enum LiveActivityController {
         // 演示数据在启动时会连续「开始」几十次训练
         if DemoData.isEnabled { return }
         #endif
-        guard UIApplication.shared.applicationState == .active else { return }
+        guard fromWatch || UIApplication.shared.applicationState == .active else { return }
         endAll(RestActivity.activities)
         let step = step?()
         request(.init(exercise: step?.exercise ?? "", detail: step?.detail ?? ""), staleDate: nil)

@@ -31,14 +31,7 @@ enum WatchImport {
         let kept = record.pruned
         let supersets = kept.supersets
         let byKey = kept.entries.isEmpty ? [:] : context.exercisesByKey()
-        for (i, item) in kept.entries.enumerated() {
-            let entry = WorkoutEntry(order: i, exercise: byKey[item.key] ?? placeholder(for: item, in: context), restSeconds: item.rest)
-            entry.note = item.note
-            entry.supersetID = supersets.contains(item.superset) ? item.superset : ""
-            context.insert(entry)
-            entry.workout = workout
-            for (n, set) in item.sets.enumerated() { append(set, order: n, to: entry, in: context) }
-        }
+        for item in kept.entries { append(item, superset: supersets.contains(item.superset) ? item.superset : "", rest: item.rest, byKey, to: workout, in: context) }
         let old = day.map { (status: $0.status, workoutID: $0.workoutID) }
         if let day, day.status != .done {
             day.status = .done
@@ -51,6 +44,36 @@ enum WatchImport {
         }
         if let facts = TemplateFacts(record, endedAt: workout.endedAt ?? record.startedAt) { TemplateAsk.shared.finished(facts) }
         return workout
+    }
+
+    /// 手表上刚开始的训练，手机上也建一场编号一样、还没练完的。写入失败时撤回
+    static func start(_ record: WatchWorkout, in context: ModelContext) throws -> Workout {
+        let workout = Workout(name: record.name.isEmpty ? trKey("自由训练") : record.name, startedAt: record.startedAt)
+        workout.id = record.id
+        context.setBodyWeight(of: workout)
+        if workout.bodyWeightKg == 0 { (workout.bodyWeightKg, workout.isBodyWeightFromHealth) = (record.bodyWeightKg, true) }
+        workout.programDayID = record.dayID
+        workout.routineID = record.routineID
+        context.insert(workout)
+        let byKey = record.entries.isEmpty ? [:] : context.exercisesByKey()
+        // 练的时候才组成的超级组，等存好以后再组，这样记得住各自原来休息多久
+        for item in record.entries { append(item, superset: item.ownRest == nil ? item.superset : "", rest: item.ownRest ?? item.rest, byKey, to: workout, in: context) }
+        do { try context.save() } catch {
+            context.delete(workout)
+            throw error
+        }
+        return workout
+    }
+
+    @discardableResult
+    static func append(_ item: WatchEntry, superset: String = "", rest: Int, _ byKey: [String: Exercise], to workout: Workout, in context: ModelContext) -> WorkoutEntry {
+        let entry = WorkoutEntry(order: ((workout.entries ?? []).map(\.order).max() ?? -1) + 1, exercise: byKey[item.key] ?? placeholder(for: item, in: context), restSeconds: rest)
+        entry.note = item.note
+        entry.supersetID = superset
+        context.insert(entry)
+        entry.workout = workout
+        for (n, set) in item.sets.enumerated() { append(set, order: n, to: entry, in: context) }
+        return entry
     }
 
     @discardableResult

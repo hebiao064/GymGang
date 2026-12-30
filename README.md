@@ -30,7 +30,7 @@ Leave out “did” and it only fills in the next set.
 
 <table align="left"><tr><td width="245"><img src="Design/Screenshots/friend-template-en.gif" width="245" alt="Opening a friend’s workout template and saving a copy"><br><b>Use a friend’s template</b><br>Save a copy to change it, or start it right away.</td></tr></table>
 <table align="left"><tr><td width="245"><img src="Design/Screenshots/rest-en.gif" width="245" alt="Finishing a set, then watching the rest countdown in the Dynamic Island and on the Lock Screen"><br><b>Rest with the phone locked</b><br>The countdown follows you to the Lock Screen and the Dynamic Island.</td></tr></table>
-<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-en.gif" width="245" alt="On Apple Watch: turning the crown to change reps and weight, finishing the set, resting, then fixing the set just logged"><br><b>Turn the crown</b><br>Set the weight and reps on your watch, then tap Done. It works without the phone nearby, too.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-en.gif" width="245" alt="On Apple Watch: turning the crown to change reps and weight, finishing the set, resting, then fixing the set just logged"><br><b>Turn the crown</b><br>Set the weight and reps on your watch, then tap Done. The set shows up on your phone too. No phone nearby? It catches up once they reconnect.</td></tr></table>
 <br clear="all">
 
 ## Also in the app

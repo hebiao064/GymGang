@@ -73,7 +73,7 @@ final class LiveWorkoutMirror {
             if new.isDone, SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
             // 晚到的打勾只写数据，不打断手机上正在走的休息
             if set.isCompleted != new.isDone, !new.isDone || Date().timeIntervalSince(date) < 5, let timer, workout.endedAt == nil {
-                WorkoutService.setCompleted(set, new.isDone, at: date, timer: timer)
+                WorkoutService.setCompleted(set, new.isDone, at: date, timer: timer, onWatch: true)
             } else {
                 set.isCompleted = new.isDone
                 set.completedAt = new.doneAt
@@ -102,8 +102,113 @@ final class LiveWorkoutMirror {
             WorkoutService.leaveSuperset(entry, in: workout)
             if workout.endedAt == nil { VoiceLogger.shared.unpairedAt = max(VoiceLogger.shared.unpairedAt, edit.at) }
             moveOn(to: old.next, at: edit.at, in: workout, timer)
+        case .addEntry(let new):
+            guard workout.endedAt == nil, !entries.contains(where: { ref($0) == new.id }) else { return }
+            append([new], to: workout, in: context)
+        case .choose(let id):
+            choose(id, at: edit.at, in: workout, timer)
+        case .rest(let rest):
+            guard workout.endedAt == nil, let timer else { return }
+            follow(rest, at: edit.at, in: workout, timer)
+        case .discard:
+            break // 由 WatchBridge 处理
         }
         try? context.save()
+    }
+
+    // MARK: - 在手表上开始的训练
+
+    /// 手机上也建一场，编号和手表上的一样，之后的修改才对得上
+    func start(_ start: WatchStart, in context: ModelContext, timer: RestTimer?) throws -> Workout {
+        let record = start.workout, workout = try WatchImport.start(record, in: context)
+        for (entry, item) in zip(workout.sortedEntries, record.entries) { remember(entry, as: item) }
+        defaults.set(aliases, forKey: Self.aliasKey)
+        matchSupersets(record, in: workout)
+        try? context.save()
+        follow(start, in: workout, timer)
+        return workout
+    }
+
+    /// 手表还没收到回话，又发来新的样子：补上没有的，同一组以新的为准。手机上自己加的、改得更晚的都留着
+    func catchUp(_ start: WatchStart, to workout: Workout, in context: ModelContext, timer: RestTimer?) {
+        merge(start.workout, removed: start.removed, into: workout, in: context)
+        if workout.endedAt == nil { follow(start, in: workout, timer) }
+    }
+
+    /// 训练已经在手机上结束的，只补做完的组
+    func merge(_ record: WatchWorkout, removed: [String] = [], into workout: Workout, in context: ModelContext) {
+        _ = snapshot(of: workout)
+        guard workout.endedAt == nil else {
+            for item in record.entries { for set in item.sets where set.isDone { apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(set, exercise: item.key)), to: workout, in: context) } }
+            return
+        }
+        for id in removed { apply(WatchEdit(workoutID: workout.id, at: Date(), action: .remove(set: id)), to: workout, in: context) }
+        let known = Set(workout.sortedEntries.map { ref($0) })
+        append(record.entries.filter { !known.contains($0.id) }, to: workout, in: context)
+        for entry in workout.sortedEntries {
+            guard let item = record.entry(ref(entry)), known.contains(item.id) else { continue }
+            for new in item.sets {
+                if let set = entry.sortedSets.first(where: { ref($0) == new.id }) {
+                    guard new.stamp >= seen[new.id]?.stamp ?? .distantPast else { continue }
+                    set.values = new.values.setValues
+                    (set.isCompleted, set.completedAt) = (new.isDone, new.doneAt)
+                    seen[new.id] = new
+                } else { append(new, to: entry, in: context) }
+            }
+        }
+        matchSupersets(record, in: workout)
+        try? context.save()
+    }
+
+    /// 休息和接下来做什么也照手表的
+    private func follow(_ start: WatchStart, in workout: Workout, _ timer: RestTimer?) {
+        if let next = start.next { choose(next, at: Date(), in: workout, nil) }
+        guard let timer else { return }
+        if let rest = start.rest, rest.end > Date() { follow(rest, at: Date(), in: workout, timer) } else { TrainingFlow.retitle(timer, in: workout) }
+    }
+
+    private func follow(_ rest: WatchRest?, at date: Date, in workout: Workout, _ timer: RestTimer) {
+        guard let rest else {
+            // 说这句话以后手机上才开始的休息不动
+            if let started = timer.startDate, started <= date { timer.stop() }
+            return
+        }
+        guard rest.end > Date() else { return }
+        let next = TrainingFlow.next(in: workout)
+        timer.follow(rest, title: next?.entry.title ?? "", next: next.map(TrainingFlow.position))
+    }
+
+    private func choose(_ id: String, at date: Date, in workout: Workout, _ timer: RestTimer?) {
+        guard workout.endedAt == nil, let entry = workout.sortedEntries.first(where: { ref($0) == id }) else { return }
+        VoiceLogger.shared.choose(entry, at: date)
+        if let timer { TrainingFlow.retitle(timer, in: workout) }
+    }
+
+    private func matchSupersets(_ record: WatchWorkout, in workout: Workout) {
+        func pairs() -> [(entry: WorkoutEntry, item: WatchEntry)] { workout.sortedEntries.compactMap { entry in record.entry(ref(entry)).map { (entry, $0) } } }
+        let supersets = record.supersets
+        for (entry, item) in pairs() where !entry.supersetID.isEmpty && !supersets.contains(item.superset) { WorkoutService.leaveSuperset(entry, in: workout) }
+        for id in supersets {
+            let members = pairs().filter { $0.item.superset == id }.map(\.entry)
+            if members.count > 1, members.contains(where: { $0.supersetID != id }) { WorkoutService.group(members, in: workout, as: id) }
+        }
+    }
+
+    private func append(_ items: [WatchEntry], to workout: Workout, in context: ModelContext) {
+        guard !items.isEmpty else { return }
+        let byKey = context.exercisesByKey(), new = items.map { WatchImport.append($0, rest: $0.ownRest ?? $0.rest, byKey, to: workout, in: context) }
+        // 保存后数据库标识才固定
+        try? context.save()
+        for (entry, item) in zip(new, items) { remember(entry, as: item) }
+        defaults.set(aliases, forKey: Self.aliasKey)
+    }
+
+    private func remember(_ entry: WorkoutEntry, as item: WatchEntry) {
+        aliases[digest(entry.persistentModelID)] = item.id
+        for (set, new) in zip(entry.sortedSets, item.sets) {
+            aliases[digest(set.persistentModelID)] = new.id
+            seen[new.id] = new
+        }
     }
 
     /// 手表上组成或拆开以后，手机上接下来也做同一个动作。晚到的不改

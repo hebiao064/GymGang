@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-/// 仅供开发预览：启动参数 `-demo YES [-screen workout|warmup|rest|pair|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped] [-share public|friends]`，不读写本地文件，也不连接手机。
+/// 仅供开发预览：启动参数 `-demo YES [-screen workout|warmup|rest|pair|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped] [-share public|friends] [-offline YES|other]`，不读写本地文件，也不连接手机。
 @MainActor
 enum WatchDemo {
     nonisolated static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -50,7 +50,11 @@ enum WatchDemo {
         var phone = workout
         phone.isFromPhone = true
         let screen = UserDefaults.standard.string(forKey: "screen") ?? ""
-        model.store.loadDemo(library, live: screen == "phone" ? WatchLive(sentAt: Date(), workout: phone) : nil)
+        // `-offline YES`：没连上手机；`other`：手机上有另一场没练完
+        let offline = UserDefaults.standard.string(forKey: "offline")
+        var other = WatchWorkout(plan: library.routines[1], library: library)
+        other.isFromPhone = true
+        model.store.loadDemo(library, live: screen == "phone" ? WatchLive(sentAt: Date(), workout: phone) : offline == "other" ? WatchLive(sentAt: Date(), workout: other, canStart: true) : nil, isOffline: offline == "YES")
         model.health.loadDemo()
         switch screen {
         case "workout", "rest": model.training.loadDemo(workout, resting: screen == "rest")

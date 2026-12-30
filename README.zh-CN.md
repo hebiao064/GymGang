@@ -30,7 +30,7 @@
 
 <table align="left"><tr><td width="245"><img src="Design/Screenshots/friend-template-zh.gif" width="245" alt="打开朋友的训练模板，存成自己的"><br><b>朋友的模板拿来用</b><br>存成自己的再改，或者直接开练。</td></tr></table>
 <table align="left"><tr><td width="245"><img src="Design/Screenshots/rest-zh.gif" width="245" alt="做完一组，在灵动岛和锁屏上看休息倒计时"><br><b>锁了屏也看得到休息</b><br>倒计时会跟到锁屏和灵动岛上。</td></tr></table>
-<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-zh.gif" width="245" alt="在手表上转表冠改次数和重量，点完成开始休息，再改刚做完的那一组"><br><b>手表上转一转就行</b><br>转表冠改重量和次数，再点「完成」。不带手机也能练。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-zh.gif" width="245" alt="在手表上转表冠改次数和重量，点完成开始休息，再改刚做完的那一组"><br><b>手表上转一转就行</b><br>转表冠改重量和次数，再点「完成」，手机上同步记下。不带手机也能练，连上后自动补过去。</td></tr></table>
 <br clear="all">
 
 ## 还能做这些
