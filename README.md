@@ -50,7 +50,7 @@ Leave out “did” and it only fills in the next set.
 - **Claude or GPT, only if you choose one** in Profile → Voice. With a mainland China App Store account, neither is available, nor is Google sign-in. During a workout, the phone sends the provider the transcript, current workout, plan and exercise list. Outside a workout it asks you first, then sends the transcript, template and plan-day names, and exercise list. It never sends the recording, body measurements, name or account. Your API key stays in this iPhone’s Keychain, out of sync and backups. You see a preview before a long-term plan changes.
 - **Finish & share posts to Moments, publicly by default,** with the weight and reps of every set. The watch does the same. On the phone you can switch to friends before you post, or post later to people you pick. Finish only saves.
 - **Templates.** Friends can see yours by default, with weights but without notes. You can hide one or all.
-- **The server.** Accounts, sync and Moments need one, and you can [run your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
+- **The server.** Accounts, sync and Moments need one, and you can [run your own](Server/README.md). Google sign-in has been used with real accounts. Sign in with Apple hasn’t been tried with one yet.
 
 Workout calories are estimates. GymGang doesn’t provide medical advice.
 
