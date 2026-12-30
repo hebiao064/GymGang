@@ -2164,9 +2164,7 @@
 "换到这个动作" = "Switch to this exercise";
 "5 秒" = "5 sec";
 "一个动作一组，练完一轮再休息" = "One set of each, then rest";
-"%@ 总重量" = "%@ total";
 "比上次多 %@%" = "%@% more than last time";
-"%@ 分钟，%@ 组" = "%@ min, %@ {2|set|sets}";
 "%@ 个##exercises" = "%@";
 "最多给朋友看 100 个模板。" = "Friends can see up to 100 of your templates.";
 "最多收藏 200 个朋友的模板。" = "You can keep up to 200 of your friends' templates in Favorites.";
@@ -2202,6 +2200,14 @@
 "朋友还看不到现在的样子：%@" = "Friends can't see the current version yet: %@";
 "朋友看不到这个模板。" = "Friends can't see this template.";
 "训练模板" = "Workout templates";
+"约 %@ 分钟" = "~%@ min";
+"正在练" = "In progress";
+"先练%@" = "First up: %@";
+"0 / %@ 组" = "0 / %@ sets";
+"训练明细" = "Exercises done";
+"写感受" = "Add a note";
+"%@ 个动作全部完成" = "All %@ {1|exercise|exercises} done";
+"做完了 %@ / %@ 组" = "%@ / %@ sets done";
 "我的模板给朋友看" = "Show my templates to friends";
 "单个模板可以在编辑时关掉" = "You can hide a single template while editing it";
 "朋友看不到你的任何模板" = "Friends can't see any of your templates";

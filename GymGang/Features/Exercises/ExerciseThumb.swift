@@ -128,7 +128,7 @@ enum MotionThumbs {
 
 /// 目标肌群相同的动作共用一张图，整个动作库只需要画几十张
 @MainActor
-private enum ThumbCache {
+enum ThumbCache {
     private static let cache = NSCache<NSString, UIImage>()
 
     static func image(for exercise: Exercise, size: CGFloat, environment: EnvironmentValues) -> UIImage? {

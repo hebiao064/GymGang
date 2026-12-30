@@ -312,7 +312,7 @@ struct SetCells: View {
                 GeometryReader { geo in
                     if let i = sets.firstIndex(where: { $0 === now }) {
                         let each = (geo.size.width - Self.gap * CGFloat(sets.count - 1)) / CGFloat(sets.count)
-                        KeyCap(fill: .brand, edge: .brandEdge, radius: 14).frame(width: max(0, each), height: geo.size.height)
+                        KeyCap(fill: .brand, radius: 14).frame(width: max(0, each), height: geo.size.height)
                             .onGeometryChange(for: CGPoint.self) { CGPoint(x: $0.frame(in: .global).midX, y: $0.frame(in: .global).midY) } action: { rested?.cell = $0 }
                             .offset(x: CGFloat(i) * (each + Self.gap))
                             .transition(.opacity)

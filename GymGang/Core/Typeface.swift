@@ -190,32 +190,30 @@ private struct TypeModifier: ViewModifier {
     }
 }
 
-/// 系统画的部分：字号设在整个场景上，弹窗和系统控件也跟着变；导航栏、标签栏和分段选择的字体要单独设
+/// 系统画的部分：字号设在整个场景上，弹窗和系统控件也跟着变；导航栏和分段选择的字体要单独设
 @MainActor
 enum TypeBars {
     static func apply(_ settings: TypeSettings, to scene: UIWindowScene) {
         if let category = settings.size.category { scene.traitOverrides.preferredContentSizeCategory = category } else if scene.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) {
             scene.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
         }
-        let title = attributes(settings.face, 17), large = attributes(settings.face, 34), tab = attributes(settings.face, 10)
+        let title = attributes(settings.face, 17), large = attributes(settings.face, 34)
         // 一直没换过就不碰
         guard title != nil || UINavigationBar.appearance().titleTextAttributes != nil else { return }
         UINavigationBar.appearance().titleTextAttributes = title
         UINavigationBar.appearance().largeTitleTextAttributes = large
         UISegmentedControl.appearance().setTitleTextAttributes(attributes(settings.face, 13), for: .normal)
-        for state in [UIControl.State.normal, .selected] { UITabBarItem.appearance().setTitleTextAttributes(tab, for: state) }
         // 上面只管以后新出现的，已经在屏幕上的逐个改
-        for window in scene.windows { update(window, title, large, tab) }
+        for window in scene.windows { update(window, title, large) }
     }
 
     private static func attributes(_ face: Typeface, _ size: CGFloat) -> [NSAttributedString.Key: Any]? {
         face.file(bold: true).flatMap { UIFont(name: $0, size: size * face.textScale) }.map { [.font: $0] }
     }
-    private static func update(_ view: UIView, _ title: [NSAttributedString.Key: Any]?, _ large: [NSAttributedString.Key: Any]?, _ tab: [NSAttributedString.Key: Any]?) {
+    private static func update(_ view: UIView, _ title: [NSAttributedString.Key: Any]?, _ large: [NSAttributedString.Key: Any]?) {
         if let bar = view as? UINavigationBar { (bar.titleTextAttributes, bar.largeTitleTextAttributes) = (title, large) }
-        if let bar = view as? UITabBar { for item in bar.items ?? [] { for state in [UIControl.State.normal, .selected] { item.setTitleTextAttributes(tab, for: state) } } }
         if let picker = view as? UISegmentedControl { picker.setTitleTextAttributes(attributes(TypeSettings.shared.face, 13), for: .normal) }
-        for child in view.subviews { update(child, title, large, tab) }
+        for child in view.subviews { update(child, title, large) }
     }
 }
 

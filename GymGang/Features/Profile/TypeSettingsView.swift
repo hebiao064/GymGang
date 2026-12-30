@@ -82,7 +82,7 @@ struct TypeSettingsView: View {
                         .padding(4)
                         .frame(maxWidth: .infinity, minHeight: 62)
                         .foregroundStyle(on ? Color.onPale : .ink)
-                        .background { KeyCap(fill: on ? .pale : .raised, radius: 14) }
+                        .background { KeyCap(fill: on ? .pale : .key, radius: 14) }
                         .overlay { if on { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.brand, lineWidth: 2) } }
                         .contentShape(.rect)
                     }

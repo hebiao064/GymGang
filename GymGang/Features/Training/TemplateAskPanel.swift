@@ -205,7 +205,7 @@ private struct TemplateNotice: View {
                 .background { RoundedRectangle(cornerRadius: 14).fill(Color.donePale).shadow(color: .popShadow, radius: 14, y: 6) }
                 .frame(maxWidth: 520)
                 .padding(.horizontal, 16)
-                .padding(.bottom, VoiceLogger.shared.roomForTabs)
+                .padding(.bottom, Dock.room)
                 .transition(.opacity.combined(with: .offset(y: 12)))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("templateNotice")
