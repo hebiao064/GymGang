@@ -83,24 +83,49 @@ body{font:17px/1.6 -apple-system,system-ui,sans-serif;max-width:42rem;margin:0 a
 <body><p><a href="?lang=${language === "zh" ? "en" : "zh"}">${language === "zh" ? "English" : "简体中文"}</a></p>${body}</body></html>`;
 }
 
-/** contact 是邮箱或网址 */
+/** contact 是邮箱或网址，来自环境变量 CONTACT，不写在代码里：别人自己搭的服务器要显示他们自己的 */
+const contactLink = (contact: string, text = contact) => `<a href="${escape(contact.includes("@") ? `mailto:${contact}` : contact)}">${escape(text)}</a>`;
+const contactSection = (l: Language, contact: string) => contact && `<h2 id="contact">${l === "zh" ? "联系我们" : "Contact us"}</h2><p>${contactLink(contact)}</p>`;
+
 export function renderPage(name: string, language: Language, contact: string): string {
-  const page = pages[name]![language], link = contact.includes("@") ? `mailto:${contact}` : contact;
-  const sections = page.sections.map(([h, t]) => `<h2>${escape(h)}</h2><p>${escape(t)}</p>`);
-  if (contact) sections.push(`<h2 id="contact">${language === "zh" ? "联系我们" : "Contact us"}</h2><p><a href="${escape(link)}">${escape(contact)}</a></p>`);
-  return layout(language, page.title, `<h1>${escape(page.title)}</h1><small>${escape(page.updated)}</small>${sections.join("")}`);
+  const page = pages[name]![language];
+  // 正文里说到联系我们的地方，直接点开就能写信
+  const linked = (t: string) => contact ? escape(t).replace(/contact us|联系我们/g, (words) => contactLink(contact, words)) : escape(t);
+  const sections = page.sections.map(([h, t]) => `<h2>${escape(h)}</h2><p>${linked(t)}</p>`);
+  return layout(language, page.title, `<h1>${escape(page.title)}</h1><small>${escape(page.updated)}</small>${sections.join("")}${contactSection(language, contact)}`);
+}
+
+const support = {
+  en: { title: "GymGang Support", intro: "GymGang is a strength training log for iPhone and Apple Watch. Questions, problems or feedback? Write to us.",
+    sections: [
+      ["Delete your account", "In the app, open Profile → Account and backup → Account & sync → Delete account. Your account and cloud data are deleted immediately, and backups may keep a copy for up to 30 days. If you no longer have the app, install it again and sign in first."],
+      ["Report a post or a person", "To report a post, tap ·· on it. To report a comment, touch and hold it. To report a person, open their profile. If you cannot do it in the app, write to us."],
+    ] },
+  zh: { title: "GymGang 技术支持", intro: "GymGang 是 iPhone 和 Apple Watch 上的力量训练记录。有疑问、遇到问题或有建议，写信给我们。",
+    sections: [
+      ["删除账号", "在 App 里打开「我的 → 账号与备份 → 账号与同步 → 注销账号」。账号和云端数据会立即删除，备份里的副本最多保留 30 天。如果 App 已经删了，要先重新装上并登录。"],
+      ["举报动态或个人", "举报动态，点它的「··」；举报评论，长按那条评论；举报个人，打开 TA 的主页。App 里举报不了的，写信给我们。"],
+    ] },
+};
+
+/** App Store 要填的技术支持网址：打开就看得到怎么联系，不收集任何东西 */
+export function renderSupport(l: Language, contact: string): string {
+  const { title, intro, sections } = support[l];
+  return layout(l, title, `<h1>${title}</h1><p>${intro}</p>${contactSection(l, contact)}${sections.map(([h, t]) => `<h2>${h}</h2><p>${t}</p>`).join("")}<footer><small>${policies(l)}</small></footer>`);
 }
 
 // MARK: 分享出去的页面
 
 const about = {
-  en: { text: "A strength training log for iPhone and Apple Watch. Log sets by tapping or by voice, see what to load on the bar, and share workouts with friends.", open: "Open in GymGang", missing: "The button only works on an iPhone with GymGang installed.", privacy: "Privacy", terms: "Terms", friend: "A friend", invites: "invites you to train together" },
-  zh: { text: "iPhone 和 Apple Watch 上的力量训练记录。点一下或说一句就能记一组，看得到杠铃该装哪些片，练完可以和朋友分享。", open: "在 GymGang 里打开", missing: "装了 GymGang 的 iPhone 才能打开。", privacy: "隐私政策", terms: "用户协议", friend: "一位朋友", invites: "邀请你一起训练" },
+  en: { text: "A strength training log for iPhone and Apple Watch. Log sets by tapping or by voice, see what to load on the bar, and share workouts with friends.", open: "Open in GymGang", missing: "The button only works on an iPhone with GymGang installed.", privacy: "Privacy", terms: "Terms", support: "Support", friend: "A friend", invites: "invites you to train together" },
+  zh: { text: "iPhone 和 Apple Watch 上的力量训练记录。点一下或说一句就能记一组，看得到杠铃该装哪些片，练完可以和朋友分享。", open: "在 GymGang 里打开", missing: "装了 GymGang 的 iPhone 才能打开。", privacy: "隐私政策", terms: "用户协议", support: "技术支持", friend: "一位朋友", invites: "邀请你一起训练" },
 };
-const footer = (l: Language) => `<footer><small>${about[l].text}<br><a href="/privacy?lang=${l}">${about[l].privacy}</a> · <a href="/terms?lang=${l}">${about[l].terms}</a></small></footer>`;
+const policies = (l: Language) => `<a href="/privacy?lang=${l}">${about[l].privacy}</a> · <a href="/terms?lang=${l}">${about[l].terms}</a>`;
+const links = (l: Language) => `${policies(l)} · <a href="/support?lang=${l}">${about[l].support}</a>`;
+const footer = (l: Language) => `<footer><small>${about[l].text}<br>${links(l)}</small></footer>`;
 const button = (l: Language, link: string) => `<a class="button" href="${escape(link)}">${about[l].open}</a><p><small>${about[l].missing}</small></p>`;
 
-export const renderIntro = (l: Language): string => layout(l, "GymGang", `<h1>GymGang</h1><p>${about[l].text}</p><footer><small><a href="/privacy?lang=${l}">${about[l].privacy}</a> · <a href="/terms?lang=${l}">${about[l].terms}</a></small></footer>`);
+export const renderIntro = (l: Language): string => layout(l, "GymGang", `<h1>GymGang</h1><p>${about[l].text}</p><footer><small>${links(l)}</small></footer>`);
 
 export function renderInvite(l: Language, code: string, name: string): string {
   const title = `${name || about[l].friend} ${about[l].invites}`;

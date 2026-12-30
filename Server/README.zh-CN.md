@@ -32,7 +32,7 @@ npm run dev        # http://localhost:8787，带免验证的「开发登录」
    ```
 6. 在 `Config/local.json` 填 `server`（如 `https://api.example.com`）和 `googleClientID`，运行 `python3 Config/generate_project.py`，重新编译 App。
 
-服务器自带隐私政策和用户协议页面（`/privacy`、`/terms`），App 会链接过去。请按你的实际情况修改 `src/pages.ts` 里的内容。分享出去的训练（`/w/…`）和加朋友的邀请（`/u/…`）也是这里的网页，不用登录就能看，所以域名要让朋友也能打开。
+服务器自带隐私政策、用户协议和技术支持页面（`/privacy`、`/terms`、`/support`），App 会链接过去。请按你的实际情况修改 `src/pages.ts` 里的内容。分享出去的训练（`/w/…`）和加朋友的邀请（`/u/…`）也是这里的网页，不用登录就能看，所以域名要让朋友也能打开。
 
 广场是公开的，任何登录的人都能发，上线前请看下面的「管理朋友圈」，并填好 `CONTACT`。
 
@@ -109,7 +109,7 @@ COMMIT;
 | `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_PRIVATE_KEY_FILE` | 用户注销账号时撤销 Apple 授权用，上架必填 |
 | `DATA_DIR` | 数据目录，要放在会备份的磁盘上 |
 | `TRUST_PROXY` | 前面有 Caddy、Nginx 这类反向代理时填 `1`，否则留空 |
-| `CONTACT` | 隐私政策页上显示的联系方式，邮箱或网址 |
+| `CONTACT` | 隐私政策、用户协议和技术支持页上显示的联系方式，邮箱或网址 |
 | `MAX_USER_MB` | 每个用户的空间上限（MB） |
 | `BACKUP_DAYS` | 备份保留多少天，默认 30 |
 

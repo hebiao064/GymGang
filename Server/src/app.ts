@@ -6,7 +6,7 @@ import { WordFilter } from "./filter.ts";
 import { HttpError, optionalString, RateLimiter, readJSON, sendJSON, Slots, string } from "./http.ts";
 import { type Provider, Verifier } from "./identity.ts";
 import { Moments, parseDraft, parsePage, parseReport, parseText, parseTime, UUID } from "./moments.ts";
-import { type Language, languageOf, renderIntro, renderInvite, renderPage, renderPost, renderReview } from "./pages.ts";
+import { type Language, languageOf, renderIntro, renderInvite, renderPage, renderSupport, renderPost, renderReview } from "./pages.ts";
 import { reviewed, sweepReviews } from "./review.ts";
 import { parseRoutine, parseSharing, Routines } from "./routines.ts";
 import { MAX_BLOB, parseChanges, parseOptional, parseShas, Sync } from "./sync.ts";
@@ -60,6 +60,7 @@ export function createApp(config: Config): { server: Server; accounts: Accounts;
 
   open("GET", /^\/healthz$/, () => { db.prepare("SELECT 1").get(); return { ok: true }; });
   page(/^\/(privacy|terms)$/, (c, language) => renderPage(c.params[0]!, language, config.contact));
+  page(/^\/support$/, (_, language) => renderSupport(language, config.contact));
   page(/^\/$/, (_, language) => renderIntro(language));
   // 不公开的、还没到时间的、删掉的都显示同一页，看不出区别
   page(new RegExp(`^/w/(${UUID})$`), (c, language) => {
