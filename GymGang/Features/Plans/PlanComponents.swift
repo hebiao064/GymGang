@@ -124,7 +124,7 @@ struct RunningWorkoutCard: View {
             .foregroundStyle(Color.onBrand)
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 64)
-            .background { KeyCap(fill: .brand, edge: .brandEdge, radius: 18) }
+            .background { KeyCap(fill: .brand, radius: 18) }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -183,10 +183,11 @@ extension PlanTemplate {
     }
 }
 
+/// 一个官方计划，列表里的一行
 struct PlanCover: View {
     let template: PlanTemplate
     var isActive = false
-    var body: some View { FigureTile(title: template.displayName, detail: tr("每周 \(template.sessionsPerWeek) 次，") + trName(template.tagline), badge: isActive ? tr("使用中") : "", subject: template.cover) }
+    var body: some View { TemplateRow(title: template.displayName, detail: tr("每周 \(template.sessionsPerWeek) 次，") + trName(template.tagline), badge: isActive ? tr("使用中") : "", subject: template.cover) }
 }
 
 // MARK: - 列表零件

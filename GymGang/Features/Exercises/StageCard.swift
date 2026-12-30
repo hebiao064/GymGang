@@ -86,19 +86,3 @@ struct TileTray<Content: View>: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 6) { content }.tray()
     }
 }
-
-/// 图块还在路上时先占着位置，和朋友的模板一样高，内容到了不会跳
-struct TilePlaceholder: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 112).surface()
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: "推日").font(.subheadline.weight(.semibold))  // l10n: 只占位置，看不见
-                Text(verbatim: "3 个动作").font(.caption)  // l10n: 只占位置，看不见
-                Text(verbatim: "阿棠").font(.caption).frame(minHeight: 18).padding(.top, 4)  // l10n: 只占位置，看不见
-            }
-            .redacted(reason: .placeholder).foregroundStyle(Color.ink3).padding(8)
-        }
-        .accessibilityHidden(true)
-    }
-}
