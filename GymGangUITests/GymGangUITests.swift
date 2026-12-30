@@ -511,8 +511,8 @@ final class GymGangUITests: XCTestCase {
         for name in ["上斜哑铃卧推", "哑铃侧平举"] { XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists, name) }
         usleep(800_000)
         snap("template-list")
-        // 接着说一句改
-        app.buttons["说话"].firstMatch.tap()
+        // 接着说一句改。底栏的话筒也叫「说话」，这时按不了，要找对话框里的
+        app.descendants(matching: .any)["voicePanel"].firstMatch.buttons["说话"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '杠铃卧推' AND label CONTAINS '4 组'")).firstMatch.waitForExistence(timeout: wait))
         // 也能点进编辑页，回来还没有存
         app.buttons["editDraft"].firstMatch.tap()
@@ -1420,7 +1420,7 @@ final class GymGangUITests: XCTestCase {
         app.activate()
         XCTAssertTrue(tile("腿日").waitForExistence(timeout: wait))
         XCTAssertTrue(tile("拉日").label.contains("周周"), tile("拉日").label)
-        XCTAssertLessThan(tile("腿日").frame.minX, tile("拉日").frame.minX, "新改的在前")
+        XCTAssertLessThan(tile("腿日").frame.minY, tile("拉日").frame.minY, "新改的在前")
         see(tile("上胸"), "shelf")
         tap(tile("拉日"), until: app.buttons["startFriendRoutine"])
         app.navigationBars.buttons["关闭"].tap()
