@@ -109,7 +109,7 @@ struct SetPage: View {
         let text = load.caption
         guard !text.isEmpty else { return AttributedString(entry.exercise?.equipment.title ?? "") }
         var result = AttributedString()
-        for character in text.contains(where: \.isNumber) ? "\(text) \(load.isPounds ? "lb" : "kg")" : text {
+        for character in text.contains(where: \.isNumber) ? "\(text)\u{a0}\(load.isPounds ? "lb" : "kg")" : text {
             var piece = AttributedString(String(character))
             let isNumber = character.isNumber || ".+×".contains(character)
             piece.foregroundColor = isNumber ? .ink : .ink2
@@ -184,7 +184,7 @@ struct SetPage: View {
                 }
             } else {
                 DurationField(seconds: $set.durationSeconds, size: isShort ? 64 : 88).frame(maxWidth: .infinity)
-                Stepper2(step: tr("5 秒"), downLabel: tr("少 5 秒"), upLabel: tr("多 5 秒")) { set.durationSeconds = max(0, set.durationSeconds + ($0 ? 5 : -5)) }.frame(maxWidth: 220)
+                Stepper2(step: tr("5 秒"), downLabel: tr("少 5 秒"), upLabel: tr("多 5 秒")) { set.durationSeconds = max(0, set.durationSeconds + ($0 ? 5 : -5)) }.frame(maxWidth: 220).frame(maxWidth: .infinity)
                 if !set.isCompleted {
                     SegmentPicker(title: tr("计时方式"), options: [(true, tr("倒计时")), (false, tr("正计时"))], selection: $countdown)
                 }
