@@ -180,8 +180,8 @@ final class SpeedTests: XCTestCase {
 
     // MARK: 点赞
 
-    /// 由测试决定什么时候回音
-    private final class Server {
+    /// 由测试决定什么时候回音。放在主线程上，几下才会照点的先后排队
+    @MainActor private final class Server {
         var sent: [Int] = [], shown: [Int] = [], failures = 0
         private var waiting: [CheckedContinuation<Int, Error>] = []
         func tap(_ value: Int, on taps: LatestWins<Int>) -> Task<Void, Never> {
