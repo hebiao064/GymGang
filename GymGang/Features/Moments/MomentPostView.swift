@@ -25,7 +25,7 @@ struct MomentPostView: View {
             HStack(spacing: 0) {
                 Button { open(.person(post.author)) } label: {
                     HStack(spacing: 11) {
-                        Avatar(person: post.author, size: 42).clipShape(.circle)
+                        Avatar(person: post.author, size: 42)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(post.author.shownName).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
                             Text(when).sized(12.5, as: .caption).foregroundStyle(Color.ink3).lineLimit(2)
@@ -361,7 +361,6 @@ extension View {
 }
 
 private struct ReplyBar: ViewModifier {
-    @Environment(Session.self) private var session
     @Binding var reply: MomentReply?
     @State private var text = ""
     @State private var isSending = false
@@ -371,13 +370,11 @@ private struct ReplyBar: ViewModifier {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) { if let reply { bar(reply) } }
             .onChange(of: reply) { old, new in
-                session.isCommenting = new != nil
                 if new?.postID != old?.postID { text = "" }
                 isFocused = new != nil
             }
             // 收起键盘就算不写了；写了一半的先留着
             .onChange(of: isFocused) { if !isFocused, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !isSending { reply = nil } }
-            .onDisappear { session.isCommenting = false }
     }
 
     private func bar(_ reply: MomentReply) -> some View {

@@ -173,7 +173,7 @@ struct MomentPoster: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                if let avatar { Image(uiImage: avatar).resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.rect(cornerRadius: 11.5)) } else { Avatar(person: .init(id: person.id, name: person.name), size: 36) }
+                if let avatar { Image(uiImage: avatar).resizable().scaledToFill().frame(width: 36, height: 36).clipShape(.circle) } else { Avatar(person: .init(id: person.id, name: person.name), size: 36) }
                 Text(person.shownName).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
                 Text(date.formatted(.dateTime.month().day().locale(.app))).font(.system(size: 14)).foregroundStyle(Color.ink2)

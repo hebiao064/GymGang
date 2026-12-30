@@ -72,8 +72,6 @@ final class Session {
     var momentRoute: MomentRoute?
     /// 「我的」打开后去这一页
     var profileRoute: ProfileRoute?
-    /// 写评论时收起话筒，免得挡住输入框
-    var isCommenting = false
 
     /// 开练时问能不能发休息提醒。测试时可以换掉
     @ObservationIgnored var askPermission = { RestTimer.requestPermission() }

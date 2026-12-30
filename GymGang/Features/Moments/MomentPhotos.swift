@@ -112,7 +112,7 @@ struct Avatar: View {
     static func color(_ id: String) -> Color { Color(hex: colors[id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % colors.count]) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.32)
+        let shape = Circle()
         shape.fill(Self.color(person.id))
             .overlay {
                 if let sha = person.avatar { MomentImageView(source: .avatar(user: person.id, sha: sha)) } else if let first = person.name.trimmingCharacters(in: .whitespaces).first {
