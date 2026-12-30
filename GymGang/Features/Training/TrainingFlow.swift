@@ -28,12 +28,14 @@ enum TrainingFlow {
         return !entries.isEmpty && entries.allSatisfy { pending($0) == nil }
     }
 
+    /// 换算成手机和手表共用的样子
+    static func member(_ entry: WorkoutEntry) -> SupersetRule.Member {
+        .init(superset: entry.supersetID, steps: entry.sortedSets.map { .init(isWarmup: $0.kind == .warmup, isDone: $0.isCompleted, at: $0.completedAt) })
+    }
     /// 刚从一个没做完的动作换过来做了一组时，换过来之前的那个。在手表上做的也算
     static func partner(in workout: Workout) -> WorkoutEntry? {
         let entries = workout.sortedEntries
-        return SupersetRule.partner(entries.map { entry in
-            .init(superset: entry.supersetID, isPending: pending(entry) != nil, done: (entry.sets ?? []).filter(\.isCompleted).map { $0.completedAt ?? .distantPast })
-        }).map { entries[$0.partner] }
+        return SupersetRule.partner(entries.map(member), declinedAt: VoiceLogger.shared.unpairedAt).map { entries[$0.partner] }
     }
 
     /// 休息到一半换了接下来的动作，锁屏和通知上写的也跟着换；没有要做的了就不用再休息
@@ -48,34 +50,33 @@ enum TrainingFlow {
         return isAllDone(workout) ? (tr("都做完了"), tr("点开加动作或结束")) : nil
     }
 
-    /// 热身以外的组，「减一组」和组数都只看这些
-    static func workingSets(_ entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { $0.kind != .warmup } }
     /// 「减一组」会减掉哪一组：最后一组没做的。做完的不减，正在计时的不减，至少留一组
     static func removable(_ entry: WorkoutEntry) -> SetEntry? {
-        let sets = workingSets(entry)
+        let sets = entry.sortedSets
         guard sets.count > 1 else { return nil }
         return sets.last { !$0.isCompleted && $0 !== SetStopwatch.shared.set }
     }
 
-    /// 「第 3 组」；热身组单独数
-    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String {
-        let n = index(set, in: entry)
-        return set.kind == .warmup ? tr("热身 \(n)") : tr("第 \(n) 组")
+    /// 「第 3 组」「热身第 1 组」。热身单独数，正式组从 1 数起
+    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String { set.kind.name(index(set, in: entry)) }
+    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int {
+        let all = entry.sortedSets
+        return all.firstIndex { $0 === set }.map { SetKind.number($0, in: all.map(\.kind)) } ?? 1
     }
-    /// 「共 4 组」；递减组、力竭组写在后面
-    static func total(_ set: SetEntry, in entry: WorkoutEntry) -> String {
-        let n = same(set, in: entry).count
-        switch set.kind {
-        case .warmup: return tr("共 \(n) 组热身")
-        case .normal: return tr("共 \(n) 组")
-        case .drop, .failure: return tr("共 \(n) 组 · \(set.kind.title)")
-        }
-    }
-    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int { same(set, in: entry).firstIndex { $0 === set }.map { $0 + 1 } ?? 1 }
-    private static func same(_ set: SetEntry, in entry: WorkoutEntry) -> [SetEntry] { entry.sortedSets.filter { ($0.kind == .warmup) == (set.kind == .warmup) } }
+    /// 第几个正式组，从 0 数，和上次比时用。热身组不比，没有这个数
+    static func workIndex(_ set: SetEntry, in entry: WorkoutEntry) -> Int? { set.kind == .warmup ? nil : index(set, in: entry) - 1 }
 
-    /// 「第 3 组，共 4 组」
-    static func position(_ step: Step) -> String { tr("\(title(step.set, in: step.entry))，\(total(step.set, in: step.entry))") }
+    /// 「共 5 组」；有热身时分开写「热身 2 组，正式 5 组」
+    static func total(_ entry: WorkoutEntry) -> String {
+        let all = (entry.sets ?? []).count, warmups = (entry.sets ?? []).count { $0.kind == .warmup }
+        return warmups == 0 ? tr("共 \(all) 组") : warmups == all ? tr("热身 \(all) 组") : tr("热身 \(warmups) 组，正式 \(all - warmups) 组")
+    }
+
+    /// 锁屏和通知上的一行：「第 3 组，共 5 组」「热身第 1 组，共 2 组」。递减、力竭写在后面
+    static func position(_ step: Step) -> String {
+        let kind = step.set.kind, count = (step.entry.sets ?? []).count { ($0.kind == .warmup) == (kind == .warmup) }
+        return tr("\(title(step.set, in: step.entry))，\(kind == .drop || kind == .failure ? tr("共 \(count) 组 · \(kind.title)") : tr("共 \(count) 组"))")
+    }
 
     /// 后面还有哪个动作没做完；超级组里的几个算同一个
     static func following(_ entry: WorkoutEntry, in workout: Workout) -> WorkoutEntry? {

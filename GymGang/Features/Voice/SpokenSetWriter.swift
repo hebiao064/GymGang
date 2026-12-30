@@ -15,7 +15,7 @@ enum SpokenSetWriter {
         let latest = entries.compactMap { entry in sets(entry, done: true).compactMap(\.completedAt).max().map { (entry, $0) } }.max { $0.1 < $1.1 }?.0
         guard let latest, let index = entries.firstIndex(where: { $0 === latest }) else { return entries.first(where: isPending) ?? entries.first }
         let group = latest.supersetID.isEmpty ? [latest] : entries.filter { $0.supersetID == latest.supersetID }
-        if let at = group.firstIndex(where: { $0 === latest }), let next = SupersetRule.turn(after: at, isPending: group.map(isPending)) { return group[next] }
+        if let next = SupersetRule.next(group.map(TrainingFlow.member)) { return group[next] }
         return (entries[index...] + entries[..<index]).first(where: isPending) ?? latest
     }
 
@@ -50,8 +50,8 @@ enum SpokenSetWriter {
     static func write(_ result: SpokenSetParser.Result, to entry: WorkoutEntry, in context: ModelContext, timer: RestTimer, at date: Date = Date(), isDone: Bool = true) -> Undo {
         var undo = Undo(unit: LoadUnit(entry))
         var pending = entry.sortedSets.filter { !$0.isCompleted }
-        // 说了「热身」就先填计划里的热身组
-        if result.kind == .warmup, pending.contains(where: { $0.kind == .warmup }) { pending.removeAll { $0.kind != .warmup } }
+        // 说了「热身」就先填计划里的热身组，不够再把后面的正式组改成热身
+        if result.kind == .warmup { pending = pending.filter { $0.kind == .warmup } + pending.filter { $0.kind != .warmup } }
         for (i, said) in result.sets.enumerated() {
             let set: SetEntry, isAdded = pending.isEmpty
             if isAdded {

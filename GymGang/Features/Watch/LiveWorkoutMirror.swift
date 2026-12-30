@@ -29,7 +29,7 @@ final class LiveWorkoutMirror {
         result.dayID = workout.programDayID
         result.entries = workout.sortedEntries.map { entry in
             WatchEntry(id: ref(entry), key: entry.exercise?.refKey ?? "", name: entry.exercise?.name ?? entry.exerciseName, mode: entry.mode.rawValue, rest: entry.restSeconds,
-                       note: PlanNote.official(entry.note), superset: entry.supersetID, sets: entry.sortedSets.map { snapshot(of: $0, now: now) })
+                       note: PlanNote.official(entry.note), superset: entry.supersetID, ownRest: WorkoutService.ownRest(entry, in: workout), sets: entry.sortedSets.map { snapshot(of: $0, now: now) })
         }
         return result
     }
@@ -88,22 +88,29 @@ final class LiveWorkoutMirror {
             WorkoutService.remove(set, from: entry, in: context)
         case .finish:
             break
-        case .superset(let new):
-            if new.members.isEmpty { WorkoutService.ungroup(new.id, in: workout) } else {
-                let found = new.members.compactMap { member in
-                    entries.first { ref($0) == member.entry } ?? (workout.endedAt == nil ? nil : entries.last { $0.exercise?.refKey == member.exercise })
-                }
-                let members = entries.filter { entry in found.contains { $0 === entry } }
-                // 动作已经在手机上删掉了，剩下的不动
-                guard members.count > 1 else { return }
-                WorkoutService.group(members, in: workout, as: new.id)
+        case .group(let new):
+            let found = new.members.compactMap { member in
+                entries.first { ref($0) == member.entry } ?? (workout.endedAt == nil ? nil : entries.last { $0.exercise?.refKey == member.exercise })
             }
-            guard workout.endedAt == nil else { break }
-            // 晚到的不改手机上接下来做什么
-            if Date().timeIntervalSince(edit.at) < 5, let next = entries.first(where: { ref($0) == new.next }) { VoiceLogger.shared.choose(next) }
-            if let timer { TrainingFlow.retitle(timer, in: workout) }
+            let members = entries.filter { entry in found.contains { $0 === entry } }
+            // 动作已经在手机上删掉了，剩下的不动
+            guard members.count > 1 else { return }
+            WorkoutService.group(members, in: workout, as: new.id)
+            moveOn(to: new.next, at: edit.at, in: workout, timer)
+        case .leave(let old):
+            guard let entry = entries.first(where: { ref($0) == old.entry }), entry.supersetID == old.id else { return }
+            WorkoutService.leaveSuperset(entry, in: workout)
+            if workout.endedAt == nil { VoiceLogger.shared.unpairedAt = max(VoiceLogger.shared.unpairedAt, edit.at) }
+            moveOn(to: old.next, at: edit.at, in: workout, timer)
         }
         try? context.save()
+    }
+
+    /// 手表上组成或拆开以后，手机上接下来也做同一个动作。晚到的不改
+    private func moveOn(to next: String?, at date: Date, in workout: Workout, _ timer: RestTimer?) {
+        guard workout.endedAt == nil else { return }
+        if Date().timeIntervalSince(date) < 5, let entry = workout.sortedEntries.first(where: { ref($0) == next }) { VoiceLogger.shared.choose(entry) }
+        if let timer { TrainingFlow.retitle(timer, in: workout) }
     }
 
     /// 手机上接下来做哪个动作

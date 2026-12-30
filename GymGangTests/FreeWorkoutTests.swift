@@ -180,11 +180,13 @@ final class FreeWorkoutTests: XCTestCase {
         XCTAssertFalse(TrainingFlow.isAllDone(workout))
     }
 
-    func testRemovingKeepsOneSetAndWarmups() throws {
+    func testRemovingKeepsOneSet() throws {
         let workout = WorkoutService.start(routine: nil, in: context), entry = WorkoutService.add(try exercise("bench_press"), to: workout, sets: 2, in: context)
         WorkoutService.insertWarmups([PlannedSet(reps: 10, weightKg: 20, kind: .warmup)], into: entry, in: context)
+        WorkoutService.removeLastSet(from: entry, in: context)
+        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal], "从后面减起")
         for _ in 0..<3 { WorkoutService.removeLastSet(from: entry, in: context) }
-        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal], "至少留一组，热身组不动")
+        XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup], "热身也算一组，至少留一组")
         XCTAssertNil(TrainingFlow.removable(entry))
         // 中间那组没做、后面的做完了：减的是没做的那组
         let squat = WorkoutService.add(try exercise("squat"), to: workout, sets: 3, in: context), kept = [squat.sortedSets[0], squat.sortedSets[2]]

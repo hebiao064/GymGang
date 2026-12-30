@@ -29,12 +29,12 @@ enum WatchImport {
         context.insert(workout)
 
         let kept = record.pruned
-        let letters = kept.supersetLetters
+        let supersets = kept.supersets
         let byKey = kept.entries.isEmpty ? [:] : context.exercisesByKey()
         for (i, item) in kept.entries.enumerated() {
             let entry = WorkoutEntry(order: i, exercise: byKey[item.key] ?? placeholder(for: item, in: context), restSeconds: item.rest)
             entry.note = item.note
-            entry.supersetID = letters[item.superset] == nil ? "" : item.superset
+            entry.supersetID = supersets.contains(item.superset) ? item.superset : ""
             context.insert(entry)
             entry.workout = workout
             for (n, set) in item.sets.enumerated() { append(set, order: n, to: entry, in: context) }

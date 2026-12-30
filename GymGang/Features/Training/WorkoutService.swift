@@ -123,6 +123,50 @@ enum WorkoutService {
         try? context.save()
     }
 
+    /// 加几组热身，插在接下来要做的正式组前面；已经有没做的热身，就排在它后面，先加的先做。做完的组和正式组都不动。
+    /// 说了重量、次数就照说的，没说的（0）按上次、再按正式组推算。返回加的这几组
+    @discardableResult
+    static func addWarmups(_ count: Int = 1, to entry: WorkoutEntry, _ said: SetValues? = nil, in context: ModelContext) -> [SetEntry] {
+        let last = LastTime(in: context).warmups(entry.exercise).map(\.values)
+        let added = (0..<count).map { _ in
+            var values = nextWarmup(for: entry, last: last)
+            if let said {
+                if said.weightKg > 0 { values.weightKg = said.weightKg }
+                if said.reps > 0 { values.reps = said.reps }
+            }
+            let all = entry.sortedSets, at = warmupPlace(all)
+            for (i, set) in all.enumerated() { set.order = i < at ? i : i + 1 }
+            let set = SetEntry(order: at, weightKg: values.weightKg, reps: values.reps)
+            set.values = values
+            context.insert(set)
+            set.entry = entry
+            return set
+        }
+        try? context.save()
+        return added
+    }
+    /// 正在计时的那组不打断，排在它后面
+    private static func warmupPlace(_ all: [SetEntry]) -> Int { all.firstIndex { !$0.isCompleted && $0.kind != .warmup && $0 !== SetStopwatch.shared.set } ?? all.count }
+
+    /// 再加一组热身会填多少。last 是上次的热身组：上次做过这一组就照上次，没有就按正式组推算，一组比一组重。
+    /// 算不出来重量空着，不抄正式组的
+    static func nextWarmup(for entry: WorkoutEntry, last: [SetValues]) -> SetValues {
+        let all = entry.sortedSets, at = warmupPlace(all), before = all[..<at].filter { $0.kind == .warmup }.map(\.values)
+        let workKg = (at < all.count ? all[at] : all.last { $0.kind != .warmup })?.weightKg ?? 0
+        let unit = WeightUnit.saved, isBarbell = entry.exercise?.equipment == .barbell, isLoaded = entry.mode == .weightReps
+        if before.count < last.count {
+            var values = last[before.count]
+            if entry.mode.usesReps { values.weightKg = TrainingFlow.prefill(values.weightKg, unit: unit, isBarbell: isBarbell) }
+            values.rpe = 0
+            // 这次练得比上次轻，上次的热身可能比正式组还重；也不能不比前一组重
+            if !isLoaded || workKg == 0 || values.weightKg < workKg && values.weightKg > before.last?.weightKg ?? 0 { return values }
+        }
+        // 自重动作没有轻一点的重量可以推，次数也空着
+        guard isLoaded else { return SetValues(kind: .warmup) }
+        let fine = WarmupPlan.stepKg(unit), step = entry.exercise.map { unit.toKg($0.step(unit)) } ?? fine
+        return WarmupPlan.next(after: before, workKg: workKg, stepKg: max(step, fine), fineKg: fine, minKg: isBarbell ? BarWeight.current(for: .barbell, unit: unit) : 0) ?? SetValues(reps: 8, kind: .warmup)
+    }
+
     /// 减掉最后一组没做的。做完的不动，没有可减的就什么都不做
     static func removeLastSet(from entry: WorkoutEntry, in context: ModelContext) {
         guard let set = TrainingFlow.removable(entry) else { return }
@@ -144,9 +188,12 @@ enum WorkoutService {
             descriptor.fetchLimit = 30
             recent = (try? context.fetch(descriptor)) ?? []
         }
-        func sets(_ exercise: Exercise) -> [SetEntry] {
+        func sets(_ exercise: Exercise) -> [SetEntry] { done(exercise).filter { $0.kind != .warmup } }
+        /// 上次的热身组
+        func warmups(_ exercise: Exercise?) -> [SetEntry] { exercise.map(done)?.filter { $0.kind == .warmup } ?? [] }
+        private func done(_ exercise: Exercise) -> [SetEntry] {
             let entry = recent.lazy.compactMap { $0.sortedEntries.first { $0.exercise === exercise } }.first ?? exercise.finishedEntries.first
-            return entry?.sortedSets.filter { $0.isCompleted && $0.kind != .warmup } ?? []
+            return entry?.sortedSets.filter(\.isCompleted) ?? []
         }
     }
 
@@ -241,8 +288,8 @@ enum WorkoutService {
         let sets = entry.sortedSets
         let pending = sets.filter { !$0.isCompleted }
         TemplateStart.replaced(entry, by: exercise, in: workout)
-        // 原动作的热身重量对新动作没有意义
-        let planned = pending.filter { $0.kind != .warmup }.map {
+        // 原动作的热身重量对新动作没有意义，留 0，按新动作的正式重量推算
+        let planned = pending.map {
             PlannedSet(reps: exercise.mode.usesReps ? ($0.reps > 0 ? $0.reps : 10) : 0, kind: $0.kind,
                        durationSeconds: exercise.mode == entry.mode ? $0.durationSeconds : 0)
         }
@@ -301,6 +348,7 @@ enum WorkoutService {
 
     /// 让 members 组成一个超级组并排在一起；不足两个时等于拆开。在手表上组成的，编号照手表的
     static func group(_ members: [WorkoutEntry], in workout: Workout, as id: String = UUID().uuidString) {
+        SupersetRests.remember(members, in: workout)
         members.forEach { $0.supersetID = id }
         // 一轮做完一起休息，组内统一休息时间
         let rest = members.map(\.restSeconds).max() ?? 0
@@ -310,14 +358,51 @@ enum WorkoutService {
         reorder(SupersetRule.gathered(entries.map(\.supersetID), group: id).map { entries[$0] })
     }
 
+    /// 整组拆开。做过的组和填着的数字都不动，休息时间回到组成以前的
     static func ungroup(_ id: String, in workout: Workout) {
-        for entry in workout.entries ?? [] where !id.isEmpty && entry.supersetID == id { entry.supersetID = "" }
+        for entry in workout.entries ?? [] where !id.isEmpty && entry.supersetID == id { release(entry, in: workout) }
+    }
+
+    /// 这个动作不轮着做了：两个动作的整组拆开；三个以上的只移出这一个，剩下的还挨在一起照旧轮
+    static func leaveSuperset(_ entry: WorkoutEntry, in workout: Workout) {
+        let id = entry.supersetID
+        guard !id.isEmpty else { return }
+        release(entry, in: workout)
+        dropLoneSupersets(in: workout)
+        let entries = workout.sortedEntries
+        reorder(SupersetRule.gathered(entries.map(\.supersetID), group: id).map { entries[$0] })
+    }
+
+    /// 组成超级组以前自己休息多久，手表上拆开时也按它还原
+    static func ownRest(_ entry: WorkoutEntry, in workout: Workout) -> Int? { entry.supersetID.isEmpty ? nil : SupersetRests.original(entry, in: workout) }
+
+    private static func release(_ entry: WorkoutEntry, in workout: Workout) {
+        entry.supersetID = ""
+        // 模板里本来就是超级组的没记过，照现在的；有的模板只在最后一个动作上写休息，别的是 0
+        if let rest = SupersetRests.original(entry, in: workout) { entry.restSeconds = rest } else if entry.restSeconds == 0, let exercise = entry.exercise { entry.restSeconds = exercise.effectiveRest() }
     }
 
     private static func dropLoneSupersets(in workout: Workout) {
         let entries = workout.entries ?? []
         let valid = SupersetRule.letters(entries.map(\.supersetID))
-        for entry in entries where !entry.supersetID.isEmpty && valid[entry.supersetID] == nil { entry.supersetID = "" }
+        for entry in entries where !entry.supersetID.isEmpty && valid[entry.supersetID] == nil { release(entry, in: workout) }
+    }
+
+    /// 组成超级组以前各自休息多久。组里统一休息，拆开时要还原；记在手机上，关掉 App 再打开也在，换一场训练就清掉
+    @MainActor private enum SupersetRests {
+        private static let key = "training.supersetRests"
+        private static func ref(_ entry: WorkoutEntry) -> String? { try? JSONEncoder().encode(entry.persistentModelID).base64EncodedString() }
+        private static func read(_ workout: Workout) -> [String: Int] {
+            let saved = UserDefaults.standard.dictionary(forKey: key)
+            return saved?["workout"] as? String == workout.id.uuidString ? saved?["rests"] as? [String: Int] ?? [:] : [:]
+        }
+        /// 已经在组里的，记着的才是它自己的
+        static func remember(_ members: [WorkoutEntry], in workout: Workout) {
+            var rests = read(workout)
+            for entry in members where entry.supersetID.isEmpty { if let ref = ref(entry) { rests[ref] = entry.restSeconds } }
+            UserDefaults.standard.set(["workout": workout.id.uuidString, "rests": rests], forKey: key)
+        }
+        static func original(_ entry: WorkoutEntry, in workout: Workout) -> Int? { ref(entry).flatMap { read(workout)[$0] } }
     }
 
     // MARK: - 存为模板

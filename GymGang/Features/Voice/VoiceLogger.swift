@@ -695,6 +695,8 @@ final class VoiceLogger {
         return focus.entry
     }
     func choose(_ entry: WorkoutEntry?) { focus = entry.map { ($0, Date()) } }
+    /// 什么时候说的不轮着做了，在手表上说的也算
+    var unpairedAt = Date.distantPast
 
     private var runner: VoiceActionRunner? {
         guard let workout, let context = container?.mainContext else { return nil }
@@ -763,6 +765,11 @@ final class VoiceLogger {
                 outcomes.append(outcome)
                 if case .add(_, _, let startsNow, _) = action, let entry = outcome.entry, startsNow || !wasBusy { added = entry }
                 if case .next = action, let entry = outcome.entry { added = entry }
+                // 正在休息时加了热身、换了类型，锁屏上写的「接下来」跟着换
+                switch action {
+                case .addWarmups, .setKind: if timer.current != nil, let step = TrainingFlow.next(in: workout) { timer.retitle(step.entry.title, next: TrainingFlow.position(step)) }
+                default: break
+                }
             }
         } catch {
             // 一句话里的几件事要么都做，要么都不做

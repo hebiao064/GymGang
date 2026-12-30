@@ -250,13 +250,16 @@ struct TemplateDiff {
         if ended > began { return done > began && done > now ? done : nil }
         return ended < began && ended < now ? ended : nil
     }
-    private static func sets(_ entry: TemplateFacts.Entry, _ plan: PlannedExercise) -> Int? {
-        guard let began = entry.began else { return nil }
-        let n = count(began: began.work, ended: entry.ended.work, done: entry.did(warmup: false).count(where: \.isDone), now: plan.workSets)
-        return n == 0 ? nil : n
-    }
-    private static func warmups(_ entry: TemplateFacts.Entry, _ plan: PlannedExercise) -> Int? {
-        entry.began.flatMap { count(began: $0.warmup, ended: entry.ended.warmup, done: entry.did(warmup: true).count(where: \.isDone), now: plan.warmupSets) }
+    private static func sets(_ entry: TemplateFacts.Entry, _ plan: PlannedExercise) -> Int? { counts(entry, plan).work.flatMap { $0 == 0 ? nil : $0 } }
+    private static func warmups(_ entry: TemplateFacts.Entry, _ plan: PlannedExercise) -> Int? { counts(entry, plan).warmup }
+    private static func counts(_ entry: TemplateFacts.Entry, _ plan: PlannedExercise) -> (work: Int?, warmup: Int?) {
+        guard let began = entry.began else { return (nil, nil) }
+        let done = SetCount(entry.sets.filter(\.isDone).map { $0.set.kind == .warmup }), ended = entry.ended
+        func work(_ moved: Int) -> Int? { count(began: began.work, ended: ended.work + moved, done: done.work, now: plan.workSets) }
+        func warmup(_ moved: Int) -> Int? { count(began: began.warmup, ended: ended.warmup + moved, done: done.warmup, now: plan.warmupSets) }
+        // 改了类型却没做的，那边没算增加，这边也不算减少，不然一组就凭空没了
+        let toWarmup = max(0, ended.warmup - max(began.warmup, done.warmup)), toWork = max(0, ended.work - max(began.work, done.work))
+        return (work(ended.work < began.work ? min(toWarmup, began.work - ended.work) : 0), warmup(ended.warmup < began.warmup ? min(toWork, began.warmup - ended.warmup) : 0))
     }
 
     /// 第几个正式组要改成多重。模板里没写重量的每次都沿用上次，不用改；没做的组跟着模板里一样重、最后做完的那组

@@ -214,6 +214,8 @@ struct WatchEntry: Codable, Hashable, Identifiable {
     var note = ""
     /// 相同且非空的动作组成超级组
     var superset = ""
+    /// 组成超级组以前自己休息多久，拆开时还原。计划里本来就是超级组的没有
+    var ownRest: Int?
     var sets: [WatchSet]
     var isSkipped = false
     /// 从模板开始时几组、结束时一共几组（算上没做的）。手机上问要不要更新模板时用；自己加的动作没有 began
@@ -225,6 +227,8 @@ struct WatchEntry: Codable, Hashable, Identifiable {
     var doneCount: Int { sets.filter(\.isDone).count }
     /// 接下来要做的一组；都做完了为空
     var pending: WatchSet? { sets.first { !$0.isDone } }
+    /// 换算成手机和手表共用的样子
+    var member: SupersetRule.Member { .init(superset: superset, isSkipped: isSkipped, steps: sets.map { .init(isWarmup: $0.values.isWarmup, isDone: $0.isDone, at: $0.doneAt) }) }
 }
 
 struct WatchTarget: Codable, Hashable {
@@ -335,17 +339,20 @@ extension WatchWorkout {
         }
     }
 
-    /// 按出现顺序给超级组编号 A、B、C…；只剩一个动作的不算
-    var supersetLetters: [String: String] {
-        SupersetRule.letters(entries.map(\.superset))
-    }
+    /// 现有的超级组；只剩一个动作的不算
+    var supersets: Set<String> { SupersetRule.valid(entries.map(\.superset)) }
+    /// 和它轮着做的，算上它自己；不在超级组里的是空的
+    func mates(_ entry: WatchEntry) -> [WatchEntry] { supersets.contains(entry.superset) ? entries.filter { $0.superset == entry.superset } : [] }
 
     /// 刚从一个没做完的动作换过来做了一组：返回刚做的和换过来之前的那个，规则和手机一样
-    var partner: (last: WatchEntry, partner: WatchEntry)? {
-        let letters = supersetLetters
-        return SupersetRule.partner(entries.map { e in
-            .init(superset: letters[e.superset] == nil ? "" : e.superset, isPending: !e.isSkipped && e.pending != nil, done: e.sets.filter(\.isDone).map { $0.doneAt ?? .distantPast })
-        }).map { (entries[$0.last], entries[$0.partner]) }
+    func partner(declinedAt: Date) -> (last: WatchEntry, partner: WatchEntry)? {
+        let supersets = supersets
+        let members = entries.map { entry in
+            var member = entry.member
+            if !supersets.contains(entry.superset) { member.superset = "" }
+            return member
+        }
+        return SupersetRule.partner(members, declinedAt: declinedAt).map { (entries[$0.last], entries[$0.partner]) }
     }
 
     private func members(of entry: WatchEntry) -> [WatchEntry] {
@@ -364,14 +371,8 @@ extension WatchWorkout {
         return nil
     }
 
-    /// 超级组轮流做：热身组先做完，然后从刚做的那个往后轮
     private func pending(in members: [WatchEntry]) -> WatchTarget? {
-        let isWarmup = members.contains { $0.pending?.values.isWarmup == true }
-        let isPending = members.map { $0.pending?.values.isWarmup == isWarmup }
-        let done = members.map { $0.sets.filter { $0.isDone && $0.values.isWarmup == isWarmup }.compactMap(\.doneAt).max() }
-        let last = done.indices.filter { done[$0] != nil }.max { done[$0]! < done[$1]! }
-        let turn = last.map { SupersetRule.turn(after: $0, isPending: isPending) } ?? isPending.firstIndex(of: true)
-        return turn.map { WatchTarget(entry: members[$0].id, set: members[$0].pending?.id) }
+        SupersetRule.next(members.map(\.member)).map { WatchTarget(entry: members[$0].id, set: members[$0].pending?.id) }
     }
 
     /// 做完一组后休息多久。超级组等一轮做完；全部做完后不再休息。
@@ -422,15 +423,33 @@ extension WatchWorkout {
         let members = entries.indices.filter { ids.contains(entries[$0].id) }
         guard members.count > 1 else { return }
         let rest = members.map { entries[$0].rest }.max() ?? 0
-        for i in members { (entries[i].superset, entries[i].rest) = (superset, rest) }
-        // 从别的组里拿走以后，剩下一个的不再算一组
-        let letters = supersetLetters
-        for i in entries.indices where letters[entries[i].superset] == nil { entries[i].superset = "" }
-        entries = SupersetRule.gathered(entries.map(\.superset), group: superset).map { entries[$0] }
+        for i in members {
+            // 已经在组里的，记着的才是它自己的
+            if entries[i].superset.isEmpty { entries[i].ownRest = entries[i].rest }
+            (entries[i].superset, entries[i].rest) = (superset, rest)
+        }
+        tidy(superset)
     }
 
-    mutating func ungroup(_ superset: String) {
-        for i in entries.indices where entries[i].superset == superset { entries[i].superset = "" }
+    /// 这个动作不轮着做了：两个动作的整组拆开；三个以上的只移出这一个。做过的组和填着的数字都不动，休息回到各自原来的。
+    /// 计划里就是超级组的，有的只在最后一个动作上写休息，别的是 0：拆开后用 defaultRest
+    mutating func leave(_ id: String, defaultRest: (String) -> Int? = { _ in nil }) {
+        guard let i = entries.firstIndex(where: { $0.id == id }), !entries[i].superset.isEmpty else { return }
+        let superset = entries[i].superset
+        release(i, defaultRest)
+        tidy(superset, defaultRest)
+    }
+
+    private mutating func release(_ i: Int, _ defaultRest: (String) -> Int?) {
+        entries[i].superset = ""
+        if let rest = entries[i].ownRest { entries[i].rest = rest } else if entries[i].rest == 0, let rest = defaultRest(entries[i].key) { entries[i].rest = rest }
+        entries[i].ownRest = nil
+    }
+    /// 落单的不再算一组，剩下的挨在一起
+    private mutating func tidy(_ superset: String, _ defaultRest: (String) -> Int? = { _ in nil }) {
+        let valid = supersets
+        for i in entries.indices where !entries[i].superset.isEmpty && !valid.contains(entries[i].superset) { release(i, defaultRest) }
+        entries = SupersetRule.gathered(entries.map(\.superset), group: superset).map { entries[$0] }
     }
 
     /// 再加一组时默认照抄最后一组
@@ -463,7 +482,7 @@ struct WatchLive: Codable, Equatable {
     var workout: WatchWorkout?
     /// 手机已经处理过的手表修改
     var applied: [UUID] = []
-    /// 手机认识 WatchEdit.Action.superset。旧版手机没有这一项，不能发给它：一条不认识，整批修改它都读不了
+    /// 手机认识 WatchEdit.Action 的 group 和 leave。旧版手机没有这一项，不能发给它：一条不认识，整批修改它都读不了
     var canGroup: Bool?
     /// 手机上接下来做哪个动作
     var next: String?
@@ -479,8 +498,8 @@ struct WatchEdit: Codable, Hashable, Identifiable {
         /// 点了「结束并分享」才有
         var share: WatchShare?
     }
-    /// 组成或拆开超级组
-    struct Superset: Codable, Hashable {
+    /// 组成超级组
+    struct Group: Codable, Hashable {
         struct Member: Codable, Hashable {
             var entry: String
             /// 动作的 key：训练已在手机上结束、补回去的动作换了编号时，靠它认
@@ -488,9 +507,15 @@ struct WatchEdit: Codable, Hashable, Identifiable {
         }
         /// 手表定的编号，手机照着用，再拆开时才认得出是哪一组
         var id: String
-        /// 空的就是拆开
-        var members: [Member] = []
+        var members: [Member]
         /// 接下来做哪个动作
+        var next: String?
+    }
+    /// 一个动作不轮着做了
+    struct Leave: Codable, Hashable {
+        /// 只拆这一组。晚到时它已经在别的组里，就不动
+        var id: String
+        var entry: String
         var next: String?
     }
     enum Action: Codable, Hashable {
@@ -499,8 +524,9 @@ struct WatchEdit: Codable, Hashable, Identifiable {
         case add(WatchSet, entry: String)
         case remove(set: String)
         case finish(Finish)
-        /// 只能发给 WatchLive.canGroup 的手机
-        case superset(Superset)
+        // 只能发给 WatchLive.canGroup 的手机
+        case group(Group)
+        case leave(Leave)
     }
     var id = UUID()
     var workoutID: UUID
@@ -528,8 +554,10 @@ extension WatchWorkout {
             entries[e].sets.removeAll { $0.id == set }
         case .finish(let finish):
             endedAt = finish.endedAt
-        case .superset(let new):
-            if new.members.isEmpty { ungroup(new.id) } else { group(new.members.map(\.entry), as: new.id) }
+        case .group(let new):
+            group(new.members.map(\.entry), as: new.id)
+        case .leave(let old):
+            if entry(old.entry)?.superset == old.id { leave(old.entry) }
         }
     }
 }

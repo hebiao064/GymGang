@@ -8,6 +8,8 @@ struct ExerciseStrip: View {
     let onPick: (WorkoutEntry) -> Void
     /// 和现在这个轮着做
     let onPair: (WorkoutEntry) -> Void
+    /// 不轮着做了
+    let onUnpair: (WorkoutEntry) -> Void
     let onSettings: (WorkoutEntry) -> Void
     let onAll: () -> Void
 
@@ -68,13 +70,19 @@ struct ExerciseStrip: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .contextMenu {
-            if let current, !isOn, !isPaired(entry, current) { Button(tr("和\(current.title)轮着做"), systemImage: "arrow.left.arrow.right") { onPair(entry) } }
-            Button(tr("动作设置"), systemImage: "slider.horizontal.3") { onSettings(entry) }
-        }
+        .contextMenu { actions(entry) }
+        // 读屏不用长按，上下滑就能选
+        .accessibilityActions { actions(entry) }
         .accessibilityLabel(tr("\(entry.title)，\(done) / \(sets.count) 组"))
         .accessibilityHint(isOn ? "" : tr("换到这个动作"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("entryChip")
+    }
+
+    @ViewBuilder private func actions(_ entry: WorkoutEntry) -> some View {
+        if let current, entry !== current, !isPaired(entry, current) { Button(tr("和\(current.title)轮着做"), systemImage: "arrow.left.arrow.right") { onPair(entry) } }
+        let others = workout.sortedEntries.filter { $0 !== entry && isPaired($0, entry) }
+        if !others.isEmpty { Button(tr("不和\(others.map(\.title).joined(separator: tr("、", "separator")))轮着做了"), systemImage: "arrow.left.arrow.right.circle") { onUnpair(entry) } }
+        Button(tr("动作设置"), systemImage: "slider.horizontal.3") { onSettings(entry) }
     }
 }
