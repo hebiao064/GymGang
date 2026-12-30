@@ -368,7 +368,10 @@ enum WorkoutService {
     static func leaveSuperset(_ entry: WorkoutEntry, in workout: Workout) {
         let id = entry.supersetID
         guard !id.isEmpty else { return }
+        // 有的模板只在组里最后一个动作上写休息，拿出去的正好是它，剩下的也要照样休息
+        let left = TrainingFlow.superset(entry).filter { $0 !== entry }, rest = max(entry.restSeconds, left.map(\.restSeconds).max() ?? 0)
         release(entry, in: workout)
+        if left.count > 1 { left.forEach { $0.restSeconds = rest } }
         dropLoneSupersets(in: workout)
         let entries = workout.sortedEntries
         reorder(SupersetRule.gathered(entries.map(\.supersetID), group: id).map { entries[$0] })
