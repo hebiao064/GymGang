@@ -300,6 +300,7 @@ struct SegmentPicker<Value: Hashable>: View {
 
 /// 列表里的一行：左边图，中间标题和说明
 struct PlainRow<Icon: View, Trailing: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var detail = ""
     var height: CGFloat = 58
@@ -310,8 +311,8 @@ struct PlainRow<Icon: View, Trailing: View>: View {
         HStack(spacing: 14) {
             icon
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(2).multilineTextAlignment(.leading)
-                if !detail.isEmpty { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(2).multilineTextAlignment(.leading) }
+                Text(title).font(.callout.weight(.medium)).foregroundStyle(Color.ink).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
+                if !detail.isEmpty { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink2).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 0)
             trailing

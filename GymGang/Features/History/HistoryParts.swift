@@ -74,22 +74,25 @@ struct HistoryTotalsGrid: View {
 /// 一次训练的列表行
 struct HistoryRow: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @Environment(\.dynamicTypeSize) private var typeSize
     let session: HistorySession
     /// 列表已按月分组时显示几号，否则显示几点
     var showsDate = false
 
     var body: some View {
-        HStack(spacing: 12) {
+        // 字很大时总重量放到下面，不和名字抢地方
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.name).font(.headline).lineLimit(2)
+                Text(session.name).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 if !session.lifts.isEmpty {
                     Text(session.lifts.map(\.name).joined(separator: tr("、"))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if session.volumeKg > 0 {
-                Text(unit.volume(session.volumeKg)).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(unit.volume(session.volumeKg)).font(.subheadline.weight(.semibold)).layoutPriority(1)
             }
         }
         .frame(minHeight: 44)
@@ -131,6 +134,7 @@ struct HistoryPlanPage: View {
 
 /// 排行里的一行：名称、数值、按比例的细条
 struct HistoryRankRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let rank: Int
     let name: String
     let value: String
@@ -140,10 +144,10 @@ struct HistoryRankRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text("\(rank)").font(.subheadline.bold().monospacedDigit()).foregroundStyle(.secondary).frame(minWidth: 18)
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(name).font(.subheadline.weight(.medium)).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(value).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary).layoutPriority(1)
+                NameValueRow(isStacked: typeSize.isAccessibilitySize, spacing: 8, gap: 2) {
+                    Text(name).font(.subheadline.weight(.medium))
+                    Color.clear.frame(width: 0, height: 0)
+                    Text(value).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 GeometryReader { geo in
                     Capsule().fill(Color.accentColor).frame(width: max(6, geo.size.width * min(1, max(0, fraction))))
@@ -159,6 +163,7 @@ struct HistoryRankRow: View {
 /// 个人纪录列表，同一个动作的几项合在一起
 struct HistoryRecordList: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @Environment(\.dynamicTypeSize) private var typeSize
     let records: [HistoryRecord]
     var showsDate = true
     /// 超过这个动作数先折叠
@@ -172,19 +177,19 @@ struct HistoryRecordList: View {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "trophy.fill").foregroundStyle(Color.trophy).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(group.first?.name ?? "").font(.subheadline.weight(.semibold)).lineLimit(2)
-                            Spacer(minLength: 8)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(group.first?.name ?? "").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)
                             if showsDate, let date = group.first?.date {
                                 Text(HistoryText.short(date)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             }
                         }
                         ForEach(group) { record in
-                            HStack(alignment: .firstTextBaseline) {
+                            // 换行时数和单位不分开
+                            let (old, new) = (record.kind.text(record.previous, unit: unit), record.kind.text(record.score, unit: unit))
+                            NameValueRow(isStacked: typeSize.isAccessibilitySize, spacing: 8, gap: 0) {
                                 Text(record.kind.title).font(.caption).foregroundStyle(.secondary)
-                                Spacer(minLength: 8)
-                                Text("\(record.kind.text(record.previous, unit: unit)) → ").font(.caption).foregroundStyle(.secondary)
-                                    + Text(record.kind.text(record.score, unit: unit)).font(.subheadline.bold())
+                                Color.clear.frame(width: 0, height: 0)
+                                Text(old.unbroken + " → ").font(.caption).foregroundStyle(.secondary) + Text(new.unbroken).font(.subheadline.bold())
                             }
                         }
                     }

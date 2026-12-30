@@ -100,13 +100,7 @@ private struct MomentDetailHighlight: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 6))
         return layout {
             VStack(alignment: .leading, spacing: 3) {
-                let text = result
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(text.value).font(.big(50)).tracking(-1)
-                    Text(text.unit).font(.headline)
-                }
-                .foregroundStyle(Color.ink)
-                .lineLimit(1).minimumScaleFactor(0.56)
+                amount
                 if !title.isEmpty { Text(title).font(.callout.weight(.semibold)).foregroundStyle(Color.ink) }
                 if let only, only.warmupSets > 0 {
                     Text(only.setsText).font(.footnote).foregroundStyle(Color.ink2)
@@ -118,6 +112,17 @@ private struct MomentDetailHighlight: View {
                 ExerciseFigure(subject, load: load, width: 151, height: 140)
             }
         }
+    }
+
+    /// 人偶旁边放不下时先小一点，再把「kg × 10」放到数的下面。重量不截断
+    private var amount: some View {
+        let text = result
+        func number(_ size: CGFloat) -> some View { Text(text.value).font(.big(size)).tracking(-1) }
+        func line(_ size: CGFloat) -> some View { HStack(alignment: .firstTextBaseline, spacing: 5) { number(size); Text(text.unit).font(.headline) } }
+        func pile(_ size: CGFloat) -> some View { VStack(alignment: .leading, spacing: 0) { number(size); Text(text.unit).font(.headline) } }
+        return ViewThatFits(in: .horizontal) { line(50); line(42); line(36); pile(50); pile(42); pile(34); pile(28).minimumScaleFactor(0.5) }
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
     }
 
     private var result: (value: String, unit: String) {

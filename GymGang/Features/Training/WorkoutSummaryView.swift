@@ -223,21 +223,19 @@ struct WorkoutSummaryView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").font(.callout.weight(.bold)).accessibilityHidden(true)
-                Text(facts.isAllDone ? tr("\(facts.rows.count) 个动作全部完成") : tr("做完了 \(facts.doneCount) / \(count) 组")).lineLimit(1).minimumScaleFactor(0.8)
+                Text(facts.isAllDone ? tr("\(facts.rows.count) 个动作全部完成") : tr("做完了 \(facts.doneCount) / \(count) 组")).lineLimit(typeSize.isAccessibilitySize ? nil : 1).minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
                 if let percent = gain(card) { Label("\(percent)%", systemImage: "arrow.up").labelStyle(TightLabel()).fixedSize().accessibilityLabel(tr("比上次多 \(percent)%")) }
             }
             .sized(15, .semibold, as: .subheadline).foregroundStyle(Color.doneInk)
             let numbers = [(card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "", unit.label, tr("总重量")),
                            ("\(max(1, card.seconds / 60))", tr("分钟"), tr("训练时长")), ("\(card.sets)", tr("组"), tr("完成组数"))].filter { !$0.0.isEmpty }
-            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
-            layout {
+            NumberRow {
                 ForEach(Array(numbers.enumerated()), id: \.offset) { index, number in
-                    if index > 0, !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Group { if index == 0 { RollingNumber(text: number.0, time: time) } else { Text(number.0) } }.sized(31, .bold, as: .title).monospacedDigit()
-                            Text(number.1).sized(14, .semibold, as: .subheadline)
+                            Text(number.1).sized(14, .semibold, as: .subheadline).fixedSize()
                         }
                         Text(number.2).font(.footnote).foregroundStyle(Color.ink2)
                     }
@@ -288,26 +286,26 @@ struct WorkoutSummaryView: View {
                 .scaleEffect(max(0.01, Celebration.dot(row.id, of: facts.rows.count, at: time)))
                 .accessibilityHidden(true)
             if !typeSize.isAccessibilitySize { ExerciseFigure(row.subject, load: row.load, width: 46, height: 46) }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.title).sized(16, .semibold, as: .callout).lineLimit(2).minimumScaleFactor(0.85)
-                HStack(spacing: 6) {
-                    Text(tr("\(row.sets) 组")).font(.footnote).foregroundStyle(Color.ink2)
-                    if let record = records.first {
-                        HStack(spacing: 4) {
-                            Image(systemName: "trophy").imageScale(.small)
-                            Text("\(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").lineLimit(1)
-                        }
+            // 重量永远整个显示，名字换行
+            NameValueRow(isStacked: typeSize.isAccessibilitySize) {
+                Text(row.title).sized(16, .semibold, as: .callout)
+                let sets = Text(tr("\(row.sets) 组")).font(.footnote).foregroundStyle(Color.ink2)
+                if let record = records.first {
+                    let text = "\(record.pr.title) " + record.pr.text(record.pr.value, unit: unit).unbroken
+                    let badge = HStack(spacing: 4) { Image(systemName: "trophy").imageScale(.small); Text(text) }
                         .font(.caption.weight(.semibold)).foregroundStyle(Color.goldInk).padding(.horizontal, 6).padding(.vertical, 3).background(Color.goldPale, in: .rect(cornerRadius: 7))
-                        .minimumScaleFactor(0.8)
                         .scaleEffect(stamp.scale).opacity(stamp.opacity)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("新纪录") + " \(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))")
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("新纪录") + " " + text)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { sets; badge }
+                        VStack(alignment: .leading, spacing: 4) { sets; badge }
                     }
-                }
+                } else { sets }
+                Text(row.best).sized(15, .semibold, as: .subheadline).monospacedDigit()
             }
-            Spacer(minLength: 4)
-            Text(row.best).sized(15, .semibold, as: .subheadline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).layoutPriority(-1)
         }
         .foregroundStyle(Color.ink)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 10 : 5)
         .frame(minHeight: 62)
         .overlay {
             if !records.isEmpty, let x = Celebration.shine(order, at: time) {

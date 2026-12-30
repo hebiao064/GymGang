@@ -154,7 +154,7 @@ struct MomentDetail: View {
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { Text(styled(row)); Spacer(minLength: 8); dots }
-            VStack(alignment: .leading, spacing: 3) { Text(styled(row)); dots }
+            VStack(alignment: .leading, spacing: 3) { Text(styled(row)).fixedSize(horizontal: false, vertical: true); dots }
         }
     }
     private func styled(_ row: MomentCard.SetRow) -> AttributedString { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }

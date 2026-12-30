@@ -162,6 +162,8 @@ struct WorkoutDetailView: View {
                 isNaming = true
             }
         }
+        // 有一个字多排成两行时，四个一样高
+        .fixedSize(horizontal: false, vertical: true)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
@@ -169,9 +171,9 @@ struct WorkoutDetailView: View {
         Button(action: run) {
             VStack(spacing: 6) {
                 Image(systemName: image).font(.title3).frame(height: 24)
-                Text(title).font(.caption).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.6)
+                Text(title).font(.caption).foregroundStyle(.primary).multilineTextAlignment(.center).lineLimit(typeSize > .xLarge ? 2 : 1).minimumScaleFactor(0.6)
             }
-            .frame(maxWidth: .infinity, minHeight: 60)
+            .frame(maxWidth: .infinity, minHeight: 60, maxHeight: .infinity)
             .surface(radius: 14)
             .contentShape(.rect)
         }
@@ -258,7 +260,7 @@ struct WorkoutDetailView: View {
         let label = HStack(spacing: 12) {
             ExerciseThumb(exercise: entry.exercise, size: 44).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                Text(entry.title).font(.headline).multilineTextAlignment(.leading)
                 let total = Stats.volume(volume)
                 if total > 0 { Text(tr("容量 \(unit.volume(total))")).font(.caption).foregroundStyle(.secondary) }
             }
