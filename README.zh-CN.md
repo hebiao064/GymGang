@@ -1,52 +1,61 @@
+<div align="center">
+
+<img src="Design/Screenshots/icon.png" width="80" alt="GymGang 的图标：一只眨着眼、叼着哑铃的黄色拉布拉多">
+
 # GymGang
 
-[English](README.md)
+在 iPhone 和 Apple Watch 上记训练。练完一组，说一句就记上了。
 
-GymGang 是个在 iPhone 上记训练的 App。卧推用的是 20 公斤的杆，做完说句「每边 20 做了 8 个」，就记上了 60 公斤 × 8 次。没说做完，就只填好下一组。
+[English](README.md) · 还没上架 · [自己编译](#编译)
 
-![从左到右是今天的推日、卧推第 3 组、朋友圈广场和「我的」里的日历](Design/Screenshots/screens-zh.png)
+<img src="Design/Screenshots/voice-zh.gif" width="270" alt="卧推时点麦克风，说“每边 20 做了 8 个”，记上 60 公斤 × 8 次，开始休息">
 
-不用注册，没网也能练。界面支持中文和英文，颜色有日间和夜间两套，默认跟着系统走。**还没上架**，想试试得先[自己编译](#编译)。
+**「每边 20 做了 8 个」**<br>
+自动加上 20 公斤的杆，记成 60 公斤 × 8 次。<br>
+没说“做了”，就只填好下一组。
 
-## 练到哪一组了？
+</div>
 
-看第二张图。卧推一共四组，前两组做完了，现在是第三组。要推 75 公斤，20 公斤的杆，每边挂 20、5 和 2.5 公斤各一片。上次推了多少就写在下面。记完这组，锁屏也能看还要歇多久。
+## 用起来是这样
 
-不用按顺序练。屏幕下面一排是今天的动作，点哪个就换到哪个，没做完的留着。卧推和三头各做一组后，休息页会问要不要轮着做，点一下，之后就自动来回换。
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/training-zh.gif" width="245" alt="卧推时加重量、加一次，杠铃上的片跟着变，点完成开始休息，再换到坐姿哑铃推举"><br><b>点几下也行</b><br>杠铃上画着该挂哪几片。点「完成」就休息，想换动作随时换，没做完的留着。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/template-voice-zh.gif" width="245" alt="说出一个推日模板，动作、组数和重量自己填好，点存好就进了模板列表"><br><b>模板也能说出来</b><br>「新建推日模板，卧推 5 组 60 公斤 8 次，再加上绳索下压」。看过没错，再点「存好」。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/reorder-zh.gif" width="245" alt="在编辑模板页按住一个动作，拖到下一个动作后面"><br><b>拖着换顺序</b><br>按住动作就能拖。每一组的重量和次数都能不一样，比如 60×10、70×8、80×5。</td></tr></table>
+<br clear="all">
 
-加减重量，点一下变多少可以自己选：点重量，或者点加减号中间的数。卧推这种两边加片的默认 10 磅，绳索和哑铃默认 5 磅。每个动作各记各的，磅和公斤也分开记。
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/exercises-zh.gif" width="245" alt="翻动作库，点开一个动作，用手指转动 3D 人物"><br><b>219 个动作，都有 3D 示范</b><br>没练过的动作，点开转着看，哪一面都看得到。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/finish-zh.gif" width="245" alt="做完最后一组，看训练总结，选广场或朋友，点结束并分享，朋友圈里就多了这一条"><br><b>练完看总结</b><br>看看今天练了什么，再选发到广场还是只给朋友。不想发就点「结束」。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/moments-zh.gif" width="245" alt="在朋友圈里翻朋友的训练，点开一条看每一组"><br><b>看看朋友练了什么</b><br>点开能看到每一组，可以点赞和评论。</td></tr></table>
+<br clear="all">
 
-想多做或少做一组，在重量下面点加减就行。自由训练里，力量动作默认五组，没做的不算。都做完了也不会自己结束，可以接着加动作，也可以结束训练。
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/friend-template-zh.gif" width="245" alt="打开朋友的训练模板，存成自己的"><br><b>朋友的模板拿来用</b><br>存成自己的再改，或者直接开练。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/rest-zh.gif" width="245" alt="做完一组，在灵动岛和锁屏上看休息倒计时"><br><b>锁了屏也看得到休息</b><br>倒计时会跟到锁屏和灵动岛上。</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-zh.gif" width="245" alt="在手表上转表冠改次数和重量，点完成开始休息，再改刚做完的那一组"><br><b>手表上转一转就行</b><br>转表冠改重量和次数，再点「完成」。不带手机也能练。</td></tr></table>
+<br clear="all">
 
-不知道今天练什么，可以照着内置计划练，也可以按手头的器材排一个，或者自己写模板。模板也能直接说出来：「新建推日模板，卧推 5 组 60 公斤 8 次，再加上侧平举」，看过列表点「存好」才会存。模板里每一组的重量和次数都能不一样，比如 60×10、70×8、80×5。动作库里有 200 多个动作，点进去能看 [3D 示范](Tools/Motion/README.zh-CN.md)。卧推凳有人占着，直接说「把卧推换成俯卧撑」。改错了，说「撤销」。从模板开始的训练，练的时候加了动作、改了组数或重量，练完会问一次要不要更新模板，可以只更新其中几处。
+## 还能做这些
 
-不方便拿手机时，也能用 Siri、操作按钮或 [Apple Watch](#手表上也能记) 记组。想翻以前的训练，在「我的」里点日历上橙色的那天。记录可以备份，也能用 CSV 导入导出。体重、腰围等数据可以同步到 Apple「健康」。
+- 不用注册，没网也能练。界面有中文和英文，颜色有日间和夜间两套。
+- 卧推凳有人占着，说「把卧推换成俯卧撑」。听错了，说「撤销」。
+- 用 Siri 或操作按钮也能记组。
+- 照着内置计划练，或者按手头的器材排一个。
+- 两个动作各做一组后，点一下，之后就自动来回换。
+- 从模板开始的训练改了动作、组数或重量，练完可以挑几处更新到模板里。
+- 记录可以备份，也能用 CSV 导入导出。打开同步后，训练、体重和腰围等数据会写进 Apple「健康」。
 
-## 手表上也能记
+## 哪些东西会发出去
 
-![在手表上转表冠改次数和重量，点完成开始休息，再改刚做完的那一组](Design/Screenshots/watch-zh.gif)
-
-手机开始训练，手表就跟着显示现在这一组。蓝框在哪一格，转表冠就改哪一格，点一下就能换到另一格。点「完成」开始休息，刚才记错了，点上面绿色的那一行就能改。
-
-不带手机也能练，在手表上点「自由训练」就行。记录先留在手表上，连上手机再传过去。练完点「结束并分享」，由手机发到朋友圈，点「结束，只保存」就不发。
-
-![从左到右是接着手机的训练、记一组、组间休息和练完的总结](Design/Screenshots/watch-screens-zh.png)
-
-## 哪些东西会发出去？
-
-语音由 Apple 转成文字，设备支持时就在本机转。常用口令靠本机规则就能处理，复杂些的说法可以交给 Apple 智能，需要设备支持。
-
-想一句话改好几处，可以在「我的 → 语音」选 Claude 或 GPT。改长期计划前，会先让你看改前和改后的区别。
-
-API key 只存在这台 iPhone 的钥匙串里，不同步，也不进备份。训练中，手机直接把这句话的文字、当前训练、长期计划和动作名单发给所选厂商。没在训练时，先问过你，才会发这句话的文字、模板和训练日的名字、动作名单。录音、身体数据、姓名和账号都不发给它。
-
-**练完点「结束并分享」会发到朋友圈，默认是广场，所有人都能看，点开能看到每组的重量和次数。** 手表上也一样。点「结束」或什么都没点就离开，只保存，不会发。也可以只给朋友或指定的人看。训练模板默认给朋友看，带重量、不带备注，可以关掉某一个或全部。账号、同步和朋友圈需要连接服务器，也可以[自己搭](Server/README.zh-CN.md)。还没用真实的 Apple 和 Google 账号试过登录。
+- **说的话**由 Apple 转成文字，设备支持时就在本机转。常用口令靠本机规则处理，复杂些的可以交给 Apple 智能，需要设备支持。
+- **Claude 或 GPT，自己选了才会用**，在「我的 → 语音」里。训练中，手机把这句话的文字、当前训练、长期计划和动作名单发给所选厂商。没在训练时先问过你，才发这句话的文字、模板和训练日的名字、动作名单。录音、身体数据、姓名和账号都不发。API key 只存在这台 iPhone 的钥匙串里，不同步，也不进备份。改长期计划前，会先让你看改前和改后的区别。
+- **点「结束并分享」会发到朋友圈，默认所有人都能看**，点开能看到每组的重量和次数。手表上也一样。在手机上可以先改成只给朋友看，也可以以后再发给指定的人。点「结束」只保存，不会发。
+- **训练模板**默认给朋友看，带重量、不带备注。可以关掉某一个，也可以全关。
+- **账号、同步和朋友圈**需要连接服务器，可以[自己搭](Server/README.zh-CN.md)。还没用真实的 Apple 和 Google 账号试过登录。
 
 训练的热量是估算值，仅供参考，不构成医疗建议。
 
 ## 编译
 
-需要 Xcode 27 或更新版本。在仓库根目录生成工程，再用 Xcode 打开。
+需要 Xcode 27 或更新版本。
 
 ```sh
 python3 Config/generate_project.py
@@ -60,10 +69,10 @@ open GymGang.xcodeproj
 1. 把 `Config/local.example.json` 复制为 `Config/local.json`，填好 `personalTeam`。
 2. 把 `Config/` 和 `Shared/WidgetSnapshot.swift` 里的 `com.hebiao.gymgang` 换成自己的标识符。
 3. 用 Xcode 配对手机，运行 `Config/install_phone.sh`。签名 7 天后过期，再跑一次就行。这个版本不含 Apple 登录。
-4. 有 Apple Watch 的话，同一个脚本会把手表 App 一起装上。watchOS 27 在 Device Hub（Xcode → Open Developer Tool）里配对；watchOS 26 或更早，用数据线把手机接到电脑，在手表上点「信任」。然后在手表上打开开发者模式，这一项开始配对后才会出现。
+4. 同一个脚本会把手表 App 一起装上。watchOS 27 在 Device Hub（Xcode → Open Developer Tool）里配对；watchOS 26 或更早，用数据线把手机接到电脑，在手表上点「信任」。然后在手表上打开开发者模式，这一项开始配对后才会出现。
 
-改界面文字时，中文写在 `tr("…")` 里，英文放在各个 `en.lproj` 下。跑一遍 `python3 Config/strings.py` 可以查漏译和没用到的译文。
+界面文字用中文写在 `tr("…")` 里，英文放在各个 `en.lproj` 下。跑一遍 `python3 Config/strings.py` 可以查漏译和没用到的译文。
 
 ## 许可证
 
-代码采用 [MIT 许可证](LICENSE)。GymGang 的名字和图标（`Design/AppIcon` 和 `AppIcon` 资源）不在授权范围内。发布修改版时请换成自己的名字和图标。`GymGang/Fonts` 里的可选字体采用 SIL 开源字体许可证，不属于 MIT，出处见 [Tools/Fonts](Tools/Fonts/README.zh-CN.md)。Google 标志归 Google 所有，只用于登录按钮。微信和微信朋友圈标志归腾讯所有，只用于分享入口，出处见 [Design/WeChat](Design/WeChat/README.md)。
+代码采用 [MIT 许可证](LICENSE)。GymGang 的名字和图标（`Design/AppIcon` 和 `AppIcon` 资源）不在授权范围内，发布修改版时请换成自己的。`GymGang/Fonts` 里的可选字体采用 SIL 开源字体许可证（[出处](Tools/Fonts/README.zh-CN.md)）。Google 标志归 Google 所有，只用于登录按钮。微信和微信朋友圈标志归腾讯所有，只用于分享入口（[出处](Design/WeChat/README.md)）。

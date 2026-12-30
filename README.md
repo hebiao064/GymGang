@@ -1,52 +1,61 @@
+<div align="center">
+
+<img src="Design/Screenshots/icon.png" width="80" alt="The GymGang icon: a winking yellow Labrador with a dumbbell in its mouth">
+
 # GymGang
 
-[简体中文](README.zh-CN.md)
+A workout log for iPhone and Apple Watch. Say what you lifted, and it’s logged.
 
-GymGang is an iPhone workout log. With a 45 lb bar, say “45 each side, did 8” and it logs 135 lb for 8 reps. Without “did” or “done”, it only fills in the next set. If the weight and reps are already right on screen, just tap Done.
+[简体中文](README.zh-CN.md) · Not on the App Store yet · [Build it in Xcode](#build)
 
-![Today’s push workout, the third set of bench press, the public feed and the training calendar in Profile](Design/Screenshots/screens-en.png)
+<img src="Design/Screenshots/voice-en.gif" width="270" alt="Tapping the microphone during bench press and saying “45 each side, did 8”. GymGang logs 135 lb for 8 reps and starts the rest timer.">
 
-You can train offline without an account. The app is in English and Simplified Chinese, with day and night colors that follow your phone. It’s **not on the App Store yet**. [Build it in Xcode](#build).
+**“45 each side, did 8.”**<br>
+GymGang adds the 45 lb bar and logs 135 lb × 8.<br>
+Leave out “did” and it only fills in the next set.
 
-## At the bench
+</div>
 
-The second screen shows 165 lb. With a 45 lb bar, that’s a 45 and a 15 on each side. You can see what you lifted last time, change the weight or reps, then tap Done. The rest timer follows you to the Lock Screen.
+## See it work
 
-You don’t have to go in order. Today’s exercises sit in a row near the bottom. Tap one to switch, and unfinished sets wait for you. After a set each of bench and triceps, the rest screen offers to alternate them. Accept once and it switches back and forth for you.
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/training-en.gif" width="245" alt="Adding weight and a rep during bench press while the plates on the bar change, tapping Done, resting, then switching to triceps pushdowns"><br><b>Or just tap</b><br>The bar shows which plates to load. Tap Done to rest, or switch exercises any time. Unfinished sets wait.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/template-voice-en.gif" width="245" alt="Saying a new push day template out loud. The exercises, sets and weights fill in, and Save adds it to Templates."><br><b>Say a whole template</b><br>“New push day template, bench press 5 sets of 8 at 135 pounds, then triceps pushdowns.” Check it, then save.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/reorder-en.gif" width="245" alt="Holding an exercise in the template editor and dragging it below the next one"><br><b>Drag to reorder</b><br>Hold an exercise and move it. Each set can have its own weight and reps, like 135×10, 155×8, 175×5.</td></tr></table>
+<br clear="all">
 
-You choose how much − and + change the weight. Tap the weight, or the number between the two buttons. Lifts you load on both sides, like bench, start at 10 lb. Cables and dumbbells start at 5 lb. Each exercise keeps its own step, with pounds and kilograms remembered separately.
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/exercises-en.gif" width="245" alt="Scrolling the exercise library, opening an exercise and turning its 3D figure with a finger"><br><b>219 exercises in 3D</b><br>Not sure how it goes? Open one and turn the figure to see it from any side.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/finish-en.gif" width="245" alt="Finishing the last set, reading the workout summary, choosing Public or Friends and tapping Finish &amp; share. The workout then shows up in Moments."><br><b>Finish &amp; share</b><br>See what you did. Share it with everyone or just friends, or tap Finish to keep it to yourself.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/moments-en.gif" width="245" alt="Scrolling friends’ workouts in Moments and opening one to see every set"><br><b>See what friends lifted</b><br>Open a workout to see every set, then leave a like or a comment.</td></tr></table>
+<br clear="all">
 
-Add or drop a set right under the weight. In a free workout, each strength exercise starts with five sets, and sets you don’t do aren’t counted. When everything is done, GymGang waits for you to add another exercise or end the workout.
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/friend-template-en.gif" width="245" alt="Opening a friend’s workout template and saving a copy"><br><b>Use a friend’s template</b><br>Save a copy to change it, or start it right away.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/rest-en.gif" width="245" alt="Finishing a set, then watching the rest countdown in the Dynamic Island and on the Lock Screen"><br><b>Rest with the phone locked</b><br>The countdown follows you to the Lock Screen and the Dynamic Island.</td></tr></table>
+<table align="left"><tr><td width="245"><img src="Design/Screenshots/watch-en.gif" width="245" alt="On Apple Watch: turning the crown to change reps and weight, finishing the set, resting, then fixing the set just logged"><br><b>Turn the crown</b><br>Set the weight and reps on your watch, then tap Done. It works without the phone nearby, too.</td></tr></table>
+<br clear="all">
 
-Start with a built-in plan, make one for the equipment you have or write your own template. You can also say it: “new push day template, bench press 5 sets of 8 at 135 pounds, then lateral raises.” Nothing is saved until you check the list and tap Save. Each set in a template can have its own weight and reps, like 135×10, 155×8, 175×5. If an exercise is new to you, open its [3D demo](Tools/Motion/README.md). If the bench is taken, try “swap bench for push-ups.” Say “undo” to take back a change. If you add an exercise or change sets or weight during a workout you started from a template, the app asks once at the end whether to update the template. You can update just some of the changes.
+## Also in the app
 
-You can also log sets from Siri, the Action button or [Apple Watch](#on-your-wrist). Tap an orange day on the Profile calendar to revisit a workout. You can back up your log, move it in or out as CSV and sync measurements such as weight and waist size with Apple Health.
-
-## On your wrist
-
-![On Apple Watch: turn the crown to change reps and weight, complete the set, rest, then fix the set you just did](Design/Screenshots/watch-en.gif)
-
-Start a workout on the phone and the watch shows the set you’re on. The crown changes whichever box has the blue outline. Tap the other box to switch. Tap Done to start resting. If you logged the last set wrong, tap the green line to fix it.
-
-You can also leave the phone behind and start a free workout on the watch. It keeps the log and sends it over when the phone is back in range. Tap Finish & share and the phone posts it to Moments. Tap Finish, save only and nothing is posted.
-
-![Left to right: picking up the phone’s workout, logging a set, resting between sets, and the summary at the end](Design/Screenshots/watch-screens-en.png)
+- Train offline, without an account, in English or Simplified Chinese, by day or night colors.
+- Say “swap bench for push-ups” when the bench is taken, or “undo” when it got you wrong.
+- Log a set from Siri or the Action button.
+- Follow a built-in plan, or make one for the equipment you have.
+- After a set each of two exercises, accept once and it alternates them for you.
+- If you change a workout that came from a template, choose at the end which changes the template keeps.
+- Back up your log, or move it in or out as CSV. Turn on Apple Health sync to save workouts, weight and measurements there.
 
 ## What leaves your phone
 
-Apple transcribes speech on the phone when supported. Common commands use local rules. More complex requests can use Apple Intelligence on supported devices.
-
-Under **Profile → Voice**, you can choose Claude or GPT to handle several changes at once. You’ll see a preview before a long-term plan changes.
-
-Your API key stays in this iPhone’s Keychain, excluded from sync and backups. During a workout, the phone sends the transcript, current workout, plan and exercise list directly to the provider. Outside a workout, it sends the transcript, the names of your templates and plan days, and the exercise list, and only after you agree. It leaves out the recording, body measurements, name and account details.
-
-**Finish & share posts the workout to Moments, publicly by default,** including the weight and reps of every set. The same goes for the watch. If you tap Finish, or leave without tapping either, it’s only saved. You can also share with friends or pick individual people. Friends can also see your workout templates by default, with weights but without notes. You can hide one template or all of them. Accounts, sync and Moments connect to a server. You can also [host your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
+- **Speech.** Apple turns it into text, on the phone when supported. Common commands use local rules. Harder ones can use Apple Intelligence on supported devices.
+- **Claude or GPT, only if you choose one** in Profile → Voice. During a workout, the phone sends the provider the transcript, current workout, plan and exercise list. Outside a workout it asks you first, then sends the transcript, template and plan-day names, and exercise list. It never sends the recording, body measurements, name or account. Your API key stays in this iPhone’s Keychain, out of sync and backups. You see a preview before a long-term plan changes.
+- **Finish & share posts to Moments, publicly by default,** with the weight and reps of every set. The watch does the same. On the phone you can switch to friends before you post, or post later to people you pick. Finish only saves.
+- **Templates.** Friends can see yours by default, with weights but without notes. You can hide one or all.
+- **The server.** Accounts, sync and Moments need one, and you can [run your own](Server/README.md). Sign-in with real Apple and Google accounts is still untested.
 
 Workout calories are estimates. GymGang doesn’t provide medical advice.
 
 ## Build
 
-Use Xcode 27 or later. Generate the project from the repository root.
+You need Xcode 27 or later.
 
 ```sh
 python3 Config/generate_project.py
@@ -55,10 +64,15 @@ open GymGang.xcodeproj
 
 If Xcode asks for the Metal toolchain, run `xcodebuild -downloadComponent MetalToolchain`.
 
-To run on your own iPhone with a free Apple account, copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`. Replace `com.hebiao.gymgang` in `Config/` and `Shared/WidgetSnapshot.swift` with your own identifier. Pair the phone with Xcode, then run `Config/install_phone.sh`. If you have an Apple Watch, the same script also installs the watch app. On watchOS 27, pair the watch in Device Hub (Xcode → Open Developer Tool). On watchOS 26 or earlier, connect the iPhone by cable and tap Trust on the watch. Then turn on Developer Mode on the watch, which only appears once pairing has started. Repeat after seven days to renew signing. This build omits sign-in with Apple.
+To install it on your own iPhone with a free Apple account:
 
-Editing the interface? Chinese strings go in `tr("…")`, English translations in `en.lproj`. Run `python3 Config/strings.py` to check them.
+1. Copy `Config/local.example.json` to `Config/local.json` and fill in `personalTeam`.
+2. Replace `com.hebiao.gymgang` in `Config/` and `Shared/WidgetSnapshot.swift` with your own identifier.
+3. Pair the phone with Xcode and run `Config/install_phone.sh`. Run it again after seven days, when the signing expires. This build has no sign-in with Apple.
+4. The script also installs the watch app. On watchOS 27, pair the watch in Device Hub (Xcode → Open Developer Tool). On watchOS 26 or earlier, connect the iPhone by cable and tap Trust on the watch. Then turn on Developer Mode on the watch. The switch only appears once pairing has started.
+
+Interface text is written in Chinese inside `tr("…")`, with English in the `en.lproj` folders. `python3 Config/strings.py` finds missing and unused translations.
 
 ## License
 
-The code is under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are excluded. Use your own name and icon if you publish a modified version. The optional fonts in `GymGang/Fonts` are under the SIL Open Font License, not MIT. See [Tools/Fonts](Tools/Fonts/README.md) for their sources. Google owns the Google logo, used only on the sign-in button. Tencent owns the WeChat and WeChat Moments logos, used only on the share buttons. See [Design/WeChat](Design/WeChat/README.md) for their sources.
+The code is under the [MIT License](LICENSE). The GymGang name and icon (`Design/AppIcon` and the `AppIcon` assets) are not, so use your own if you publish a modified version. The optional fonts in `GymGang/Fonts` are under the SIL Open Font License ([sources](Tools/Fonts/README.md)). The Google logo belongs to Google and appears only on the sign-in button. The WeChat and WeChat Moments logos belong to Tencent and appear only on the share buttons ([sources](Design/WeChat/README.md)).
