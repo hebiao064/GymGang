@@ -86,12 +86,16 @@ enum SpokenKind {
             + #"|^\s*((ok|okay|please|can you|let['’]?s)[,\s]+)*add\s+((a|an|another|\#(number))\s+)?(more\s+)?"#, said) else { return nil }
         var rest = String(said[head.upperBound...]), count = 1
         guard let word = has(#"的?\s*(\#(kinds[0].1))\s*(组|sets?\b)?"#, rest) else { return nil }
-        rest.replaceSubrange(word, with: " ")
         let phrase = String(said[head])
+        // 「加 5 公斤热身」没说加几组，前面却有个数：说的是重量
+        if has(#"组|个|\b(a|an|another|more)\b|\#(number)"#, phrase) == nil, rest[..<word.lowerBound].contains(where: { $0.isNumber }) || has(number, String(rest[..<word.lowerBound])) != nil { return nil }
+        rest.replaceSubrange(word, with: " ")
         if let word = phrase.range(of: number, options: [.regularExpression, .caseInsensitive]), let (n, _) = SpokenSetParser.number(Array(phrase[word].lowercased()), 0) {
             guard (1...10).contains(n) else { return nil }
             count = Int(n)
         }
+        // 「加两组热身，每组 40 公斤 10 个」：每组都一样，按一组听
+        rest = rest.replacingOccurrences(of: #"^[\s，,、]*(每一?组|各|\beach(\s+set)?\b)"#, with: " ", options: [.regularExpression, .caseInsensitive])
         rest = rest.replacingOccurrences(of: #"[吧了的]\s*[。.!！\s]*$"#, with: "", options: .regularExpression)
         return (count, rest.contains { $0.isLetter || $0.isNumber } ? rest : "")
     }

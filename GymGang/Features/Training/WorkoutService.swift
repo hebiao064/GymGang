@@ -392,7 +392,12 @@ enum WorkoutService {
     /// 组成超级组以前各自休息多久。组里统一休息，拆开时要还原；记在手机上，关掉 App 再打开也在，换一场训练就清掉
     @MainActor private enum SupersetRests {
         private static let key = "training.supersetRests"
-        private static func ref(_ entry: WorkoutEntry) -> String? { try? JSONEncoder().encode(entry.persistentModelID).base64EncodedString() }
+        /// 键的先后要固定，不然同一个动作每次写出来不一样，就找不回来了
+        private static func ref(_ entry: WorkoutEntry) -> String? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try? encoder.encode(entry.persistentModelID).base64EncodedString()
+        }
         private static func read(_ workout: Workout) -> [String: Int] {
             let saved = UserDefaults.standard.dictionary(forKey: key)
             return saved?["workout"] as? String == workout.id.uuidString ? saved?["rests"] as? [String: Int] ?? [:] : [:]
