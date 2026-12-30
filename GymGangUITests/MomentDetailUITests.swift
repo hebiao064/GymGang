@@ -278,7 +278,7 @@ final class MomentDetailUITests: XCTestCase {
         }
         let moves = try XCTUnwrap((post?["card"] as? [String: Any])?["moves"] as? [[String: Any]])
         XCTAssertEqual(moves.compactMap { $0["superset"] as? Int }, [1, 1])
-        tap(app.tabBars.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，'")).firstMatch)
+        tap(app.dock.buttons["朋友圈"], until: app.buttons.matching(NSPredicate(format: "identifier == 'momentCard' AND label CONTAINS '超级组，'")).firstMatch)
         snap("superset-mine")
     }
 

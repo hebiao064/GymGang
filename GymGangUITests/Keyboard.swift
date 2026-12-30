@@ -1,6 +1,9 @@
 import XCTest
 
 extension XCUIApplication {
+    /// 底栏是自己画的，界面测试不把它当成系统的标签栏，按名字找
+    @MainActor var dock: XCUIElement { descendants(matching: .any).matching(identifier: "tabs").firstMatch }
+
     /// 点键盘上面的「确认」，收起键盘。
     /// typeText 打字时模拟器会先把键盘收下去，打完再升回来，按钮跟着上下移。它升到一半时按旧位置点，点到的是键盘的删除键，刚打的 100 就成了 10。
     /// 所以等键盘升到位、按钮停住再点。屏幕上一直没有键盘（连着硬件键盘）就不多等
