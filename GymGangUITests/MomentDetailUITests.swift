@@ -84,8 +84,8 @@ final class MomentDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今天很顺 \(id)"].waitForExistence(timeout: wait))
         XCTAssertFalse(bench.exists, "信息流里没有明细")
         for text in ["推日、17 组、62 分钟", "杠铃卧推 热身 2 组 + 3 组", "阿哲自己编的绳索夹胸 3 组", "跑步机跑步 1 组"] { XCTAssertTrue(card.label.contains(text), "\(text)：\(card.label)") }
-        XCTAssertTrue((card.value as? String)?.contains("80 kg × 5") == true, "主项显示本次最重的一组")
-        XCTAssertFalse(card.label.contains("26 kg"), "各组明细只在详情里：\(card.label)")
+        let summary = card.label + (card.value as? String ?? "")
+        XCTAssertFalse(summary.contains("kg") || summary.contains("× 5"), "列表的文字和读屏都不带重量或次数：\(summary)")
         snap("feed")
         tap(card, until: bench)
         XCTAssertTrue(page.exists)

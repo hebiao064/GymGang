@@ -29,34 +29,41 @@ extension MomentCard {
     }
 }
 
-/// 列表和详情共用本次主项与每组一根的柱图。旧动态没有动作清单，仍然只显示摘要。
+/// 列表、发帖预览和待发送的动态统一只显示动作和组数，旧动态缺少清单时也不展示重量。
 struct MomentCardView: View {
-    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-    @Environment(\.dynamicTypeSize) private var typeSize
     let card: MomentCard
     var isCompact = false, isDetail = false, leavesCorner = false
 
     var body: some View {
         let listed = card.listed
-        let grid = !isDetail && (listed?.count ?? 0) > 1
-        let compact = isCompact || grid
-        VStack(alignment: .leading, spacing: compact ? 8 : 12) {
-            heading.padding(.trailing, leavesCorner ? 32 : 0)
-            if !card.lift.isEmpty || !grid {
-                lead(only: listed?.count == 1 ? listed?.moves.first : nil, compact: compact)
-            }
+        if isDetail {
+            MomentDetailHighlight(card: card, listed: listed)
+        } else {
+            MomentMovesCard(card: card, moves: listed?.moves ?? [], count: listed?.count ?? 0,
+                            isCompact: isCompact, leavesCorner: leavesCorner)
+        }
+    }
+}
+
+/// 点进详情后才展示这次的主项和成绩，包括读屏。
+private struct MomentDetailHighlight: View {
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let card: MomentCard
+    let listed: (moves: [MomentMove], count: Int)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heading
+            lead(only: listed?.count == 1 ? listed?.moves.first : nil)
             if card.sets > 0 {
-                SetBarsView(listed?.moves ?? [], total: card.sets, compact: isCompact)
-                    .frame(height: listed == nil ? 3 : compact ? 32 : 48)
-            }
-            if grid, let listed {
-                MomentMovesCard(moves: listed.moves, count: listed.count, isCompact: isCompact)
-                    .padding(.top, 4)
+                SetBarsView(listed?.moves ?? [], total: card.sets)
+                    .frame(height: listed == nil ? 3 : 48)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, compact ? 14 : 17)
-        .padding(.horizontal, compact ? 14 : 20)
+        .padding(.vertical, 17)
+        .padding(.horizontal, 20)
         .background(Color.row, in: .rect(cornerRadius: 24))
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
@@ -86,7 +93,7 @@ struct MomentCardView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func lead(only: MomentMove?, compact: Bool) -> some View {
+    private func lead(only: MomentMove?) -> some View {
         let title = trName(card.lift.isEmpty ? only?.name ?? "" : card.lift)
         let subject = MotionSubject(key: card.liftKey.isEmpty ? only?.key ?? "" : card.liftKey)
         let load = card.lift.isEmpty ? only?.gear : card.load(unit)
@@ -95,7 +102,7 @@ struct MomentCardView: View {
             VStack(alignment: .leading, spacing: 3) {
                 let text = result
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(text.value).font(.big(compact ? 39 : 50)).tracking(-1)
+                    Text(text.value).font(.big(50)).tracking(-1)
                     Text(text.unit).font(.headline)
                 }
                 .foregroundStyle(Color.ink)
@@ -108,7 +115,7 @@ struct MomentCardView: View {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             if subject != nil || load != nil {
-                ExerciseFigure(subject, load: load, width: compact ? 118 : 151, height: compact ? 82 : 140)
+                ExerciseFigure(subject, load: load, width: 151, height: 140)
             }
         }
     }
