@@ -24,11 +24,11 @@ struct MomentPostView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Button { open(.person(post.author)) } label: {
-                    HStack(spacing: 10) {
-                        Avatar(person: post.author)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(post.author.shownName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
-                            Text(when).font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
+                    HStack(spacing: 11) {
+                        Avatar(person: post.author, size: 42).clipShape(.circle)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(post.author.shownName).font(.callout.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                            Text(when).sized(12.5, as: .caption).foregroundStyle(Color.ink3).lineLimit(2)
                         }
                     }
                     .contentShape(.rect)
@@ -40,17 +40,18 @@ struct MomentPostView: View {
                 Spacer(minLength: 4)
                 more
             }
-            .padding(.leading, 8).padding(.vertical, 4)
+            .frame(minHeight: 51)
             MomentContent(post: post, open: detail == nil ? openPost : nil) { shown = $0 }
             if let detail, let card = post.card { MomentDetail(card: card, loading: detail, open: open) }
             actions
             if post.likes.count > 0 || !post.comments.isEmpty { talk }
         }
-        .tray()
         .contentShape(.rect)
         .onTapGesture { if detail == nil { openPost() } }
-        .padding(.horizontal, 14)
         .padding(.bottom, 14)
+        .overlay(alignment: .bottom) { if detail == nil { Color.hairline.frame(height: 0.75) } }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
         .momentReport($reporting)
         .fullScreenCover(item: $shown) { PhotoViewer(photos: post.photos, postID: post.id, page: $0.id) }
         .accessibilityElement(children: .contain)
@@ -85,7 +86,7 @@ struct MomentPostView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 12) {
             action(post.likes.mine ? "heart.fill" : "heart", post.likes.count, isOn: post.likes.mine) { Task { await store.like(post.id) } }
                 .accessibilityLabel(post.likes.mine ? tr("取消赞") : tr("赞"))
                 .accessibilityIdentifier("like")
@@ -93,17 +94,18 @@ struct MomentPostView: View {
                 .accessibilityLabel(tr("评论"))
                 .accessibilityIdentifier("comment")
             Spacer(minLength: 0)
+            if post.card?.hasDetail == true { MomentTemplateButton(post: post) }
         }
+        .frame(minHeight: 52)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
     private func action(_ symbol: String, _ count: Int, isOn: Bool, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
             HStack(spacing: 5) {
-                Image(systemName: symbol).font(.callout).foregroundStyle(isOn ? Color.link : .ink2)
-                if count > 0 { Text("\(count)").font(.din(15, relativeTo: .subheadline)).foregroundStyle(Color.ink2).contentTransition(.numericText()) }
+                Image(systemName: symbol).font(.title3).foregroundStyle(isOn ? Color.link : .ink)
+                if count > 0 { Text("\(count)").font(.subheadline.weight(.semibold)).foregroundStyle(isOn ? Color.link : .ink).contentTransition(.numericText()) }
             }
-            .padding(.horizontal, 10)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -140,10 +142,9 @@ struct MomentPostView: View {
         .font(.subheadline)
         .foregroundStyle(Color.ink)
         .tint(Color.link)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(13)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.well, in: .rect(cornerRadius: 18))
+        .background(Color.row, in: .rect(cornerRadius: 13))
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == Self.scheme, let person = people[url.lastPathComponent] else { return .systemAction }
             open(.person(person))
@@ -191,23 +192,20 @@ struct MomentContent: View {
     private var isLong: Bool { post.text.count > 160 || post.text.filter(\.isNewline).count > 6 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: isCompact ? 9 : 14) {
             if !post.text.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(post.text).lineSpacing(3).lineLimit(isLong && !isExpanded ? 6 : nil).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    Text(post.text).font(.body).lineSpacing(3).lineLimit(isLong && !isExpanded ? 6 : nil).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     if isLong { Button(isExpanded ? tr("收起") : tr("全文")) { isExpanded.toggle() }.buttonStyle(.plain).foregroundStyle(Color.link).frame(minHeight: 36) }
                 }
-                .padding(.horizontal, inset)
             }
-            if !post.photos.isEmpty { photos.padding(.horizontal, inset) }
-            if let card = post.card { MomentCardButton(card: card, isCompact: isCompact, open: open).padding(.top, isCompact || post.text.isEmpty && post.photos.isEmpty ? 0 : 8) }
-            if !post.mentions.isEmpty { Text(tr("提醒了 \(post.mentions.map(\.shownName).joined(separator: tr("、")))")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, inset) }
+            if !post.photos.isEmpty { photos }
+            if let card = post.card { MomentCardButton(card: card, isCompact: isCompact, open: open) }
+            if !post.mentions.isEmpty { Text(tr("提醒了 \(post.mentions.map(\.shownName).joined(separator: tr("、")))")).font(.footnote).foregroundStyle(Color.ink2) }
         }
         .foregroundStyle(Color.ink)
-        .padding(.top, isCompact ? 0 : 3)
+        .padding(.top, isCompact ? 0 : 10)
     }
-    /// 文字和照片比卡片往里收一点
-    private var inset: CGFloat { isCompact ? 0 : 8 }
 
     @ViewBuilder private var photos: some View {
         if post.photos.count == 1 {

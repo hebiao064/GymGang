@@ -2286,3 +2286,16 @@
 "说「更新」或「不改」" = "Say “update” or “no”";
 "更新##spoken" = "Update";
 "不改##spoken" = "No";
+
+"搜索动作，比如「卧推」" = "Search, e.g. bench press";
+"筛选" = "Filters";
+"近 8 次训练" = "Last 8 workouts";
+"近 %@ 次训练" = "Last %@ {1|workout|workouts}";
+"无法存为模板" = "Can’t save template";
+"需要完整的训练明细，且每个动作至少有一组正式组。" = "This requires the full workout and at least one working set for each exercise.";
+"近一年最高 %@" = "Year’s best: %@";
+"胸部" = "Chest";
+"背部" = "Back";
+"腿部" = "Legs";
+"肩部" = "Shoulders";
+"你已开启模板分享，存好后朋友也能看到这份模板。" = "Template sharing is on. Friends will be able to see this copy.";

@@ -7,6 +7,7 @@ enum MomentRoute: Hashable {
 /// 「朋友圈」：广场和朋友两页
 struct MomentsView: View {
     @Environment(Session.self) private var session
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(MomentPref.tab) private var tab = MomentTab.plaza
     @State private var path: [MomentRoute] = []
     @State private var composing: MomentCompose?
@@ -38,26 +39,45 @@ struct MomentsView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 10) {
             ForEach(MomentTab.allCases) { item in
-                Button { withAnimation(.snappy(duration: 0.2)) { tab = item } } label: {
-                    Text(item.title).font(.title2.weight(item == tab ? .semibold : .medium)).foregroundStyle(item == tab ? Color.ink : .ink3).frame(minHeight: 48).contentShape(.rect)
+                Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { tab = item } } label: {
+                    Text(item.title)
+                        .sized(item == tab ? 29 : 21, item == tab ? .bold : .semibold, as: .title)
+                        .foregroundStyle(item == tab ? Color.ink : .ink3)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(minWidth: 44, minHeight: 48).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(item == tab ? [.isSelected, .isHeader] : [])
             }
-            Spacer()
+            Spacer(minLength: 0)
             if store.isSignedIn {
+                Button { path.append(.notices) } label: {
+                    RoundKey(symbol: "bell", kind: .gray)
+                        .overlay(alignment: .topTrailing) {
+                            if store.unread > 0 {
+                                Circle().fill(Color.brand).frame(width: 9, height: 9)
+                                    .padding(2).background(Color.page, in: .circle).offset(x: -3, y: 5)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("消息"))
+                .accessibilityValue(store.unread > 0 ? tr("\(store.unread) 条新消息") : "")
+                .accessibilityIdentifier("momentBell")
                 // 点一下直接写，长按只发文字
-                Menu { Button(tr("只发文字"), systemImage: "text.alignleft") { composing = MomentCompose() } } label: { SquareKey(symbol: "camera") } primaryAction: { composing = MomentCompose(picksPhotos: true) }
-                    .accessibilityLabel(tr("发朋友圈"))
-                    .accessibilityIdentifier("compose")
+                Menu { Button(tr("只发文字"), systemImage: "text.alignleft") { composing = MomentCompose() } } label: {
+                    RoundKey(symbol: "camera", kind: .blue)
+                } primaryAction: { composing = MomentCompose(picksPhotos: true) }
+                .accessibilityLabel(tr("发朋友圈"))
+                .accessibilityIdentifier("compose")
             }
         }
-        .padding(.leading, 20).padding(.trailing, 14)
-        .frame(minHeight: 52)
+        .padding(.horizontal, 20)
+        .frame(minHeight: 64)
         .background { Color.page.ignoresSafeArea(edges: .top) }
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -142,7 +162,7 @@ private struct MomentFeed: View {
                             Task {
                                 // 等键盘出来再滚，露出正在评论的那条
                                 try? await Task.sleep(for: .milliseconds(350))
-                                withAnimation { proxy.scrollTo(post.id, anchor: .bottom) }
+                                proxy.scrollTo(post.id, anchor: .bottom)
                             }
                         }
                         .id(post.id)
@@ -163,18 +183,19 @@ private struct MomentFeed: View {
     private var unread: some View {
         Button { open(.notices) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "heart.text.square").font(.title3)
-                Text(tr("\(store.unread) 条新消息")).font(.callout.weight(.semibold))
+                Image(systemName: "ellipsis.bubble").font(.callout.weight(.medium))
+                Text(tr("\(store.unread) 条新消息")).font(.subheadline.weight(.semibold))
+                Image(systemName: "chevron.right").font(.footnote)
             }
             .foregroundStyle(Color.onPale)
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(Color.pale, in: .rect(cornerRadius: 14))
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color.pale, in: .rect(cornerRadius: 13))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 13)
         .accessibilityIdentifier("notices")
     }
 

@@ -768,7 +768,10 @@ final class GymGangUITests: XCTestCase {
         let app = launch("-tab", "1")
         XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
         XCTAssertTrue(app.buttons["全部"].isSelected)
-        XCTAssertTrue(app.buttons["全部器械"].isSelected)
+        let chest = app.buttons["胸"], back = app.buttons["背"]
+        XCTAssertLessThanOrEqual(chest.frame.maxX, card(app, "杠铃卧推").frame.minX, "部位固定在动作列表左边")
+        XCTAssertLessThan(chest.frame.midY, back.frame.midY, "部位从上往下排")
+        XCTAssertTrue(app.buttons["libraryEquipment"].isSelected)
         snap("library")
         tap(card(app, "杠铃卧推"), until: app.buttons["图表"])
         app.buttons["图表"].tap()
@@ -831,12 +834,14 @@ final class GymGangUITests: XCTestCase {
         return seen.count == 3
     }
 
-    /// 滚到最后一个动作，不被话筒和标签栏挡住；右边的索引能跳
+    /// 滚到最后一个动作，不被话筒和标签栏挡住；筛选菜单里的索引能跳
     @MainActor
     func testLibraryScrollsToTheEnd() {
         let app = launch("-tab", "1")
         XCTAssertTrue(card(app, "杠铃卧推").waitForExistence(timeout: wait))
-        app.buttons["跳到其他"].tap()
+        app.buttons["libraryFilter"].tap()
+        XCTAssertTrue(app.buttons["跳到其他"].firstMatch.waitForExistence(timeout: wait))
+        app.buttons["跳到其他"].firstMatch.tap()
         let last = app.buttons.matching(NSPredicate(format: "label CONTAINS '战绳'")).firstMatch
         for _ in 0..<6 where !last.exists { app.swipeUp() }
         app.swipeUp()
@@ -858,11 +863,13 @@ final class GymGangUITests: XCTestCase {
         XCTAssertTrue(app.buttons["背"].isSelected)
         XCTAssertFalse(card(app, "杠铃卧推").exists)
         snap("library-back")
-        app.buttons["哑铃"].tap()
+        app.buttons["libraryEquipment"].tap()
+        app.buttons["哑铃"].firstMatch.tap()
         XCTAssertTrue(card(app, "哑铃划船").waitForExistence(timeout: wait))
         XCTAssertFalse(card(app, "杠铃划船").exists)
         snap("library-back-dumbbell")
-        app.buttons["全部器械"].tap()
+        app.buttons["libraryEquipment"].tap()
+        app.buttons["全部器械"].firstMatch.tap()
         XCTAssertTrue(card(app, "杠铃划船").waitForExistence(timeout: wait))
 
         app.swipeUp()
@@ -893,7 +900,9 @@ final class GymGangUITests: XCTestCase {
     @MainActor
     func testLibraryFavoriteRecentAndCreate() {
         let app = launch("-tab", "1")
-        XCTAssertTrue(card(app, "暂停卧推").waitForExistence(timeout: wait))
+        XCTAssertTrue(app.buttons["exerciseCard"].firstMatch.waitForExistence(timeout: wait))
+        for _ in 0..<4 where !(card(app, "暂停卧推").exists && card(app, "暂停卧推").isHittable) { app.swipeUp(velocity: 300) }
+        XCTAssertTrue(card(app, "暂停卧推").isHittable)
         card(app, "暂停卧推").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["收藏"].firstMatch.waitForExistence(timeout: wait))
         app.collectionViews.buttons["收藏"].firstMatch.tap()
@@ -933,10 +942,13 @@ final class GymGangUITests: XCTestCase {
             XCTAssertTrue(app.buttons["exerciseCard"].firstMatch.waitForExistence(timeout: wait))
             sleep(2)
             snap("library-\(name)")
-            app.buttons[english ? "Legs" : "腿"].tap()
+            let legs = app.buttons[english ? "Legs" : "腿"]
+            if !legs.isHittable { app.buttons[english ? "All" : "全部"].swipeUp(velocity: 260) }
+            legs.tap()
             XCTAssertTrue(app.buttons[english ? "Quads" : "股四头"].waitForExistence(timeout: wait))
             sleep(2)
             snap("library-\(name)-legs")
+            if !app.buttons[english ? "Frequent" : "常用"].isHittable { legs.swipeDown() }
             app.buttons[english ? "Frequent" : "常用"].tap()
             sleep(2)
             snap("library-\(name)-recent")

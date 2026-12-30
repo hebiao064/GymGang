@@ -1,12 +1,11 @@
 import SwiftData
 import SwiftUI
 
-/// 动作库现在看哪些动作：左边选的部位、上面选的器械、搜的词
+/// 动作库现在看哪些动作：部位、器械、搜索词
 struct LibraryFilter: Equatable {
     enum Place: Hashable { case all, recent, favorites, muscle(Muscle, SubMuscle?) }
     struct Section: Identifiable {
         let id: String, title: String
-        var index = ""
         let items: [Exercise]
     }
 
@@ -21,14 +20,26 @@ struct LibraryFilter: Equatable {
     func browse(_ exercises: [Exercise], uses: [String: ExerciseUse]) -> [Section] {
         let items = exercises.filter { equipment == nil || $0.equipment == equipment }
         switch place {
-        case .all: return byEquipment(items)
+        case .all:
+            // 首屏常用只是置顶，不把一个动作列两次。「常用」标签可以看完整的 90 天排行。
+            let top = Array(frequent(items, uses: uses).prefix(5))
+            guard !top.isEmpty else { return byEquipment(items) }
+            let pinned = Set(top.map(\.id))
+            return [Section(id: "recent", title: tr("常用"), items: top)] + byEquipment(items.filter { !pinned.contains($0.id) })
         case .favorites: return byEquipment(items.filter(\.isFavorite))
         case .muscle(let muscle, let sub): return byEquipment(items.filter { $0.muscle == muscle && (sub == nil || $0.subMuscle == sub) })
         case .recent:
-            let used = ExerciseStore.sorted(items).map { ($0, uses[$0.refKey]?.count ?? 0) }.filter { $0.1 > 0 }.enumerated()
-                .sorted { ($1.element.1, $0.offset) < ($0.element.1, $1.offset) }.map(\.element.0)
+            let used = frequent(items, uses: uses)
             return used.isEmpty ? [] : [Section(id: "recent", title: tr("最近 90 天"), items: used)]
         }
+    }
+
+    private func frequent(_ items: [Exercise], uses: [String: ExerciseUse]) -> [Exercise] {
+        guard !uses.isEmpty else { return [] }
+        let trained = items.filter { (uses[$0.refKey]?.count ?? 0) > 0 }
+        // SwiftData 的属性访问不放在排序比较里反复做。
+        return ExerciseStore.sorted(trained).map { ($0, uses[$0.refKey]?.count ?? 0) }
+            .sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     /// 搜索时在全部部位里找
@@ -40,39 +51,50 @@ struct LibraryFilter: Equatable {
     private func byEquipment(_ items: [Exercise]) -> [Section] {
         let groups = Dictionary(grouping: items, by: \.equipment)
         return Equipment.allCases.compactMap { equipment in
-            groups[equipment].map { Section(id: equipment.rawValue, title: equipment.title, index: equipment.indexTitle, items: ExerciseStore.sorted($0)) }
+            groups[equipment].map { Section(id: equipment.rawValue, title: equipment.title, items: ExerciseStore.sorted($0)) }
         }
     }
 }
 
-/// 一个动作最近一年练得怎么样
+/// 一次训练中同一动作只贡献一个点，不计热身。自重看次数，计时和有氧看时长。
 struct ExerciseUse: Equatable, Sendable {
-    /// 最近 90 天练过几次
-    var count = 0
+    var count = 0    // 近 90 天
     var bestKg = 0.0
     var last = SetValues()
-    /// 最近几次每次最重的一组，从旧到新
     var trend: [Double] = []
 
-    /// sessions 从新到旧或从旧到新都行
     static func load(_ sessions: [HistorySession], now: Date = Date()) -> [String: ExerciseUse] {
         var result: [String: ExerciseUse] = [:]
         for session in sessions.sorted(by: { $0.start < $1.start }) {
+            var tops: [String: (set: HistorySet, value: Double)] = [:]
             for lift in session.lifts {
-                guard let top = lift.workingSets.max(by: { ($0.weightKg, $0.reps) < ($1.weightKg, $1.reps) }) else { continue }
-                var use = result[lift.key] ?? .init()
+                for set in lift.sets where !set.isWarmup {
+                    let value: Double = switch lift.mode {
+                    case .weightReps: set.weightKg
+                    case .assisted: -set.weightKg
+                    case .bodyweight: Double(set.reps)
+                    case .cardio, .duration: Double(set.seconds)
+                    }
+                    guard value.isFinite else { continue }
+                    if let old = tops[lift.key], (old.value, old.set.reps, old.set.weightKg) >= (value, set.reps, set.weightKg) { continue }
+                    tops[lift.key] = (set, value)
+                }
+            }
+            for (key, point) in tops {
+                let top = point.set
+                var use = result[key] ?? .init()
                 if now.timeIntervalSince(session.start) < 90 * 86400 { use.count += 1 }
-                use.bestKg = max(use.bestKg, top.weightKg)
+                if now.timeIntervalSince(session.start) < 365 * 86400 { use.bestKg = max(use.bestKg, top.weightKg) }
                 use.last = SetValues(weightKg: top.weightKg, reps: top.reps, durationSeconds: top.seconds, distanceMeters: top.meters)
-                use.trend = Array((use.trend + [top.weightKg]).suffix(8))
-                result[lift.key] = use
+                use.trend.append(point.value)
+                if use.trend.count > 8 { use.trend.removeFirst() }
+                result[key] = use
             }
         }
         return result
     }
 }
 
-/// 「动作库」：打开就是全部动作。左边换部位，上面搜索、选器械，右边一列按器械跳转
 struct LibraryView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -86,31 +108,36 @@ struct LibraryView: View {
     @State private var made: UUID?
     @FocusState private var isTyping: Bool
 
+    @State private var jump: Equipment?
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                searchField
-                Button { isCreating = true } label: { SquareKey(symbol: "plus") }.buttonStyle(.plain).accessibilityLabel(tr("新建动作"))
+            PageTitle(tr("动作库"), count: exercises.count, showsMark: false) {
+                Button { isCreating = true } label: { RoundKey(symbol: "plus", kind: .blue) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("新建动作"))
             }
-            .padding(.leading, 14).padding(.trailing, 8)
-            ChipPicker(options: [(nil, tr("全部器械"))] + Equipment.allCases.map { ($0, $0.title) }, selection: $filter.equipment)
-                .contentMargins(.horizontal, 14, for: .scrollContent)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(tr("器材"))
+            .padding(.horizontal, 20)
+            searchField.padding(.horizontal, 20).padding(.top, 5)
+            listTitle
             ZStack {
-                // 搜索时盖在上面，不拆掉下面的列表：清掉搜索后还在原来的位置
+                // 搜索时不拆掉下面的列表，清掉搜索后还在原来的位置。
                 HStack(spacing: 0) {
                     LibrarySidebar(place: $filter.place)
                     NextFrame {
-                        LibraryGrid(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses ?? [:], showsMost: filter.place == .recent, focus: $made) { emptyPlace }
-                            .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])   // 换部位和器械时从头看
+                        LibraryRows(sections: filter.browse(exercises, uses: uses ?? [:]), uses: uses, ranking: filter.place == .recent, focus: $made, jump: filter.isSearching ? .constant(nil) : $jump) { emptyPlace }
+                            .id([AnyHashable(filter.place), AnyHashable(filter.equipment)])
                     }
                 }
                 .opacity(filter.isSearching ? 0 : 1)
                 .allowsHitTesting(!filter.isSearching)
                 .accessibilityHidden(filter.isSearching)
                 .figuresMove(!filter.isSearching)
-                if filter.isSearching { LibraryGrid(sections: filter.found(exercises), uses: uses ?? [:], leading: 14) { notFound }.id(filter.equipment).figuresMove() }
+                if filter.isSearching {
+                    LibraryRows(sections: filter.found(exercises), uses: uses, inSearch: true, jump: $jump) { notFound }
+                        .id(filter.equipment)
+                        .figuresMove()
+                }
             }
         }
         .pageBackground()
@@ -132,25 +159,71 @@ struct LibraryView: View {
 
     private var searchField: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.callout.weight(.medium)).foregroundStyle(Color.ink3).accessibilityHidden(true)
-            TextField(tr("搜索动作"), text: $filter.search, prompt: Text(typeSize > .xLarge ? tr("搜索动作") : tr("名称、肌群、器材或拼音首字母")).foregroundStyle(Color.ink3))
+            Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(Color.ink3).accessibilityHidden(true)
+            TextField(tr("搜索动作"), text: $filter.search, prompt: Text(typeSize > .xLarge ? tr("搜索动作") : tr("搜索动作，比如「卧推」")).foregroundStyle(Color.ink3))
+                .font(.callout)
                 .focused($isTyping)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .minimumScaleFactor(0.6)
+                .accessibilityHint(tr("名称、肌群、器材或拼音首字母"))
                 .accessibilityIdentifier("librarySearch")
             if !filter.search.isEmpty {
-                Button { filter.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.ink3).frame(width: 40, height: 44).contentShape(.rect) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tr("清除搜索"))
+                Button { filter.search = ""; isTyping = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(Color.ink3).frame(width: 44, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("清除搜索"))
             }
+            // 旧版右侧的器械索引收到这里，仍可跳段，不改变器械筛选。
+            Menu {
+                if filter.equipment != nil || filter.place == .recent || filter.isSearching {
+                    equipmentChoices
+                } else {
+                    Menu(tr("器材")) { equipmentChoices }
+                    Divider()
+                    LibraryIndex(filter: filter, exercises: exercises, uses: uses ?? [:], jump: $jump)
+                }
+            } label: {
+                Image(systemName: "slider.horizontal.3").foregroundStyle(Color.link).frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel(tr("筛选"))
+            .accessibilityIdentifier("libraryFilter")
         }
-        .padding(.leading, 12).padding(.trailing, filter.search.isEmpty ? 12 : 0)
-        .frame(minHeight: 44)
-        .well(radius: 14)
-        .contentShape(.rect)
-        .onTapGesture { isTyping = true }
+        .padding(.leading, 15).padding(.trailing, 3)
+        .frame(minHeight: 48)
+        .background(Color.row, in: .rect(cornerRadius: 16))
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var equipmentChoices: some View {
+        Picker(tr("器材"), selection: $filter.equipment) {
+            Text(tr("全部器械")).tag(Equipment?.none)
+            ForEach(Equipment.allCases) { Text($0.title).tag(Optional($0)) }
+        }
+        .pickerStyle(.inline)
+    }
+
+    private var listTitle: some View {
+        HStack(spacing: 8) {
+            Menu { equipmentChoices } label: {
+                HStack(spacing: 5) {
+                    Text(filter.equipment?.title ?? tr("全部器械")).font(.subheadline.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.caption)
+                }
+                .foregroundStyle(Color.link)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .accessibilityIdentifier("libraryEquipment")
+            .accessibilityAddTraits(filter.equipment == nil ? .isSelected : [])
+            Spacer(minLength: 0)
+            Text(tr("近 8 次训练")).font(.footnote).foregroundStyle(Color.ink3).padding(.trailing, 23)
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .frame(minHeight: 52)
+        .padding(.horizontal, 20)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// 新建时带上现在选的部位和器械；搜不到时带上搜的词
@@ -192,17 +265,34 @@ struct LibraryView: View {
         if uses != nil { try? await Task.sleep(for: .milliseconds(300)) }
         guard !Task.isCancelled else { return }
         if context.hasChanges { try? context.save() }
-        let now = Date()
-        let sessions = await HistoryLoader.sessions(context.container, in: DateInterval(start: now.addingTimeInterval(-365 * 86400), end: now.addingTimeInterval(86400)))
+        let sessions = await HistoryLoader.sessions(context.container)
         guard !Task.isCancelled else { return }
         let new = await Task.detached { ExerciseUse.load(sessions) }.value
+        guard !Task.isCancelled else { return }
         if new != uses { uses = new }
+    }
+}
+
+private struct LibraryIndex: View {
+    let filter: LibraryFilter
+    let exercises: [Exercise]
+    let uses: [String: ExerciseUse]
+    @Binding var jump: Equipment?
+
+    var body: some View {
+        let sections = filter.browse(exercises, uses: uses)
+        ForEach(sections) { section in
+            if let equipment = Equipment(rawValue: section.id) {
+                Button(tr("跳到\(section.title)")) { jump = equipment }
+            }
+        }
     }
 }
 
 /// 左边一列部位，选中的展开细分
 private struct LibrarySidebar: View {
     @Binding var place: LibraryFilter.Place
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var scale = 1.0
 
     var body: some View {
@@ -226,7 +316,8 @@ private struct LibrarySidebar: View {
             .answersTouchesAtOnce()
         }
         .scrollIndicators(.hidden)
-        .frame(width: min(88 * scale, 132))
+        .frame(width: min(88 * scale, 112))
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("部位"))
     }
@@ -235,15 +326,16 @@ private struct LibrarySidebar: View {
 
     private func row(_ title: String, _ target: LibraryFilter.Place, isOpen: Bool = false) -> some View {
         let isOn = place == target || isOpen
-        return Button { withAnimation(.snappy(duration: 0.2)) { place = target } } label: {
+        return Button { withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { place = target } } label: {
             Text(title)
                 .font(.subheadline.weight(isOn ? .semibold : .regular))
                 .foregroundStyle(isOn ? Color.ink : .ink2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .lineLimit(2)
+                .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .padding(.leading, 12).padding(.trailing, 4)
-                .background { if isOn { Surface(color: .fill2, radius: 12) } }
+                .background { if isOn { RoundedRectangle(cornerRadius: 12).fill(Color.row) } }
                 .overlay(alignment: .leading) { if isOn { Capsule().fill(Color.brand).frame(width: 3.5, height: 20) } }
                 .contentShape(.rect)
         }
@@ -270,46 +362,60 @@ private struct LibrarySidebar: View {
     }
 }
 
-/// 右边的动作图，按器械分段。滚到才画
-private struct LibraryGrid<Empty: View>: View {
+private struct LibraryRows<Empty: View>: View {
     let sections: [LibraryFilter.Section]
-    let uses: [String: ExerciseUse]
-    /// 练得最多的放大排在最前面
-    var showsMost = false
-    var leading: CGFloat = 8
-    /// 要滚到的动作，滚完就清掉
+    let uses: [String: ExerciseUse]?
+    var ranking = false, inSearch = false
     var focus: Binding<UUID?> = .constant(nil)
+    @Binding var jump: Equipment?
     @ViewBuilder let empty: Empty
-    @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
 
     var body: some View {
-        let hasIndex = sections.count > 1, most = showsMost ? sections.first?.items.first : nil
+        GeometryReader { geometry in
+            rows(width: geometry.size.width - (inSearch ? 40 : 28))
+        }
+    }
+
+    private func rows(width: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 10) {
-                    if let most, let use = uses[most.refKey] { NavigationLink(value: most) { MostTrained(exercise: most, use: use) }.buttonStyle(.plain).padding(.top, 4) }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: typeSize > .xLarge ? 1 : 2), spacing: 8) {
-                        ForEach(sections) { section in
-                            Section {
-                                ForEach(section.items.filter { $0 !== most }) { card($0) }
-                            } header: {
-                                SmallHeader(section.title, tr("\(section.items.count) 个", "exercises")).padding(.top, section.id == sections.first?.id ? -14 : 0).id(section.id)
+                LazyVStack(spacing: 0) {
+                    ForEach(sections) { section in
+                        Section {
+                            ForEach(section.items) { exercise in
+                                NavigationLink(value: exercise) {
+                                    LibraryRow(exercise: exercise, use: uses?[exercise.refKey], loaded: uses != nil, unit: unit,
+                                               ranking: ranking, first: ranking && exercise === section.items.first, width: width)
+                                }
+                                .buttonStyle(CardButtonStyle())
+                                .accessibilityIdentifier("exerciseCard")
+                                .contextMenu {
+                                    Button(exercise.isFavorite ? tr("取消收藏") : tr("收藏"), systemImage: exercise.isFavorite ? "star.slash" : "star") { exercise.isFavorite.toggle() }
+                                }
+                            }
+                        } header: {
+                            if ranking || section.id != sections.first?.id {
+                                SmallHeader(section.title, tr("\(section.items.count) 个", "exercises")).id(section.id)
                             }
                         }
                     }
                 }
-                .padding(.leading, leading)
-                .padding(.trailing, hasIndex ? 30 : 14)
-                .padding(.bottom, 12)
+                .padding(.leading, inSearch ? 20 : 12).padding(.trailing, inSearch ? 20 : 16).padding(.bottom, 12)
+                .answersTouchesAtOnce()
             }
-            .scrollIndicators(hasIndex ? .hidden : .automatic)   // 不和索引叠在一起
             .scrollDismissesKeyboard(.immediately)
             .overlay { if sections.isEmpty { empty } }
-            .overlay(alignment: .trailing) { if hasIndex { EquipmentIndex(items: sections.map { ($0.id, $0.index, $0.title) }) { proxy.scrollTo($0, anchor: .top) } } }
+            .onChange(of: jump) {
+                guard let jump, sections.contains(where: { $0.id == jump.rawValue }) else { return }
+                if jump.rawValue == sections.first?.id, let first = sections.first?.items.first {
+                    proxy.scrollTo(first.id, anchor: .top)
+                } else { proxy.scrollTo(jump.rawValue, anchor: .top) }
+                self.jump = nil
+            }
             .task(id: focus.wrappedValue) {
                 guard let id = focus.wrappedValue else { return }
-                try? await Task.sleep(for: .milliseconds(150))   // 等新动作进到列表里
+                try? await Task.sleep(for: .milliseconds(150))
                 guard !Task.isCancelled else { return }
                 proxy.scrollTo(id, anchor: .center)
                 focus.wrappedValue = nil
@@ -317,121 +423,144 @@ private struct LibraryGrid<Empty: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
-    private func card(_ exercise: Exercise) -> some View {
-        NavigationLink(value: exercise) { LibraryCard(exercise: exercise, use: uses[exercise.refKey], showsCount: showsMost, unit: unit) }
-            .buttonStyle(CardButtonStyle())
-            .accessibilityIdentifier("exerciseCard")
-            .contextMenu {
-                Button(exercise.isFavorite ? tr("取消收藏") : tr("收藏"), systemImage: exercise.isFavorite ? "star.slash" : "star") { exercise.isFavorite.toggle() }
-            }
-    }
 }
 
-/// 一个动作：图、名称、练哪里，练过的左上角写上次的成绩
-private struct LibraryCard: View {
+private struct LibraryRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let exercise: Exercise
     let use: ExerciseUse?
-    let showsCount: Bool
+    let loaded: Bool
     let unit: WeightUnit
+    let ranking: Bool, first: Bool
+    let width: CGFloat
 
     var body: some View {
-        // 高度按两行名称算好，每张都一样：来回滚动时位置不会变。名称只有一行时图在空出来的地方居中
-        VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 92)
-            texts(name: " ", detail: " ").lineLimit(2, reservesSpace: true).hidden()
-        }
-        .overlay {
-            VStack(spacing: 0) {
-                Group {
-                    if exercise.imageData == nil, let subject = MotionSubject(exercise) { ExerciseFigure(subject, width: 106, height: 88, moves: true) } else { ExerciseThumb(exercise: exercise, size: 72) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                texts(name: exercise.displayName, detail: showsCount ? tr("\(use?.count ?? 0) 次") : exercise.subMuscle?.title ?? exercise.muscle.title).lineLimit(3)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
-            if let use {
-                Text(use.last.text(exercise.mode, unit: unit)).font(.din(13, relativeTo: .caption)).foregroundStyle(Color.ink2).lineLimit(1).minimumScaleFactor(0.7)
-                    .padding(.horizontal, 7).padding(.vertical, 3).background(Color.well, in: .rect(cornerRadius: 7)).padding(7)
-                    .padding(.trailing, exercise.isFavorite ? 22 : 0)
-                    .accessibilityLabel(tr("上次 \(SpokenSetWriter.summary([use.last], mode: exercise.mode, unit: unit))"))
-            }
-        }
-        .overlay(alignment: .topTrailing) { if exercise.isFavorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(Color.link).padding(9).accessibilityLabel(tr("已收藏")) } }
-        .surface(radius: 16)
-        .contentShape(.rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-    }
-
-    /// 名称的行数由外面定
-    private func texts(name: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
-            Text(detail).font(.caption).foregroundStyle(Color.ink2).lineLimit(1, reservesSpace: true)
-        }
-        .minimumScaleFactor(0.7)
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.bottom, 10)
-    }
-}
-
-/// 常用里的第一个：最好成绩和最近几次的走势
-private struct MostTrained: View {
-    let exercise: Exercise
-    let use: ExerciseUse
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
-
-    var body: some View {
-        let subject = MotionSubject(exercise), load = GearLoad(exercise: exercise, kg: use.bestKg, unit: unit)
         Group {
-            // 字大时左右放不下，图放到上面
-            if typeSize > .xLarge {
-                VStack(alignment: .leading, spacing: 4) {
-                    ExerciseFigure(subject, load: load, width: 168, height: 126, moves: true).frame(maxWidth: .infinity)
-                    texts
+            if typeSize.isAccessibilitySize || width < 220 {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { figure; Spacer(minLength: 0); chart; chevron }
+                    labels
                 }
-                .card(padding: 14)
             } else {
-                StageCard(subject: subject, load: load, figure: 160, minHeight: 168, moves: true) { texts.frame(maxWidth: 128, alignment: .leading) }
+                HStack(spacing: width >= 320 ? 12 : 8) {
+                    figure
+                    if typeSize > .large || width < 244 {
+                        VStack(alignment: .leading, spacing: 4) { labels; chart }
+                    } else {
+                        labels
+                        chart
+                    }
+                    chevron
+                }
             }
         }
+        .multilineTextAlignment(.leading)
+        .padding(.vertical, 10)
+        .frame(minHeight: 96)
+        .overlay(alignment: .bottom) { Color.hairline.frame(height: 0.75) }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
-    private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(tr("练得最多")).font(.footnote).foregroundStyle(Color.ink2)
-            Text(exercise.displayName).font(.headline).foregroundStyle(Color.ink).lineLimit(2)
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text(use.bestKg > 0 ? unit.number(use.bestKg) : "\(use.last.reps)").font(.din(38, relativeTo: .largeTitle)).foregroundStyle(Color.ink)
-                Text(use.bestKg > 0 ? unit.label : tr("次", "reps")).font(.footnote).foregroundStyle(Color.ink2)
+    private var figure: some View {
+        FigureThumb(exercise, load: exercise.isCustom ? GearLoad(exercise: exercise, kg: nil, unit: unit) : nil, width: width < 270 ? 66 : 78, height: width < 270 ? 61 : 71)
+            .overlay(alignment: .topTrailing) {
+                if exercise.isFavorite {
+                    Image(systemName: "star.fill").font(.caption).foregroundStyle(Color.link)
+                        .padding(3).background(Color.page, in: .circle)
+                        .accessibilityLabel(tr("已收藏"))
+                }
             }
-            .padding(.top, 6)
-            if use.trend.count > 1, use.bestKg > 0 { TrendBlocks(values: use.trend).padding(.top, 4) }
+    }
+
+    private var labels: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(exercise.displayName).font(.headline).foregroundStyle(Color.ink)
+            Text(detail).sized(14, as: .subheadline).foregroundStyle(Color.ink3)
+                .minimumScaleFactor(0.9)
+                .accessibilityLabel(spoken)
+            if ranking, let use {
+                Text([first ? tr("练得最多") : "", tr("\(use.count) 次"),
+                      first && use.bestKg > 0 ? tr("近一年最高 \(unit.text(use.bestKg))") : ""]
+                    .filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(Color.ink2)
+            }
         }
-        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.medium)).foregroundStyle(Color.ink3).accessibilityHidden(true)
+    }
+
+    private var area: String {
+        switch exercise.muscle {
+        case .chest: tr("胸部")
+        case .back: tr("背部")
+        case .legs: tr("腿部")
+        case .shoulders: tr("肩部")
+        default: exercise.muscle.title
+        }
+    }
+
+    private var detail: String {
+        guard let use else { return loaded ? area + " · " + tr("还没练过") : area }
+        let value = use.last
+        let record: String
+        if exercise.mode == .weightReps {
+            record = unit.text(value.weightKg) + " × " + tr("\(value.reps) 次", "reps")
+        } else if exercise.mode == .bodyweight && value.weightKg == 0 {
+            record = tr("\(value.reps) 次", "reps")
+        } else {
+            record = HistoryText.set(HistorySet(weightKg: value.weightKg, reps: value.reps, seconds: value.durationSeconds, meters: value.distanceMeters), mode: exercise.mode, unit: unit)
+        }
+        return area + " · " + record
+    }
+
+    private var spoken: String {
+        guard let use else { return detail }
+        let last = SpokenSetWriter.summary([use.last], mode: exercise.mode, unit: unit)
+        return (exercise.subMuscle?.title ?? area) + tr("、") + tr("上次 \(last)")
+    }
+
+    @ViewBuilder private var chart: some View {
+        if let use, use.trend.count > 1 {
+            ExerciseSparkline(values: use.trend)
+                .frame(width: width < 320 && !typeSize.isAccessibilitySize ? 48 : 64, height: 36)
+                .accessibilityElement()
+                .accessibilityLabel(tr("近 \(use.trend.count) 次训练"))
+                .accessibilityValue(use.trend.map { value in
+                    switch exercise.mode {
+                    case .weightReps, .assisted: unit.load(abs(value))
+                    case .bodyweight: tr("\(Int(value)) 次", "reps")
+                    case .duration, .cardio: durationText(value)
+                    }
+                }.joined(separator: tr("、")))
+        }
     }
 }
 
-/// 一小排方块：最近几次的最好成绩，最后一次是蓝的
-private struct TrendBlocks: View {
+/// 最多八个点，用一块画布画完线、填充和末尾圆点。
+private struct ExerciseSparkline: View {
     let values: [Double]
+
     var body: some View {
-        let low = values.min() ?? 0, span = max((values.max() ?? 0) - low, 0.01)
-        HStack(alignment: .bottom, spacing: 4) {
-            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                VStack(spacing: 2) {
-                    ForEach(0..<(3 + Int(((value - low) / span * 4).rounded())), id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 1.5).fill(index == values.count - 1 ? Color.brand : .ghost).frame(width: 7, height: 4)
-                    }
-                }
+        Canvas { context, size in
+            guard values.count > 1, let low = values.min(), let high = values.max() else { return }
+            var path = Path()
+            for (i, value) in values.enumerated() {
+                let ratio = high == low ? 0.5 : (value - low) / (high - low)
+                let point = CGPoint(x: 3 + (size.width - 6) * CGFloat(i) / CGFloat(values.count - 1), y: 6 + (size.height - 16) * (1 - ratio))
+                if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
+            guard let end = path.currentPoint else { return }
+            context.stroke(path, with: .color(.brand), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+            path.addLine(to: CGPoint(x: end.x, y: size.height))
+            path.addLine(to: CGPoint(x: 3, y: size.height))
+            path.closeSubpath()
+            context.fill(path, with: .color(.brand.opacity(0.10)))
+            context.fill(Path(ellipseIn: CGRect(x: end.x - 2.7, y: end.y - 2.7, width: 5.4, height: 5.4)), with: .color(.brand))
         }
-        .accessibilityHidden(true)
     }
 }
