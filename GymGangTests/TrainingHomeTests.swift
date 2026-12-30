@@ -51,7 +51,7 @@ final class TrainingHomeTests: XCTestCase {
         func height(_ view: some View) -> CGFloat { UIHostingController(rootView: view.frame(width: 335).fixedSize(horizontal: false, vertical: true)).sizeThatFits(in: CGSize(width: 335, height: 1000)).height }
         XCTAssertEqual(height(row), height(TemplateRowPlaceholder()), accuracy: 2)
         XCTAssertEqual(height(mine), 80, accuracy: 1, "设计稿里一行 80 点")
-        XCTAssertGreaterThan(height(row), height(mine), "朋友的多一行名字")
+        XCTAssertEqual(height(row), height(mine), accuracy: 1, "朋友的多一行名字，也一样高")
     }
 
     /// 进度条：格子不管多少都画得下，太多时排成两行
