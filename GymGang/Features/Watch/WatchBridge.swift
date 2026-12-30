@@ -116,14 +116,15 @@ final class WatchBridge {
     /// 生成进行中训练的快照，并跟踪它的每一处改动（包括还没保存的）
     private func syncLive(force: Bool = false) {
         guard isWatchReady, let context else { return }
-        let workout = withObservationTracking {
+        let (workout, next) = withObservationTracking {
             // 点了「结束」、正在看总结时，手表也停下来
-            context.activeWorkout.flatMap { FinishFlow.shared.isFinishing($0) ? nil : mirror.snapshot(of: $0) }
+            let active = context.activeWorkout.flatMap { FinishFlow.shared.isFinishing($0) ? nil : $0 }
+            return (active.map { mirror.snapshot(of: $0) }, active.flatMap(mirror.next))
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleLive() }
         }
         if workout == nil { mirror.reset() }
-        let new = WatchLive(sentAt: live.sentAt, workout: workout, applied: mirror.applied)
+        let new = WatchLive(sentAt: live.sentAt, workout: workout, applied: mirror.applied, canGroup: true, next: next)
         guard force || new != live || live.sentAt == .distantPast else { return }
         live = new
         live.sentAt = Date()

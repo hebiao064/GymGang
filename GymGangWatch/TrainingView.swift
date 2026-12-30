@@ -105,8 +105,15 @@ private struct EntryListPage: View {
                     .swipeActions {
                         Button(entry.isSkipped ? tr("恢复", "unskip") : tr("跳过"), systemImage: entry.isSkipped ? "arrow.uturn.backward" : "forward.fill") { training.toggleSkip(entry.id) }
                             .tint(.orange)
+                        // 和手机上长按动作一样：加进来和现在这个轮着做
+                        if let current = training.current(pairingWith: entry.id) {
+                            Button(tr("和\(current.displayName)轮着做"), systemImage: "arrow.left.arrow.right") { training.pairWithCurrent(entry.id) }.tint(.brand)
+                        }
                     }
-                    .accessibilityAction(named: entry.isSkipped ? tr("恢复", "unskip") : tr("跳过")) { training.toggleSkip(entry.id) }
+                    .accessibilityActions {
+                        Button(entry.isSkipped ? tr("恢复", "unskip") : tr("跳过")) { training.toggleSkip(entry.id) }
+                        if let current = training.current(pairingWith: entry.id) { Button(tr("和\(current.displayName)轮着做")) { training.pairWithCurrent(entry.id) } }
+                    }
                 }
                 if !workout.isFromPhone {
                     Button(tr("添加动作"), systemImage: "plus") { picking = true }

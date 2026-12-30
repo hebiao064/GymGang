@@ -773,6 +773,7 @@
 "把开启同步之前的记录写入「健康」，已经写过的不会重复。" = "Writes entries from before sync was turned on to Apple Health. Entries already written won’t be duplicated.";
 "把训练记录存到云端" = "Save your workouts to the cloud";
 "报告类型" = "Report type";
+"拆开" = "Ungroup";
 "拆开超级组" = "Ungroup superset";
 "拍摄建议" = "Filming tips";
 "拍摄日期" = "Date taken";

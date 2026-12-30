@@ -299,9 +299,8 @@ enum WorkoutService {
 
     // MARK: - 超级组
 
-    /// 让 members 组成一个超级组并排在一起；不足两个时等于拆开
-    static func group(_ members: [WorkoutEntry], in workout: Workout) {
-        let id = UUID().uuidString
+    /// 让 members 组成一个超级组并排在一起；不足两个时等于拆开。在手表上组成的，编号照手表的
+    static func group(_ members: [WorkoutEntry], in workout: Workout, as id: String = UUID().uuidString) {
         members.forEach { $0.supersetID = id }
         // 一轮做完一起休息，组内统一休息时间
         let rest = members.map(\.restSeconds).max() ?? 0

@@ -1,7 +1,7 @@
 #if DEBUG
 import Foundation
 
-/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped] [-share public|friends]`，不读写本地文件，也不连接手机。
+/// 仅供开发预览：启动参数 `-demo YES [-screen workout|rest|pair|fix|finish|phone|interval] [-pounds YES] [-guide YES|skipped] [-share public|friends]`，不读写本地文件，也不连接手机。
 @MainActor
 enum WatchDemo {
     nonisolated static var isEnabled: Bool { UserDefaults.standard.bool(forKey: "demo") }
@@ -53,6 +53,11 @@ enum WatchDemo {
         model.health.loadDemo()
         switch screen {
         case "workout", "rest": model.training.loadDemo(workout, resting: screen == "rest")
+        case "pair":
+            // 卧推做了一组，换到侧平举也做了一组；第三个动作留着，看怎么再加进来
+            for i in workout.entries.indices { workout.entries[i].superset = "" }
+            _ = workout.setDone(true, forSet: workout.entries[1].sets[0].id, at: Date())
+            model.training.loadDemo(workout, resting: true)
         case "fix":
             model.training.loadDemo(workout, resting: true)
             model.training.loadDemo(fixing: workout.lastDone?.id)

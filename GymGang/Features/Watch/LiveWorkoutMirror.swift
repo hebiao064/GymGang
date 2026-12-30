@@ -88,9 +88,26 @@ final class LiveWorkoutMirror {
             WorkoutService.remove(set, from: entry, in: context)
         case .finish:
             break
+        case .superset(let new):
+            if new.members.isEmpty { WorkoutService.ungroup(new.id, in: workout) } else {
+                let found = new.members.compactMap { member in
+                    entries.first { ref($0) == member.entry } ?? (workout.endedAt == nil ? nil : entries.last { $0.exercise?.refKey == member.exercise })
+                }
+                let members = entries.filter { entry in found.contains { $0 === entry } }
+                // 动作已经在手机上删掉了，剩下的不动
+                guard members.count > 1 else { return }
+                WorkoutService.group(members, in: workout, as: new.id)
+            }
+            guard workout.endedAt == nil else { break }
+            // 晚到的不改手机上接下来做什么
+            if Date().timeIntervalSince(edit.at) < 5, let next = entries.first(where: { ref($0) == new.next }) { VoiceLogger.shared.choose(next) }
+            if let timer { TrainingFlow.retitle(timer, in: workout) }
         }
         try? context.save()
     }
+
+    /// 手机上接下来做哪个动作
+    func next(in workout: Workout) -> String? { VoiceLogger.shared.current(in: workout).map { ref($0) } }
 
     /// 没有进行中的训练时释放缓存。对照表留着，手表晚到的修改还要用它找到对应的组。
     func reset() {

@@ -31,6 +31,12 @@ final class TrainingEngine {
     private(set) var timing: Timing?
     /// 正在改的、已经做完的一组。和手机一样直接改数值：勾还在，休息照走，接下来做哪一组也不变
     private(set) var fixing: String?
+    /// 这次休息里刚组成的超级组，点错了可以马上拆开
+    var justPaired: String? {
+        guard let paired, paired.rest == rest?.start, workout?.supersetLetters[paired.id] != nil else { return nil }
+        return paired.id
+    }
+    private var paired: (id: String, rest: Date)?
     /// 正在看完成页
     var isFinishing = false
     /// 刚点了「结束并分享」的训练，在首页说一声谁来发
@@ -82,6 +88,10 @@ final class TrainingEngine {
         if invited { followUntil = Date().addingTimeInterval(60) }
         guard workout == nil, let phone = store.phoneWorkout else { return }
         begin(rebased(phone))
+        // 练到一半才接过来的，从手机上接下来要做的那个开始
+        guard let next = phoneTarget else { return }
+        target = next
+        save(now: true)
     }
 
     private func begin(_ new: WatchWorkout) {
@@ -191,6 +201,57 @@ final class TrainingEngine {
     func addExercise(_ exercise: WatchExercise) {
         guard let id = workout?.add(exercise) else { return }
         select(entry: id)
+    }
+
+    // MARK: - 超级组
+
+    /// 旧版手机不认识手表组成的超级组：跟着它练时不问
+    private var canGroup: Bool { workout.map { !$0.isFromPhone || store.live?.canGroup == true } ?? false }
+    /// 休息页上问要不要一起轮着做的动作
+    var partner: WatchEntry? { canGroup ? workout?.partner?.partner : nil }
+    /// 正在做的动作；另一个动作能和它轮着做时才有
+    func current(pairingWith id: String) -> WatchEntry? {
+        guard canGroup, let workout, let entry, let other = workout.entry(id), entry.id != id, entry.pending != nil, other.pending != nil, !other.isSkipped,
+              workout.supersetLetters[entry.superset] == nil || entry.superset != other.superset else { return nil }
+        return entry
+    }
+
+    /// 休息页：和换过来之前的那个轮着做，接下来就做它
+    func pairWithPartner() {
+        guard canGroup, let pair = workout?.partner else { return }
+        self.pair(pair.last, with: pair.partner.id, next: pair.partner.id)
+    }
+    /// 动作列表：现在这个不换，接着轮到它
+    func pairWithCurrent(_ id: String) {
+        guard let entry = current(pairingWith: id) else { return }
+        pair(entry, with: id, next: entry.id)
+    }
+
+    /// entry 已经在轮的，再加进来一个
+    private func pair(_ entry: WatchEntry, with other: String, next: String) {
+        guard var w = workout else { return }
+        let isGrouped = w.supersetLetters[entry.superset] != nil, id = UUID().uuidString
+        let members = w.entries.filter { $0.id == entry.id || $0.id == other || isGrouped && $0.superset == entry.superset }
+        w.group(members.map(\.id), as: id)
+        workout = w
+        if target?.entry != next { target = WatchTarget(entry: next, set: w.entry(next)?.pending?.id) }
+        paired = rest.map { (id, $0.start) }
+        if w.isFromPhone { store.submit(.superset(.init(id: id, members: members.map { .init(entry: $0.id, exercise: $0.key) }, next: next)), for: w.id, soon: true) }
+        play(.click)
+        save(now: true)
+    }
+
+    func canUngroup(_ superset: String) -> Bool { canGroup && workout?.supersetLetters[superset] != nil }
+    func ungroup(_ superset: String) {
+        guard canUngroup(superset), var w = workout else { return }
+        // 点错了马上拆的，接下来做什么也退回去
+        let isUndo = justPaired == superset
+        w.ungroup(superset)
+        workout = w
+        if isUndo, let last = w.lastDoneEntry { moveOn(from: last) }
+        if w.isFromPhone { store.submit(.superset(.init(id: superset, next: isUndo ? target?.entry : nil)), for: w.id, soon: true) }
+        play(.click)
+        save(now: true)
     }
 
     private func moveOn(from id: String) {
@@ -380,6 +441,13 @@ final class TrainingEngine {
         return result
     }
 
+    /// 手机上接下来要做的那一组。旧版手机不说，按刚做完的那组往后推
+    private var phoneTarget: WatchTarget? {
+        guard let workout else { return nil }
+        if let entry = workout.entry(store.live?.next), let set = entry.pending { return WatchTarget(entry: entry.id, set: set.id) }
+        return workout.lastDoneEntry.flatMap { workout.next(after: $0) }
+    }
+
     private func phoneChanged() {
         guard let old = workout else {
             if Date() < followUntil { followPhone() }
@@ -406,6 +474,9 @@ final class TrainingEngine {
            let e = new.entryIndex(ofSet: latest.id) {
             target = new.next(after: new.entries[e].id) ?? WatchTarget(entry: new.entries[e].id, set: nil)
             startRest(after: latest.id, at: latest.doneAt ?? Date())
+        } else if timing == nil, new.entries.contains(where: { e in old.entry(e.id).map { $0.superset != e.superset } ?? false }), let next = phoneTarget {
+            // 手机上刚组成或拆开超级组：接下来做哪个跟着手机
+            target = next
         }
         let isValid = target?.set.map { new.set($0)?.isDone == false } ?? false
         if !isValid, timing == nil { target = new.next(after: target?.entry) ?? new.entries.last.map { WatchTarget(entry: $0.id, set: nil) } }
@@ -440,7 +511,7 @@ final class TrainingEngine {
     #if DEBUG
     func loadDemo(_ workout: WatchWorkout, resting: Bool) {
         self.workout = workout
-        target = workout.next(after: nil)
+        target = workout.next(after: workout.lastDoneEntry)
         if resting { rest = Rest(start: Date().addingTimeInterval(-20), end: Date().addingTimeInterval(70)) }
     }
     func loadDemo(fixing id: String?) { fixing = id }

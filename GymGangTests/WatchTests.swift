@@ -29,7 +29,7 @@ final class WatchTests: XCTestCase {
         var w = workout, order: [String] = [], current: String?
         while let target = w.next(after: current), let set = target.set, order.count < 50 {
             order.append(set)
-            _ = w.setDone(true, forSet: set, at: now)
+            _ = w.setDone(true, forSet: set, at: now.addingTimeInterval(Double(order.count)))
             current = target.entry
         }
         return order

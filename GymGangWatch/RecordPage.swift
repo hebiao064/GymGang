@@ -195,9 +195,7 @@ private struct SetPanel: View {
                 }
             }
             HStack(spacing: 4) {
-                if let superset {
-                    Text(superset).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).accessibilityLabel(tr("超级组 \(superset)"))
-                }
+                if let superset { SupersetMark(letter: superset) }
                 Text(entry.displayName)
                 if let last { Text(tr("上次 \(last)")).foregroundStyle(Color.ink2).layoutPriority(1) }
                 Spacer(minLength: 0)
@@ -216,6 +214,14 @@ private struct SetPanel: View {
         guard !set.values.isWarmup, let last = store.library.exercise(entry.key)?.last, !last.isEmpty else { return nil }
         let index = entry.sets.prefix { $0.id != set.id }.filter { !$0.values.isWarmup }.count
         return index < last.count ? last[index].text(mode, unit: store.unit) : nil
+    }
+}
+
+/// 动作名前面的小字母，同一个字母的轮着做
+private struct SupersetMark: View {
+    let letter: String
+    var body: some View {
+        Text(letter).font(.caption2.bold()).padding(.horizontal, 5).background(Color.pale, in: .capsule).accessibilityLabel(tr("超级组 \(letter)"))
     }
 }
 
@@ -331,12 +337,18 @@ private struct RestPanel: View {
                 let position = entry.position(of: set)
                 VStack(spacing: 0) {
                     Text(tr("接下来\(position.title)，\(position.total)")).font(.caption.weight(.semibold))
-                    Text(verbatim: "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))").font(.caption2).foregroundStyle(Color.ink2)
+                    HStack(spacing: 4) {
+                        if let letter = training.workout?.supersetLetters[entry.superset] { SupersetMark(letter: letter) }
+                        Text(verbatim: "\(entry.displayName) \(set.values.text(entry.trackingMode, unit: store.unit))").foregroundStyle(Color.ink2)
+                    }
+                    .font(.caption2)
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
             }
             Spacer(minLength: 0)
+            superset
             HStack(spacing: 5) {
                 button("−15", label: tr("减少 15 秒")) { training.adjustRest(-15) }
                 button(tr("跳过"), label: tr("跳过休息"), prominent: true) { training.stopRest() }
@@ -344,6 +356,34 @@ private struct RestPanel: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    /// 换了动作做完一组：问要不要两个轮着做。点了就在原地标上「超级组 A」，点错了能马上拆开
+    @ViewBuilder private var superset: some View {
+        if let partner = training.partner {
+            Button { training.pairWithPartner() } label: {
+                Label(tr("和\(partner.displayName)轮着做"), systemImage: "arrow.left.arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, minHeight: isLargeScreen ? 44 : 38)
+                    .background(Color.pale, in: .rect(cornerRadius: 12))
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } else if let id = training.justPaired, let letter = training.workout?.supersetLetters[id] {
+            HStack(spacing: 5) {
+                Label(tr("超级组 \(letter)"), systemImage: "arrow.left.arrow.right").font(.caption.weight(.semibold)).foregroundStyle(Color.brand).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                    .onAppear { AccessibilityNotification.Announcement(tr("超级组 \(letter)")).post() }
+                Button { training.ungroup(id) } label: {
+                    Text(tr("拆开")).font(.caption.weight(.semibold)).padding(.horizontal, 14).frame(minHeight: isLargeScreen ? 44 : 38).background(.quaternary, in: .rect(cornerRadius: 12)).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("拆开超级组"))
+            }
+        }
     }
 
     private func clock(_ size: CGFloat) -> some View {
@@ -461,6 +501,12 @@ private struct EntrySetsView: View {
                         }
                     }
                     Section {
+                        if training.canUngroup(entry.superset) {
+                            Button(tr("拆开超级组"), systemImage: "arrow.left.arrow.right") {
+                                training.ungroup(entry.superset)
+                                dismiss()
+                            }
+                        }
                         Button(tr("跳过这个动作"), systemImage: "forward.fill") {
                             training.toggleSkip(entryID)
                             dismiss()
