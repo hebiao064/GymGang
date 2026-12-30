@@ -106,6 +106,15 @@ final class WatchSupersetTests: XCTestCase {
         XCTAssertTrue(w.entries.allSatisfy { $0.ownRest == nil })
     }
 
+    /// 有的模板只在一组里最后一个动作上写休息：拿走的正好是它，剩下的也还有休息
+    func testLeavingTheOneThatHoldsTheRest() {
+        var w = workout([entry("a", sets: 3, rest: 0), entry("b", sets: 3, rest: 0), entry("c", sets: 3, rest: 90)])
+        for i in w.entries.indices { w.entries[i].superset = "s" }
+        w.leave("c")
+        XCTAssertEqual(w.entries.map(\.rest), [90, 90, 90])
+        XCTAssertEqual(w.supersets, ["s"])
+    }
+
     /// 三个轮着做的只移出一个，剩下两个挨在一起照旧轮；正在填的数字和做过的组都不动
     func testLeavingOneOfThree() {
         var w = workout([entry("a", sets: 3, rest: 120), entry("b", sets: 3), entry("c", sets: 3, rest: 180)], done: ["a1", "b1", "c1"])

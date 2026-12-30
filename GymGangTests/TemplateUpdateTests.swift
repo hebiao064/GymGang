@@ -431,6 +431,264 @@ final class TemplateUpdateTests: XCTestCase {
         XCTAssertEqual(start(routine).sortedEntries[1].sortedSets.map(\.weightKg), [25, 25], "下次还是带出 25")
     }
 
+    // MARK: 轮着做的
+
+    /// 「杠铃卧推1 侧平举1 深蹲」：同一个数字的是一组
+    private func shape(_ rows: [(key: String, superset: String)]) -> String {
+        var seen: [String] = []
+        return rows.map { row in
+            guard !row.superset.isEmpty else { return row.key }
+            if !seen.contains(row.superset) { seen.append(row.superset) }
+            return row.key + "\(seen.firstIndex(of: row.superset)! + 1)"
+        }.joined(separator: " ")
+    }
+    private func shape(_ rows: [TemplateDiff.Row]) -> String { shape(rows.map { ($0.plan.exerciseKey, $0.plan.supersetID) }) }
+    private func shape(_ routine: Routine) -> String { shape(routine.sortedItems.map { ($0.exercise?.refKey ?? "", $0.supersetID) }) }
+    private func shape(_ workout: Workout) -> String { shape(workout.sortedEntries.map { ($0.exercise?.refKey ?? "", $0.supersetID) }) }
+    private func names(_ keys: String..., by separator: String = " + ") throws -> String { try keys.map { try exercise($0).displayName }.joined(separator: separator) }
+    /// 四个动作，编号一样的是一组
+    private func fourMoves(_ supersets: [String] = ["", "", "", ""], rests: [Int] = [120, 90, 60, 180]) -> Routine {
+        RoutineService.create(name: "四个", items: zip(["bench_press", "incline_db_bench", "lateral_raise", "squat"], zip(supersets, rests)).map { plan($0, [50, 50], rest: $1.1, superset: $1.0) }, in: context)
+    }
+    /// 一人一组轮着做完
+    private func alternate(_ entries: [WorkoutEntry]) { for i in 0..<(entries.map { $0.sortedSets.count }.max() ?? 0) { for e in entries where i < e.sortedSets.count { finish([e.sortedSets[i]]) } } }
+
+    /// 主人碰到的：模板里本来就有的两个，练的时候组成一组。只有这一处不同也要问，存进去再开练真的是超级组
+    func testGroupedWhileTraining() throws {
+        let routine = fourMoves(), workout = start(routine), bench = try entry("bench_press", workout), raise = try entry("lateral_raise", workout)
+        finish([bench.sortedSets[0]])
+        WorkoutService.group([bench, raise], in: workout)
+        alternate([raise, bench])
+        doAll(workout)
+        let ask = ask()
+        ask.finished(try XCTUnwrap(end(workout)))
+        XCTAssertTrue(ask.ask(in: context))
+        let diff = try XCTUnwrap(ask.asking?.diff)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "lateral_raise")) 组成超级组"])
+        XCTAssertEqual(ask.asking?.picked.count, 1, "默认勾上")
+        XCTAssertEqual(shape(diff.applying([])), "bench_press incline_db_bench lateral_raise squat", "没勾就不动")
+        ask.update(in: context)
+        XCTAssertEqual(ask.notice?.text, "模板已更新 1 处")
+        XCTAssertEqual(shape(routine), "bench_press1 lateral_raise1 incline_db_bench squat")
+        XCTAssertEqual(routine.sortedItems.map(\.restSeconds), [120, 120, 90, 180], "组里统一用长的，别的不动")
+        XCTAssertEqual(text(routine).sorted(), text(fourMoves()).sorted(), "组数和重量不动")
+
+        // 用新模板再练：做完一个轮到另一个，练完一样就不问
+        let next = start(routine)
+        XCTAssertEqual(shape(next), "bench_press1 lateral_raise1 incline_db_bench squat")
+        let first = try entry("bench_press", next)
+        XCTAssertNil(WorkoutService.restAfter(first.sortedSets[0]), "一轮没做完不休息")
+        finish([first.sortedSets[0]])
+        XCTAssertEqual(TrainingFlow.next(in: next)?.entry.exercise?.refKey, "lateral_raise")
+        doAll(next)
+        XCTAssertEqual(try self.diff(next, routine).changes, [])
+        // 撤销就回到原来的顺序
+        ask.undo()
+        XCTAssertEqual(shape(routine), "bench_press incline_db_bench lateral_raise squat")
+        XCTAssertEqual(routine.sortedItems.map(\.restSeconds), [120, 90, 60, 180])
+    }
+
+    /// 先做的是后面那个，就排到它那里，先做的在前
+    func testGroupGoesWhereItStarted() throws {
+        let routine = fourMoves(), workout = start(routine), bench = try entry("bench_press", workout), raise = try entry("lateral_raise", workout)
+        finish([raise.sortedSets[0]])
+        WorkoutService.group([bench, raise], in: workout)
+        alternate([bench, raise])
+        doAll(workout)
+        let diff = try diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("lateral_raise", "bench_press")) 组成超级组"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "incline_db_bench lateral_raise1 bench_press1 squat")
+    }
+
+    /// 组成了，但另一个一组都没做，或者只做了热身：没有真的轮起来
+    func testGroupedButNeverAlternated() throws {
+        let routine = fourMoves(), workout = start(routine), bench = try entry("bench_press", workout), raise = try entry("lateral_raise", workout)
+        WorkoutService.group([bench, raise], in: workout)
+        finish(bench.sortedSets)
+        XCTAssertEqual(try diff(workout, routine).changes, [])
+
+        let warm = RoutineService.create(name: "有热身", items: [plan("bench_press", [50]), plan("squat", [100], warmups: 1)], in: context), second = start(warm)
+        WorkoutService.group(second.sortedEntries, in: second)
+        finish(try entry("bench_press", second).sortedSets + [try entry("squat", second).sortedSets[0]])
+        XCTAssertEqual(try diff(second, warm).changes, [])
+
+        // 三个里有一个没做，做了的两个照样算
+        let third = start(routine), three = try ["bench_press", "incline_db_bench", "lateral_raise"].map { try entry($0, third) }
+        WorkoutService.group(three, in: third)
+        alternate(Array(three.prefix(2)))
+        let diff = try diff(third, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "incline_db_bench")) 组成超级组"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press1 incline_db_bench1 lateral_raise squat")
+    }
+
+    func testThreeWayGroup() throws {
+        let routine = fourMoves(), workout = start(routine), three = try ["bench_press", "lateral_raise", "squat"].map { try entry($0, workout) }
+        WorkoutService.group(three, in: workout)
+        alternate(three)
+        doAll(workout)
+        let diff = try diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "lateral_raise", "squat")) 组成超级组"], "三个都写出来")
+        let rows = diff.applying(ids(diff, .superset))
+        XCTAssertEqual(shape(rows), "bench_press1 lateral_raise1 squat1 incline_db_bench")
+        XCTAssertEqual(rows.map(\.plan.restSeconds), [180, 180, 180, 90])
+    }
+
+    /// 模板里本来是超级组：没动过的不问；拆开的、加进一个的、拿出一个的都认得
+    func testTemplateGroupChanged() throws {
+        let pair = ["s", "s", "", ""], same = start(fourMoves(pair))
+        doAll(same)
+        XCTAssertEqual(try diff(same, fourMoves(pair)).changes, [])
+
+        // 拆开。以前组成时记不得各自休息多久，照模板里写的
+        var routine = fourMoves(pair, rests: [0, 90, 60, 180]), workout = start(routine)
+        WorkoutService.ungroup("s", in: workout)
+        doAll(workout)
+        var diff = try diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "incline_db_bench")) 不再是超级组"])
+        var rows = diff.applying(ids(diff, .superset))
+        XCTAssertEqual(shape(rows), "bench_press incline_db_bench lateral_raise squat")
+        XCTAssertEqual(rows.map(\.plan.restSeconds), [try exercise("bench_press").effectiveRest(), 90, 60, 180], "没写休息的用推荐值")
+        // 拆开了，但有一个没做，说不准
+        workout = start(routine)
+        WorkoutService.ungroup("s", in: workout)
+        finish(try entry("bench_press", workout).sortedSets)
+        XCTAssertEqual(try self.diff(workout, routine).changes, [])
+
+        // 加进一个
+        routine = fourMoves(pair)
+        workout = start(routine)
+        let three = try ["bench_press", "incline_db_bench", "squat"].map { try entry($0, workout) }
+        WorkoutService.group(three, in: workout)
+        alternate(three)
+        doAll(workout)
+        diff = try self.diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "incline_db_bench", "squat")) 把\(try names("squat"))加进超级组"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press1 incline_db_bench1 squat1 lateral_raise")
+
+        // 三个里拿出一个，剩下的两个照旧，休息也还在
+        routine = fourMoves(["s", "s", "s", ""], rests: [0, 0, 90, 180])
+        workout = start(routine)
+        WorkoutService.leaveSuperset(try entry("lateral_raise", workout), in: workout)
+        XCTAssertEqual(try ["bench_press", "incline_db_bench"].map { try entry($0, workout).restSeconds }, [90, 90])
+        doAll(workout)
+        diff = try self.diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("lateral_raise")) 不再和\(try names("bench_press", "incline_db_bench", by: "、"))轮着做"])
+        rows = diff.applying(ids(diff, .superset))
+        XCTAssertEqual(shape(rows), "bench_press1 incline_db_bench1 lateral_raise squat")
+        XCTAssertEqual(rows.map(\.plan.restSeconds), [90, 90, 90, 180])
+        // 拿出中间那个，剩下的两个还挨着
+        workout = start(routine)
+        WorkoutService.leaveSuperset(try entry("incline_db_bench", workout), in: workout)
+        doAll(workout)
+        diff = try self.diff(workout, routine)
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press1 lateral_raise1 incline_db_bench squat")
+
+        // 换了伴
+        routine = fourMoves(pair)
+        workout = start(routine)
+        let (bench, squat) = (try entry("bench_press", workout), try entry("squat", workout))
+        WorkoutService.leaveSuperset(try entry("incline_db_bench", workout), in: workout)
+        WorkoutService.group([bench, squat], in: workout)
+        alternate([bench, squat])
+        doAll(workout)
+        diff = try self.diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "squat")) 组成超级组，\(try names("incline_db_bench"))不再轮着做"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press1 squat1 incline_db_bench lateral_raise")
+    }
+
+    /// 三个里跳过一个没做：模板不动。拿出一个以后，没做的还跟着原来的伴
+    func testSkippedMembersStay() throws {
+        let routine = fourMoves(["s", "s", "s", ""])
+        var workout = start(routine)
+        alternate(Array(workout.sortedEntries.prefix(2)))
+        XCTAssertEqual(try diff(workout, routine).changes, [])
+
+        workout = start(routine)
+        WorkoutService.leaveSuperset(try entry("bench_press", workout), in: workout)
+        finish(try entry("bench_press", workout).sortedSets + entry("incline_db_bench", workout).sortedSets)
+        let diff = try diff(workout, routine)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press")) 不再和\(try names("incline_db_bench", "lateral_raise", by: "、"))轮着做"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press incline_db_bench1 lateral_raise1 squat")
+    }
+
+    /// 和换掉的、新加的、删掉的、组数一起出现，挑哪几处都不乱
+    func testGroupsWithOtherChanges() throws {
+        let routine = fourMoves(), workout = start(routine)
+        let press = WorkoutService.replace(try entry("bench_press", workout), with: try exercise("db_bench"), in: workout, context: context), raise = try entry("lateral_raise", workout)
+        WorkoutService.group([press, raise], in: workout)
+        WorkoutService.addSet(to: raise, in: context)
+        alternate([press, raise])
+        // 新加的加进这一组，另一个新加的自己做
+        let cable = WorkoutService.add(try exercise("triceps_pushdown"), to: workout, sets: 2, in: context)
+        WorkoutService.group([press, raise, cable], in: workout)
+        finish(cable.sortedSets)
+        WorkoutService.remove(try entry("squat", workout), from: workout, in: context)
+        doAll(workout)
+        let diff = try diff(workout, routine)
+        XCTAssertEqual(diff.changes.map(\.kind).filter { $0 != .weight }, [.added, .swapped, .removed, .superset, .sets])
+        XCTAssertEqual(diff.changes.first { $0.kind == .superset }?.title, try names("db_bench", "lateral_raise", "triceps_pushdown"))
+        XCTAssertEqual(diff.changes.first { $0.kind == .added }?.detail, "新加的动作", "超级组另有一行，不说两遍")
+        func shape(_ kinds: TemplateDiff.Change.Kind...) -> String { self.shape(diff.applying(Set(diff.changes.filter { kinds.contains($0.kind) }.map(\.id)))) }
+        XCTAssertEqual(shape(.added, .swapped, .removed, .superset, .sets), "db_bench1 lateral_raise1 triceps_pushdown1 incline_db_bench")
+        XCTAssertEqual(shape(.superset), "bench_press1 lateral_raise1 incline_db_bench squat", "没加、没换，原来的两个轮着做")
+        XCTAssertEqual(shape(.swapped), "db_bench incline_db_bench lateral_raise squat")
+        XCTAssertEqual(shape(.added), "bench_press incline_db_bench lateral_raise triceps_pushdown squat", "没勾超级组，新加的自己做")
+        XCTAssertEqual(shape(.removed), "bench_press incline_db_bench lateral_raise")
+        XCTAssertEqual(shape(.sets, .superset), "bench_press1 lateral_raise1 incline_db_bench squat")
+        XCTAssertEqual(diff.applying(ids(diff, .sets, .superset))[1].plan.sets.count, 3)
+    }
+
+    /// 新加的和模板里的一个轮着做：写在新加的那一行，不另列一行
+    func testNewExerciseSaysWhoItAlternatesWith() throws {
+        let routine = fourMoves(), workout = start(routine), bench = try entry("bench_press", workout), cable = WorkoutService.add(try exercise("triceps_pushdown"), to: workout, sets: 2, in: context)
+        WorkoutService.group([bench, cable], in: workout)
+        alternate([bench, cable])
+        doAll(workout)
+        let diff = try diff(workout, routine)
+        XCTAssertEqual(diff.changes.map(\.detail), ["新加的动作，和\(try names("bench_press"))轮着做"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .added))), "bench_press1 triceps_pushdown1 incline_db_bench lateral_raise squat")
+    }
+
+    /// 练的时候在别处把模板改了：改成一样的就不问，自己没动过的不提
+    func testGroupsComparedWithTheTemplateAsItIsNow() throws {
+        let routine = fourMoves(), workout = start(routine)
+        doAll(workout)
+        RoutineService.apply(["x", "x", "", ""], to: routine)
+        XCTAssertEqual(try diff(workout, routine).changes, [], "不是练的时候拆的")
+
+        let same = fourMoves(), second = start(same)
+        WorkoutService.group(Array(second.sortedEntries.prefix(2)), in: second)
+        doAll(second)
+        RoutineService.apply(["x", "x", "", ""], to: same)
+        XCTAssertEqual(try diff(second, same).changes, [])
+    }
+
+    /// 手表上组的、手表上结束的，手机下次打开也问
+    func testGroupedOnTheWatch() throws {
+        let routine = fourMoves(), library = WatchLibraryBuilder.make(in: context)
+        var record = WatchWorkout(plan: library.routines.first { $0.id == routine.id }, library: library, at: clock)
+        for i in [0, 2] { record.entries[i].superset = "手表" }
+        for i in [0, 2, 1] { for set in record.entries[i].sets { clock += 60; _ = record.setDone(true, forSet: set.id, at: clock) } }
+        record.endedAt = clock
+        TemplateAsk.shared.drop()
+        _ = try XCTUnwrap(WatchImport.save(JSONDecoder().decode(WatchWorkout.self, from: JSONEncoder().encode(record.pruned)), in: context))
+        let diff = TemplateDiff(try XCTUnwrap(TemplateAsk.shared.pending), routine, in: context)
+        XCTAssertEqual(text(diff.changes), ["\(try names("bench_press", "lateral_raise")) 组成超级组"])
+        XCTAssertEqual(shape(diff.applying(ids(diff, .superset))), "bench_press1 lateral_raise1 incline_db_bench squat")
+    }
+
+    /// 升级以前练完、还没问的那一次，存着的样子也读得出来
+    func testReadsFactsSavedBefore() throws {
+        let routine = fourMoves(), workout = start(routine)
+        doAll(workout)
+        var facts = try XCTUnwrap(end(workout))
+        facts.idle = nil
+        for i in facts.entries.indices { facts.entries[i].beganSuperset = nil }
+        let old = try JSONEncoder().encode(facts)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("idle"))
+        XCTAssertEqual(TemplateDiff(try JSONDecoder().decode(TemplateFacts.self, from: old), routine, in: context).changes, [])
+    }
+
     // MARK: 和现在的模板比
 
     /// 练的时候在别处把模板改成一样的了，就没有这一条；没选的部分不盖掉

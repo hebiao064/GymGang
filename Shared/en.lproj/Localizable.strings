@@ -1230,6 +1230,7 @@
 "组##title" = "Sets";
 "组内动作轮流做，每轮都做完后才开始休息。" = "Do the exercises back to back. Rest starts after each full round.";
 "组成超级组" = "Create superset";
+"组成超级组##change" = "Now a superset";
 "组数" = "Sets";
 "组类型" = "Set type";
 "组间休息" = "Rest between sets";
@@ -1410,6 +1411,11 @@
 "账号和云端的全部数据会立即删除，无法恢复。这台手机上的记录会保留。" = "Your account and all your data in the cloud will be deleted immediately and can’t be recovered. Records on this iPhone are kept. ";
 "超级组" = "Superset";
 "超级组，%@" = "Superset, %@";
+"不再是超级组" = "No longer a superset";
+"不再和%@轮着做" = "No longer alternates with %@";
+"把%@加进超级组" = "Adds %@ to the superset";
+"新加的动作，和%@轮着做" = "New exercise, alternates with %@";
+"组成超级组，%@不再轮着做" = "Now a superset, without %@";
 "超过 10 次时估算误差较大，建议用 3–8 次的重组来算。" = "Estimates are less accurate above 10 reps. Use a heavy set of 3–8 reps.";
 "距离" = "Distance";
 "距离按 %@ mm 的杠铃片换算。镜头没有正对侧面、手机晃动或圆圈没贴合片沿，都会让结果有偏差。" = "Distances are scaled from a %@ mm plate. Results will be off if the camera isn’t directly side-on, the phone moves, or the circle doesn’t fit the plate’s edge.";

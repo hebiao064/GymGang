@@ -435,8 +435,10 @@ extension WatchWorkout {
     /// 计划里就是超级组的，有的只在最后一个动作上写休息，别的是 0：拆开后用 defaultRest
     mutating func leave(_ id: String, defaultRest: (String) -> Int? = { _ in nil }) {
         guard let i = entries.firstIndex(where: { $0.id == id }), !entries[i].superset.isEmpty else { return }
-        let superset = entries[i].superset
+        let superset = entries[i].superset, all = entries.indices.filter { entries[$0].superset == superset }, rest = all.map { entries[$0].rest }.max() ?? 0
         release(i, defaultRest)
+        // 拿出去的正好是写着休息的那个，剩下的也要照样休息
+        if all.count > 2 { for other in all where other != i { entries[other].rest = rest } }
         tidy(superset, defaultRest)
     }
 

@@ -12,6 +12,8 @@ struct TemplateStart: Codable, Equatable {
         var now: String?
         /// 换之前已经做过几组、还留在训练里的动作
         var old: [String] = []
+        /// 和谁一组
+        var superset: String?
     }
     var workoutID: UUID
     var unit: String
@@ -25,7 +27,7 @@ struct TemplateStart: Codable, Equatable {
     @MainActor
     init(_ workout: Workout, _ routine: Routine) {
         self.init(workoutID: workout.id, unit: .saved, items: routine.sortedItems.compactMap { item in
-            item.exercise.map { Item(key: $0.refKey, sets: SetCount(item.planned.sets.map { $0.kind == .warmup })) }
+            item.exercise.map { Item(key: $0.refKey, sets: SetCount(item.planned.sets.map { $0.kind == .warmup }), superset: item.supersetID) }
         })
     }
 
@@ -74,6 +76,8 @@ struct TemplateFacts: Codable, Equatable {
         var rest: Int, superset: String
         /// 第一组什么时候做完的
         var startedAt: Date?
+        /// 开始时和谁一组；空的不知道
+        var beganSuperset: String?
 
         var isSwapped: Bool { slot.map { $0.key != key } ?? false }
         func did(warmup: Bool) -> [Did] { sets.filter { ($0.set.kind == .warmup) == warmup } }
@@ -86,6 +90,9 @@ struct TemplateFacts: Codable, Equatable {
     var entries: [Entry]
     /// 手动删掉的
     var removed: [Slot]
+    struct Idle: Codable, Equatable { var slot: Slot, superset: String }
+    /// 模板里的、还在训练里但一组没做的，结束时和谁一组
+    var idle: [Idle]?
     /// 开始时模板里的动作
     var began: [String]
 }
@@ -127,7 +134,7 @@ extension TemplateFacts {
 
     /// 把训练里的动作和开始时模板里的一个个对上
     private init?(workoutID: UUID, routineID: UUID, from: Date, to: Date, units: [String], _ rows: [Entry], _ items: [TemplateStart.Item]) {
-        var left = rows, found: [Entry] = [], removed: [Slot] = [], seen: [String: Int] = [:]
+        var left = rows, found: [Entry] = [], removed: [Slot] = [], idle: [Idle] = [], seen: [String: Int] = [:]
         func claim(_ key: String) -> Entry? { left.firstIndex { $0.key == key }.map { left.remove(at: $0) } }
         let slots = items.map { item in
             defer { seen[item.key, default: 0] += 1 }
@@ -149,10 +156,15 @@ extension TemplateFacts {
                 if entry == nil, back == nil { removed.append(slots[i]) }
                 entry = back
             }
-            guard var entry else { continue }
+            guard var entry else {
+                // 换来的那个一组没做
+                if let left = current[i] { idle.append(.init(slot: slots[i], superset: left.superset)) }
+                continue
+            }
             entry.slot = slots[i]
+            entry.beganSuperset = item.superset
             if item.now == nil { entry.began = item.sets }
-            if entry.sets.contains(where: \.isDone) { found.append(entry) }
+            if entry.sets.contains(where: \.isDone) { found.append(entry) } else { idle.append(.init(slot: slots[i], superset: entry.superset)) }
         }
         found += left.filter { !$0.key.isEmpty && $0.worked }
         guard !found.isEmpty else { return nil }
@@ -161,7 +173,7 @@ extension TemplateFacts {
         if found.allSatisfy({ $0.startedAt != nil }) { found.sort { ($0.startedAt!, $0.order) < ($1.startedAt!, $1.order) } }
         // 有动作被从动作库里删了，对不上的那一项说不准是不是它
         if rows.contains(where: \.key.isEmpty) { removed = [] }
-        self.init(workoutID: workoutID, routineID: routineID, startedAt: from, endedAt: to, units: units, entries: found, removed: removed, began: items.map(\.key))
+        self.init(workoutID: workoutID, routineID: routineID, startedAt: from, endedAt: to, units: units, entries: found, removed: removed, idle: idle, began: items.map(\.key))
     }
 }
 
@@ -177,7 +189,7 @@ struct TemplateDiff {
         init(_ exercise: Exercise, _ plan: PlannedExercise) { (self.exercise, self.plan) = (exercise, plan) }
     }
     struct Change: Identifiable, Equatable {
-        enum Kind: String { case added, swapped, removed, sets, warmups, weight }
+        enum Kind: String { case added, swapped, removed, superset, sets, warmups, weight }
         var id: String, kind: Kind, title: String, detail: String
         /// 「4 → 5 组」；新加的、换掉的没有 old，删掉的两个都没有
         var old = "", new = ""
@@ -190,6 +202,7 @@ struct TemplateDiff {
     private let exercises: [String: Exercise]
     /// 训练里第几个动作 → 模板里第几项
     private let matched: [Int: Int]
+    private let supersets: TemplateSupersets
 
     init(_ facts: TemplateFacts, _ routine: Routine, unit: WeightUnit = .saved, in context: ModelContext) {
         self.facts = facts
@@ -204,20 +217,23 @@ struct TemplateDiff {
         /// 开始以后在别处已经加进模板了
         func isAlreadyIn(_ key: String) -> Bool { rows.count { $0.plan.exerciseKey == key } > facts.began.count { $0 == key } }
 
-        var matched: [Int: Int] = [:], added: [Change] = [], swapped: [Change] = [], inside: [(Int, [Change])] = []
+        var matched: [Int: Int] = [:], new: [Int] = [], skipped: [Int: String] = [:], added: [Change] = [], swapped: [Change] = [], inside: [(Int, [Change])] = []
         for (e, entry) in facts.entries.enumerated() {
             guard let exercise = exercises[entry.key] else { continue }
             let id = "\(e)"
             guard let slot = entry.slot else {
                 if entry.worked, !isAlreadyIn(entry.key) {
+                    new.append(e)
                     added.append(.init(id: "added." + id, kind: .added, title: exercise.displayName, detail: tr("新加的动作"), new: tr("\(entry.did(warmup: false).count(where: \.isDone)) 组")))
                 }
                 continue
             }
             guard let r = place(slot), let old = rows[r].exercise else { continue }
             matched[e] = r
+            // 只做了热身，还没真的轮起来
+            if !entry.worked { skipped[r] = entry.superset }
             if entry.isSwapped {
-                guard !isAlreadyIn(entry.key) else { continue }
+                guard !isAlreadyIn(entry.key) else { skipped[r] = entry.superset; continue }
                 swapped.append(.init(id: "swapped." + id, kind: .swapped, title: tr("\(old.displayName) 换成 \(exercise.displayName)"), detail: tr("换了动作"), new: tr("\(rows[r].plan.workSets) 组")))
                 continue
             }
@@ -238,9 +254,18 @@ struct TemplateDiff {
         let removed = facts.removed.compactMap { slot in
             place(slot).map { r in Change(id: "removed.\(slot.key).\(slot.n)", kind: .removed, title: tr("去掉 \(rows[r].exercise?.displayName ?? "")", "title"), detail: tr("这次删掉了")) }
         }
-        self.matched = matched
-        // 先是多了、少了哪个动作，再按模板的顺序列组数和重量
-        changes = added + swapped + removed + inside.sorted { $0.0 < $1.0 }.flatMap(\.1)
+        for item in facts.idle ?? [] { if let r = place(item.slot) { skipped[r] = item.superset } }
+        let supersets = TemplateSupersets(facts, template: rows.map(\.plan.supersetID), done: matched.filter { skipped[$0.value] == nil }, added: new, idle: skipped,
+                                          names: { exercises[facts.entries[$0].key]?.displayName ?? "" }, rowNames: { rows[$0].exercise?.displayName ?? tr("已删除的动作") })
+        // 新加的和谁轮着做，写在它自己那一行；模板里原来的也变了，才另列一行
+        for (i, e) in new.enumerated() where supersets.change(of: e) == nil {
+            guard let id = supersets.groups[e] else { continue }
+            let mates = facts.entries.indices.filter { $0 != e && supersets.groups[$0] == id }.compactMap { exercises[facts.entries[$0].key]?.displayName }
+            if !mates.isEmpty { added[i].detail = tr("新加的动作，和\(mates.joined(separator: tr("、", "separator")))轮着做") }
+        }
+        (self.matched, self.supersets) = (matched, supersets)
+        // 先是多了、少了哪个动作，再是谁和谁轮着做，然后按模板的顺序列组数和重量
+        changes = added + swapped + removed + supersets.changes.map { .init(id: $0.id, kind: .superset, title: $0.title, detail: $0.detail) } + inside.sorted { $0.0 < $1.0 }.flatMap(\.1)
     }
 
     // MARK: 哪里不一样
@@ -299,7 +324,7 @@ struct TemplateDiff {
 
     /// 只改挑中的几处，别的照现在的模板
     func applying(_ ids: Set<String>) -> [Row] {
-        var places = rows.map { Place(row: $0) }
+        var places = rows.enumerated().map { Place(row: $1, at: $0) }
         for (e, r) in matched {
             places[r].entry = e
             let entry = facts.entries[e]
@@ -317,6 +342,7 @@ struct TemplateDiff {
             guard let exercise = exercises[entry.key] else { continue }
             insert(Row(exercise, new(exercise, entry)), e, into: &places)
         }
+        for change in supersets.changes where ids.contains(change.id) { regroup(change, &places) }
         var result = places.filter { !$0.isGone }.map(\.row)
         // 只剩一个动作的超级组拆开
         for (i, id) in Supersets.normalized(result.map(\.plan.supersetID)).enumerated() where result[i].plan.supersetID != id { result[i].plan.supersetID = id }
@@ -325,9 +351,37 @@ struct TemplateDiff {
 
     private struct Place {
         var row: Row
+        /// 模板里第几项；空的是新加的
+        var at: Int?
         /// 训练里第几个动作
-        var entry: Int? = nil
+        var entry: Int?
         var isGone = false
+    }
+
+    /// 轮着做的排到一起，跟着先做的那个的位置，别的动作顺序不动。休息和训练里组成超级组时一样：组里统一用最长的
+    private func regroup(_ change: TemplateSupersets.Change, _ places: inout [Place]) {
+        // 有的模板只在组里最后一个动作上写休息，拆开前先看整组的
+        let whole = Dictionary(places.map { ($0.row.plan.supersetID, $0.row.plan.restSeconds) }, uniquingKeysWith: max)
+        var groups: [String] = [], rests: [String: Int] = [:]
+        for i in places.indices {
+            guard let id = places[i].entry.flatMap({ change.entries[$0] }) ?? places[i].at.flatMap({ change.idle[$0] }) else { continue }
+            let plan = places[i].row.plan
+            places[i].row.plan.supersetID = id
+            if id.isEmpty {
+                if plan.restSeconds == 0, let exercise = places[i].row.exercise { places[i].row.plan.restSeconds = places[i].entry.map { facts.entries[$0].rest }.flatMap { $0 > 0 ? $0 : nil } ?? exercise.effectiveRest() }
+            } else {
+                if !groups.contains(id) { groups.append(id) }
+                rests[id] = max(rests[id] ?? 0, plan.restSeconds, plan.supersetID.isEmpty ? 0 : whole[plan.supersetID] ?? 0)
+            }
+        }
+        for id in groups {
+            var members = places.indices.filter { places[$0].row.plan.supersetID == id }
+            for i in members { places[i].row.plan.restSeconds = rests[id]! }
+            if change.isFormed { members.sort { (places[$0].entry ?? .max, $0) < (places[$1].entry ?? .max, $1) } }
+            guard let first = members.first else { continue }
+            let others = places.indices.filter { !members.contains($0) }
+            places = (others.filter { $0 < first } + members + others.filter { $0 > first }).map { places[$0] }
+        }
     }
 
     private func revise(_ plan: PlannedExercise, _ exercise: Exercise, _ entry: TemplateFacts.Entry, _ e: Int, _ ids: Set<String>) -> PlannedExercise {
@@ -399,11 +453,15 @@ struct TemplateDiff {
             while high + 1 < places.count, places[high + 1].row.plan.supersetID == id { high += 1 }
             return low...high
         }
-        let mates = entry.superset.isEmpty ? [] : places.indices.filter { i in !places[i].isGone && places[i].entry.map { facts.entries[$0].superset == entry.superset } ?? false }
+        // 模板里原来的也变了的，跟着那一行走
+        let id = supersets.change(of: e) == nil ? supersets.groups[e] : nil
+        let mates = places.indices.filter { i in id != nil && !places[i].isGone && places[i].entry.map { supersets.groups[$0] == id } ?? false }
         if let mate = mates.last(where: { places[$0].entry! < e }) ?? mates.first {
             if places[mate].row.plan.supersetID.isEmpty { places[mate].row.plan.supersetID = entry.superset }
             place.row.plan.supersetID = places[mate].row.plan.supersetID
-            let around = group(at: mate)
+            let around = group(at: mate), rest = max(row.plan.restSeconds, places[around].map(\.row.plan.restSeconds).max() ?? 0)
+            place.row.plan.restSeconds = rest
+            for i in around { places[i].row.plan.restSeconds = rest }
             let isFirst = mates.allSatisfy { facts.entries[places[$0].entry!].order > entry.order }
             return places.insert(place, at: isFirst ? around.lowerBound : around.upperBound + 1)
         }
