@@ -694,7 +694,7 @@ final class VoiceLogger {
         guard let focus, focus.entry.modelContext != nil, !focus.entry.isDeleted, focus.entry.workout === workout, !(workout.completedSets.contains { ($0.completedAt ?? .distantPast) > focus.since }) else { return nil }
         return focus.entry
     }
-    func choose(_ entry: WorkoutEntry?) { focus = entry.map { ($0, Date()) } }
+    func choose(_ entry: WorkoutEntry?, at date: Date = Date()) { focus = entry.map { ($0, date) } }
     /// 什么时候说的不轮着做了，在手表上说的也算
     var unpairedAt = Date.distantPast
 

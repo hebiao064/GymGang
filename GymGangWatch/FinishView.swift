@@ -8,6 +8,8 @@ struct FinishView: View {
     let workout: WatchWorkout
     /// 忘了结束时，可以按最后一组的时间结束
     var forgottenEnd: Date?
+    /// 跟着手机练的，只能在手机上放弃
+    var canDiscard = true
     /// 第二个值：发到哪里，点「结束」时为空
     let save: (Date, WatchShare?) -> Void
     /// 为空表示不能再继续（间歇计时已走完）
@@ -49,7 +51,7 @@ struct FinishView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 6)
                 if let resume { button(tr("继续训练"), .quiet, resume) }
-                if !workout.isFromPhone { button(tr("放弃"), .danger) { confirmDiscard = true } }
+                if canDiscard { button(tr("放弃"), .danger) { confirmDiscard = true } }
             }
         }
         .navigationTitle(workout.displayName)

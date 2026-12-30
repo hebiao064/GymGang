@@ -2319,3 +2319,8 @@
 "联系我们" = "Contact us";
 "长期计划不能用语音改，请到计划页里改" = "Your plan can’t be changed by voice. Edit it in your plan";
 "训练中会发送：转成文字的这句话（反问后还有上一句和问题）、正在练的训练和每组的重量次数、长期计划、全部动作的名称（包括你自己建的）、单位、杆重和星期几。没在训练时会发送：这句话、模板和训练日的名字、动作的名称。都从手机直接发给 %@，不经过我们的服务器，按它的隐私政策处理。不会发送：录音、身体数据、姓名和账号。" = "Sent during a workout: the text of what you said (plus your last request and the question, if it asked you one), your current workout with the weight and reps of each set, your long-term plan, the names of all exercises, including ones you made, your unit, bar weight and the day of the week. Sent when you’re not training: the text of what you said, the names of your templates and program days, and exercise names. It all goes straight from your phone to %@, not through our server, and is handled under its privacy policy. Not sent: recordings, body data, your name, or your account.";
+"先记在手表上，连上后传到手机" = "Saved on watch, syncs later";
+"手机上有另一场没练完，这场练完再传过去" = "Another workout is open on iPhone. This one syncs once you finish it.";
+"手机上还有一场没练完" = "A workout is still open on iPhone";
+"接着练「%@」" = "Continue “%@”";
+"另外开始" = "Start a new one";

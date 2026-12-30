@@ -9,7 +9,7 @@ struct TrainingView: View {
 
     var body: some View {
         if training.isFinishing, let workout = training.workout {
-            FinishView(workout: workout, forgottenEnd: training.forgottenEnd) { training.finish(at: $0, share: $1) } resume: { training.isFinishing = false } discard: { training.discard() }
+            FinishView(workout: workout, forgottenEnd: training.forgottenEnd, canDiscard: training.startedHere) { training.finish(at: $0, share: $1) } resume: { training.isFinishing = false } discard: { training.discard() }
         } else {
             TabView(selection: $page) {
                 ControlsPage { page = .record }.tag(Page.controls)
@@ -26,6 +26,7 @@ struct TrainingView: View {
 // MARK: - 控制
 
 private struct ControlsPage: View {
+    @Environment(PhoneStore.self) private var store
     @Environment(TrainingEngine.self) private var training
     @Environment(HealthSession.self) private var health
     let showRecord: () -> Void
@@ -46,25 +47,23 @@ private struct ControlsPage: View {
                         metric(health.calories > 0 ? "\(Int(health.calories))" : "—", tr("千卡"))
                         metric("\(workout.doneSets.count)/\(workout.allSets.count)", tr("组", "title"))
                     }
+                    if let note = training.offlineNote { OfflineNote(text: note).font(.caption2).lineLimit(4) }
                     if workout.doneSets.isEmpty {
-                        if !workout.isFromPhone {
+                        if training.startedHere {
                             Button(tr("放弃训练"), systemImage: "xmark", role: .destructive) { confirmDiscard = true }
                         }
                     } else {
                         Button(tr("结束训练"), systemImage: "checkmark") { training.isFinishing = true }.tint(.brand)
                     }
-                    if workout.isFromPhone {
-                        Button(tr("只在手机上继续"), systemImage: "iphone.gen3") { confirmLeave = true }
-                    } else {
-                        Button(tr("添加动作"), systemImage: "plus") { picking = true }
-                    }
+                    if training.canAddExercise { Button(tr("添加动作"), systemImage: "plus") { picking = true } }
+                    if workout.isFromPhone { Button(tr("只在手机上继续"), systemImage: "iphone.gen3") { confirmLeave = true } }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
             }
             .sheet(isPresented: $picking) { ExercisePicker { training.addExercise($0); showRecord() } }
             .confirmationDialog(tr("手表不再记录这次训练？"), isPresented: $confirmLeave, titleVisibility: .visible) {
-                Button(tr("退出", "watch")) { training.discard() }
+                Button(tr("退出", "watch")) { training.leave() }
                 Button(tr("取消"), role: .cancel) {}
             } message: { Text(tr("手机上的训练不受影响。")) }
             .confirmationDialog(tr("放弃这次训练？"), isPresented: $confirmDiscard, titleVisibility: .visible) {
@@ -81,6 +80,14 @@ private struct ControlsPage: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// 没连上手机时才出现
+struct OfflineNote: View {
+    let text: String
+    var body: some View {
+        Label(text, systemImage: "iphone.slash").foregroundStyle(Color.ink2).minimumScaleFactor(0.7).multilineTextAlignment(.leading)
     }
 }
 
@@ -104,9 +111,7 @@ private struct EntryListPage: View {
                         }
                     } else { ForEach(block) { row($0) } }
                 }
-                if !workout.isFromPhone {
-                    Button(tr("添加动作"), systemImage: "plus") { picking = true }
-                }
+                if training.canAddExercise { Button(tr("添加动作"), systemImage: "plus") { picking = true } }
             }
             .sheet(isPresented: $picking) { ExercisePicker { training.addExercise($0); showRecord() } }
         }

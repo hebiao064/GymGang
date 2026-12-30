@@ -21,6 +21,10 @@ final class HealthSession: NSObject {
     @ObservationIgnored private var isFinishing = false
     @ObservationIgnored private var queued: (date: Date, activity: HKWorkoutActivityType)?
 
+    /// 要不要让手机也知道这次体能训练
+    @ObservationIgnored private var wantsMirror = false
+    @ObservationIgnored private var isMirrored = false
+
     private static let bpm = HKUnit.count().unitDivided(by: .minute())
 
     /// 开始采集。App 重启后先尝试接回系统里还在进行的会话。
@@ -42,7 +46,10 @@ final class HealthSession: NSObject {
             guard mine == attempt else { return }
             let old = try? await store.recoverActiveWorkoutSession()
             guard mine == attempt else { return end(old) }
-            if let old { return attach(old) }
+            if let old {
+                attach(old)
+                return mirrorIfNeeded()
+            }
 
             let configuration = HKWorkoutConfiguration()
             configuration.activityType = activity
@@ -51,7 +58,24 @@ final class HealthSession: NSObject {
             attach(new)
             // 授权弹窗可能耽误一会儿，开始时间仍按训练的开始时间算
             new.startActivity(with: date)
-            do { try await builder?.beginCollection(at: date) } catch { if session === new { fail() } }
+            do {
+                try await builder?.beginCollection(at: date)
+                mirrorIfNeeded()
+            } catch { if session === new { fail() } }
+        }
+    }
+
+    /// 在手表上开始的训练：系统会在后台打开手机 App，给它十秒开锁屏上的实时活动。
+    /// 只靠手表发消息唤醒的话，手机锁着时开不了。可以重复调用，没成功的下次再试
+    func mirror() {
+        wantsMirror = true
+        mirrorIfNeeded()
+    }
+    private func mirrorIfNeeded() {
+        guard wantsMirror, !isMirrored, let session, session.state == .running else { return }
+        isMirrored = true
+        Task {
+            do { try await session.startMirroringToCompanionDevice() } catch { if session === self.session { isMirrored = false } }
         }
     }
 
@@ -136,6 +160,7 @@ final class HealthSession: NSObject {
         session = nil
         builder = nil
         isRunning = false
+        (wantsMirror, isMirrored) = (false, false)
         (heartRate, averageHeartRate, calories) = (0, 0, 0)
     }
 
@@ -156,6 +181,7 @@ extension HealthSession: HKWorkoutSessionDelegate, HKLiveWorkoutBuilderDelegate 
         Task { @MainActor in
             guard workoutSession === session else { return }
             isRunning = toState == .running
+            mirrorIfNeeded()
         }
     }
     nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {

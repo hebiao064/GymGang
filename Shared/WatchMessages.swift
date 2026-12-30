@@ -21,6 +21,8 @@ enum WatchWire {
         static let workout = "workout"
         static let workoutID = "workoutID"
         static let edits = "edits"
+        /// 手表上开始、还没练完的训练，只发给 WatchLive.canStart 的手机
+        static let started = "started"
         static let refresh = "refresh"
     }
 
@@ -488,6 +490,40 @@ struct WatchLive: Codable, Equatable {
     var canGroup: Bool?
     /// 手机上接下来做哪个动作
     var next: String?
+    /// 手机收得下在手表上开始的训练，也认识 WatchEdit.Action 里 addEntry 以后的那几种
+    var canStart: Bool?
+    /// 手机上正在走的休息。只有 canStart 的手机会说
+    var rest: WatchRest?
+}
+
+/// 正在走的一次休息
+struct WatchRest: Codable, Hashable {
+    var start: Date
+    var end: Date
+}
+
+/// 在手表上开始的训练现在的样子。手机收下以前，每次有变化都整个发一遍；收下以后，就和跟着手机练一样，改哪里发哪里
+struct WatchStart: Codable, Equatable {
+    var workout: WatchWorkout
+    /// 开始以后在手表上减掉的组，手机可能已经收到过
+    var removed: [String] = []
+    /// 接下来做哪个动作
+    var next: String?
+    var rest: WatchRest?
+
+    /// 手机那份已经有手表上的全部内容，可以跟着手机练了
+    func isCovered(by phone: WatchWorkout) -> Bool {
+        guard phone.id == workout.id, !removed.contains(where: { phone.set($0) != nil }) else { return false }
+        // 只剩一个动作的不算超级组，手机上会拆掉
+        let mine = workout.supersets, theirs = phone.supersets
+        return workout.entries.allSatisfy { entry in
+            guard let same = phone.entry(entry.id), mine.contains(entry.superset) || theirs.contains(same.superset) ? same.superset == entry.superset : true else { return false }
+            return entry.sets.allSatisfy { set in
+                guard let other = same.sets.first(where: { $0.id == set.id }) else { return false }
+                return other.values == set.values && other.isDone == set.isDone || other.stamp > set.stamp
+            }
+        }
+    }
 }
 
 /// 手表对手机训练的一次修改。手表先在本地生效，同时发给手机；可能重复送达，按 id 去重。
@@ -529,6 +565,14 @@ struct WatchEdit: Codable, Hashable, Identifiable {
         // 只能发给 WatchLive.canGroup 的手机
         case group(Group)
         case leave(Leave)
+        // 只能发给 WatchLive.canStart 的手机
+        case addEntry(WatchEntry)
+        /// 接下来换成做这个动作
+        case choose(entry: String)
+        /// 加减、跳过了休息；空的是不休息了
+        case rest(WatchRest?)
+        /// 不要这次训练了。只有在手表上开始的才能在手表上放弃
+        case discard
     }
     var id = UUID()
     var workoutID: UUID
@@ -537,6 +581,8 @@ struct WatchEdit: Codable, Hashable, Identifiable {
 
     var updatedSet: String? { if case .update(let set, _) = action { set.id } else { nil } }
     var isFinish: Bool { if case .finish = action { true } else { false } }
+    /// 做完这一条，训练就不在了
+    var isEnding: Bool { isFinish || action == .discard }
 }
 
 extension WatchWorkout {
@@ -560,6 +606,10 @@ extension WatchWorkout {
             group(new.members.map(\.entry), as: new.id)
         case .leave(let old):
             if entry(old.entry)?.superset == old.id { leave(old.entry) }
+        case .addEntry(let new):
+            if entry(new.id) == nil { entries.append(new) }
+        case .choose, .rest, .discard:
+            break
         }
     }
 }

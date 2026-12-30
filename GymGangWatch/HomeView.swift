@@ -78,7 +78,7 @@ struct HomeView: View {
     }
 
     private func status(_ now: Date) -> some View {
-        let week = WatchGlance(trained: store.library.trained, unsynced: store.outbox).week(at: now)
+        let week = WatchGlance(trained: store.library.trained, unsynced: store.unsynced).week(at: now)
         return Section {
             VStack(alignment: .leading, spacing: 6) {
                 Text(tr("本周练了 \(week.count) 天")).font(.headline)
@@ -88,8 +88,8 @@ struct HomeView: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if !store.outbox.isEmpty {
-                Label(tr("\(store.outbox.count) 次训练等待同步到手机"), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
+            if !store.unsynced.isEmpty {
+                Label(tr("\(store.unsynced.count) 次训练等待同步到手机"), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
@@ -146,11 +146,13 @@ struct StartView: View {
     @Environment(TrainingEngine.self) private var training
     /// 为空就是自由训练
     let plan: WatchPlan?
+    /// 手机上还有一场没练完的
+    @State private var asksWhich = false
 
     var body: some View {
         List {
             Section {
-                Button { training.start(plan) } label: {
+                Button { if store.phoneWorkout == nil { training.start(plan) } else { asksWhich = true } } label: {
                     Label(tr("开始"), systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .foregroundStyle(Color.onBrand)
@@ -174,6 +176,11 @@ struct StartView: View {
             }
         }
         .navigationTitle(plan?.displayName ?? tr("自由训练"))
+        .confirmationDialog(tr("手机上还有一场没练完"), isPresented: $asksWhich, titleVisibility: .visible) {
+            if let phone = store.phoneWorkout { Button(tr("接着练「\(phone.displayName)」")) { training.followPhone() } }
+            Button(tr("另外开始")) { training.start(plan) }
+            Button(tr("取消"), role: .cancel) {}
+        }
     }
 
     private func summary(_ item: WatchPlan.Item, _ exercise: WatchExercise) -> String {

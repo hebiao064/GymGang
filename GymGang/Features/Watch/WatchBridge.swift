@@ -16,7 +16,8 @@ final class WatchBridge {
     @ObservationIgnored private weak var session: Session?
     @ObservationIgnored private weak var restTimer: RestTimer?
     @ObservationIgnored private let link = WatchLink()
-    @ObservationIgnored private let mirror = LiveWorkoutMirror()
+    // 测试时也用
+    @ObservationIgnored let mirror = LiveWorkoutMirror()
 
     @ObservationIgnored private var library: WatchLibrary?
     @ObservationIgnored private var libraryData: Data?
@@ -25,6 +26,8 @@ final class WatchBridge {
     @ObservationIgnored private var received = UserDefaults.standard.stringArray(forKey: WatchBridge.receivedKey) ?? []
     /// 刚写入手表的训练，等资料更新后一起确认，免得手表上的计划和统计来回跳
     @ObservationIgnored private var hasNewReceipt = false
+    /// 手表上开始的，因为手机上有另一场还没收
+    @ObservationIgnored private var waiting: WatchStart?
     @ObservationIgnored private var libraryTask: Task<Void, Never>?
     @ObservationIgnored private var liveTask: Task<Void, Never>?
     private static let receivedKey = "watch.received"
@@ -48,6 +51,9 @@ final class WatchBridge {
     func listen(container: ModelContainer) {
         guard WCSession.isSupported(), self.container !== container else { return }
         self.container = container
+        // 在后台被手表唤醒时没有界面，休息倒计时照样要走
+        if restTimer == nil { restTimer = .shared }
+        MirroredSession.shared.listen { [weak self] in self?.showOnLockScreen() }
         link.onState = { [weak self] in self?.stateChanged() }
         link.onMessage = { [weak self] message in self?.receive(message) ?? [:] }
         WCSession.default.delegate = link
@@ -116,15 +122,17 @@ final class WatchBridge {
     /// 生成进行中训练的快照，并跟踪它的每一处改动（包括还没保存的）
     private func syncLive(force: Bool = false) {
         guard isWatchReady, let context else { return }
-        let (workout, next) = withObservationTracking {
+        takeWaiting(in: context)
+        let (workout, next, rest) = withObservationTracking {
             // 点了「结束」、正在看总结时，手表也停下来
             let active = context.activeWorkout.flatMap { FinishFlow.shared.isFinishing($0) ? nil : $0 }
-            return (active.map { mirror.snapshot(of: $0) }, active.flatMap(mirror.next))
+            return (active.map { mirror.snapshot(of: $0) }, active.flatMap(mirror.next), restTimer?.current.map { WatchRest(start: $0.start, end: $0.end) })
         } onChange: { [weak self] in
             Task { @MainActor in self?.scheduleLive() }
         }
         if workout == nil { mirror.reset() }
-        let new = WatchLive(sentAt: live.sentAt, workout: workout, applied: mirror.applied, canGroup: true, next: next)
+        var new = WatchLive(sentAt: live.sentAt, workout: workout, applied: mirror.applied, canGroup: true, next: next, canStart: true)
+        if workout != nil { new.rest = rest }
         guard force || new != live || live.sentAt == .distantPast else { return }
         live = new
         live.sentAt = Date()
@@ -159,6 +167,10 @@ final class WatchBridge {
     private func receive(_ message: [String: Any]) -> [String: Any] {
         guard let context, WatchWire.isReadable(message) else { return [:] }
         if let record = WatchWire.unpack(WatchWorkout.self, from: message[WatchWire.Key.workout]) { receive(record, in: context) }
+        if let start = WatchWire.unpack(WatchStart.self, from: message[WatchWire.Key.started]) {
+            begin(start, in: context)
+            syncLive(force: true)
+        }
         if let edits = WatchWire.unpack([WatchEdit].self, from: message[WatchWire.Key.edits]) {
             for edit in edits where mirror.markApplied(edit.id) { apply(edit, in: context) }
             syncLive(force: true)
@@ -171,11 +183,75 @@ final class WatchBridge {
         return liveMessage ?? [:]
     }
 
+    // MARK: 在手表上开始的训练
+
+    /// 手机上还没有就建一场同样编号的；已经有了，说明手表没收到回话，补上后来的变化。
+    /// 手机上有另一场没练完时先不收，手表照旧自己记着，那场结束后再收
+    func begin(_ start: WatchStart, in context: ModelContext) {
+        let id = start.workout.id
+        guard !received.contains(id.uuidString) else { return }
+        if let workout = workout(id, in: context) {
+            guard workout.endedAt == nil, !FinishFlow.shared.isFinishing(workout), !FinishFlow.shared.isDiscarding(workout) else { return }
+            return mirror.catchUp(start, to: workout, in: context, timer: restTimer)
+        }
+        waiting = nil
+        if let last = context.activeWorkout {
+            // 上一场只差在总结页上点「结束」，又没写要发的话：和在手机上开始下一场一样，只保存。正看着总结页的，等选完
+            guard FinishFlow.shared.isFinishing(last), !FinishFlow.shared.isInFront(), let draft = FinishFlow.shared.draft, draft.text.isEmpty, draft.photos.isEmpty else {
+                waiting = start
+                return
+            }
+            FinishFlow.shared.complete(last, in: context, .save)
+            closeSummary(of: last, if: true)
+        }
+        guard let workout = try? mirror.start(start, in: context, timer: restTimer) else { return }
+        WorkoutService.started(workout, in: context)
+        showOnLockScreen()
+    }
+
+    /// 手机上那场结束了，现在收下手表上的
+    func takeWaiting(in context: ModelContext) {
+        guard let start = waiting, context.activeWorkout == nil else { return }
+        begin(start, in: context)
+    }
+
+    /// 手表开始训练时，系统在后台打开手机 App，只有十秒能开锁屏上的实时活动。训练和这个通知谁先到都行
+    private func showOnLockScreen() {
+        guard MirroredSession.shared.canStartActivity, let workout = context?.activeWorkout, !FinishFlow.shared.isFinishing(workout) else { return }
+        LiveActivityController.start(workout, fromWatch: true)
+        if let rest = restTimer?.current { LiveActivityController.show(rest) }
+    }
+
+    private func workout(_ id: UUID, in context: ModelContext) -> Workout? { (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })))?.first }
+
+    /// 在手表上放弃了
+    private func discard(_ workout: Workout, in context: ModelContext) {
+        guard workout.endedAt == nil, !FinishFlow.shared.isFinishing(workout) else { return }
+        if SetStopwatch.shared.set?.entry?.workout === workout { SetStopwatch.shared.cancel() }
+        restTimer?.stop()
+        // 训练页开着的，等它收起来再删
+        if let session, session.presented === workout { return session.discard(workout) }
+        FinishFlow.shared.discard(workout)
+        context.delete(workout)
+        try? context.save()
+        FinishFlow.shared.discarded()
+        AppEvents.refresh(in: context)
+    }
+
+    // MARK: 在手表上练完的训练
+
     func receive(_ record: WatchWorkout, in context: ModelContext) {
         let id = record.id.uuidString
+        if waiting?.workout.id == record.id { waiting = nil }
         if !received.contains(id) {
-            // 没写成功就不确认，手表会再发
-            do { try WatchImport.save(record, in: context) } catch { return }
+            if let workout = workout(record.id, in: context) {
+                // 开始时手机已经收下了，后来没连上：补上后面做的，再照手表的结束
+                mirror.merge(record, into: workout, in: context)
+                finish(workout, .init(endedAt: record.endedAt ?? record.lastDoneAt ?? Date(), calories: record.calories, heartRate: record.heartRate, healthKitID: record.healthKitID, share: record.share), in: context)
+            } else {
+                // 没写成功就不确认，手表会再发
+                do { try WatchImport.save(record, in: context) } catch { return }
+            }
             if let share = record.share {
                 // 先记下再确认，这中间退出了也不会漏发
                 FinishFlow.shared.posts.add(record.id, share)
@@ -200,10 +276,12 @@ final class WatchBridge {
     }
 
     func apply(_ edit: WatchEdit, in context: ModelContext) {
-        let id = edit.workoutID
-        guard let workout = (try? context.fetch(FetchDescriptor<Workout>(predicate: #Predicate { $0.id == id })))?.first, !FinishFlow.shared.isDiscarding(workout) else { return }
+        if edit.action == .discard, waiting?.workout.id == edit.workoutID { waiting = nil }
+        guard let workout = workout(edit.workoutID, in: context), !FinishFlow.shared.isDiscarding(workout) else { return }
         if case .finish(let result) = edit.action {
             finish(workout, result, in: context)
+        } else if edit.action == .discard {
+            discard(workout, in: context)
         } else {
             mirror.apply(edit, to: workout, in: context, timer: restTimer)
             if workout.endedAt != nil { AppEvents.refresh(in: context) }

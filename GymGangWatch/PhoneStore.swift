@@ -21,6 +21,17 @@ final class PhoneStore {
     private var hiddenWorkout: UUID?
 
     @ObservationIgnored var onLive: (() -> Void)?
+    /// 连上手机了，或者刚才没送到、该再试一次
+    @ObservationIgnored var onConnect: (() -> Void)?
+    /// 手机不在旁边。断开一小会儿又连上的不算
+    private(set) var isOffline = false
+    @ObservationIgnored private var offlineTask: Task<Void, Never>?
+    /// 最近一次发给手机的、在手表上开始的训练
+    @ObservationIgnored private var offered: WatchStart?
+    /// 发给手机的训练还没有回话
+    @ObservationIgnored private var isOfferPending = false
+    @ObservationIgnored private var lastHeard = Date.distantPast
+    @ObservationIgnored private var replyTask: Task<Void, Never>?
     @ObservationIgnored private let link = PhoneLink()
     /// 正在写进健康，等结果出来再发送
     @ObservationIgnored private var holding: Set<UUID> = []
@@ -32,17 +43,27 @@ final class PhoneStore {
 
     var isReachable: Bool { WCSession.default.isReachable }
     var unit: WatchUnit { WatchUnit(library.unit) }
+    /// 手机收得下在手表上开始的训练
+    var canStart: Bool { live?.canStart == true }
+    /// 练完了、手机还没收到的。跟着手机练、在手表上结束的也算
+    var unsynced: [WatchWorkout] {
+        guard var workout = live?.workout, edits.contains(where: { $0.workoutID == workout.id && $0.isFinish }) else { return outbox }
+        for edit in edits { workout.apply(edit) }
+        return outbox + [workout.pruned]
+    }
     /// 还没同步到手机、但已经在手表上练完的计划
-    var finishedDays: Set<UUID> { Set(outbox.compactMap(\.dayID)) }
+    var finishedDays: Set<UUID> { Set(unsynced.compactMap(\.dayID)) }
     /// 手机上可以接着练的训练
     var phoneWorkout: WatchWorkout? {
-        guard let workout = live?.workout, workout.id != hiddenWorkout, !edits.contains(where: { $0.workoutID == workout.id && $0.isFinish }) else { return nil }
+        guard let workout = live?.workout, workout.id != hiddenWorkout, !outbox.contains(where: { $0.id == workout.id }), !edits.contains(where: { $0.workoutID == workout.id && $0.isEnding }) else { return nil }
         return workout
     }
+    /// 还有没处理的修改
+    func hasEdits(for id: UUID) -> Bool { edits.contains { $0.workoutID == id } }
     /// 手机还没说收到这次训练
     func isWaiting(for id: UUID) -> Bool { outbox.contains { $0.id == id } || edits.contains { $0.workoutID == id && $0.isFinish } }
     func hidePhoneWorkout(_ id: UUID) { hiddenWorkout = id }
-    var week: WatchGlance.Week { WatchGlance(trained: library.trained, unsynced: outbox).week(at: Date()) }
+    var week: WatchGlance.Week { WatchGlance(trained: library.trained, unsynced: unsynced).week(at: Date()) }
 
     init() {
         #if DEBUG
@@ -61,17 +82,25 @@ final class PhoneStore {
 
     func activate() {
         guard WCSession.isSupported() else { return }
-        link.onState = { [weak self] in self?.connected() }
-        link.onMessage = { [weak self] in self?.receive($0) }
+        link.onState = { [weak self] in self?.stateChanged() }
+        link.onMessage = { [weak self] in self?.answered($0) }
         WCSession.default.delegate = link
         WCSession.default.activate()
     }
 
-    private func connected() {
+    private func stateChanged() {
         guard WCSession.default.activationState == .activated else { return }
+        offlineTask?.cancel()
+        if isReachable { isOffline = false } else {
+            offlineTask = Task {
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { isOffline = !isReachable }
+            }
+        }
         receive(WCSession.default.receivedApplicationContext)
         resend()
         refresh()
+        if isReachable { onConnect?() }
     }
 
     /// 请手机推送最新资料。会在后台唤醒手机 App，所以限制频率。
@@ -80,10 +109,56 @@ final class PhoneStore {
         guard isReachable, !hasLibrary || stale else { return }
         lastRefresh = Date()
         WCSession.default.sendMessage([WatchWire.Key.version: WatchWire.version, WatchWire.Key.refresh: true]) { reply in
-            Task { @MainActor in self.receive(reply) }
+            Task { @MainActor in self.answered(reply) }
         } errorHandler: { _ in
             Task { @MainActor in self.lastRefresh = .distantPast }
         }
+    }
+
+    // MARK: - 有没有回音
+
+    /// 还有等手机答复的
+    private var hasUnanswered: Bool { !edits.isEmpty || isOfferPending || outbox.contains { !holding.contains($0.id) } }
+
+    /// 手机关了、走远了，系统可能过好几分钟才知道，这期间发的都石沉大海。
+    /// 八秒没有回音就当没连上，隔一会儿再发一遍，直到有回音。重复的由手机去重
+    private func waitForReply() {
+        guard replyTask == nil else { return }
+        replyTask = Task {
+            defer { replyTask = nil }
+            var wait = 8.0
+            while true {
+                let since = Date()
+                try? await Task.sleep(for: .seconds(wait))
+                guard hasUnanswered else { return }
+                if lastHeard > since {
+                    wait = 8
+                    continue
+                }
+                // 系统已经知道断开了：交给它排队，连上时会送达
+                guard isReachable else { return }
+                isOffline = true
+                sendAgain()
+                wait = min(30, wait * 2)
+            }
+        }
+    }
+
+    private func sendAgain() {
+        sentEdits = []
+        (offered, isOfferPending) = (nil, false)
+        resend()
+        onConnect?()
+    }
+
+    /// 手机有回音了
+    private func answered(_ message: [String: Any]) {
+        lastHeard = Date()
+        let wasOffline = isOffline && isReachable
+        if wasOffline { isOffline = false }
+        receive(message)
+        // 断开时发的可能都没送到
+        if wasOffline, hasUnanswered { sendAgain() }
     }
 
     // MARK: - 接收
@@ -106,6 +181,8 @@ final class PhoneStore {
             }
         }
         if let new = WatchWire.unpack(WatchLive.self, from: message[WatchWire.Key.live]), new.sentAt > live?.sentAt ?? .distantPast {
+            // 手机上另一场刚练完：手表上这场可能刚才没收，让它再发一遍
+            if let other = live?.workout?.id, other != offered?.workout.id, new.workout?.id != other { offered = nil }
             live = new
             LocalFiles.save(new, to: Self.liveFile)
             let count = edits.count
@@ -124,7 +201,7 @@ final class PhoneStore {
     }
 
     private func updateGlance() {
-        let glance = WatchGlance(trained: library.trained, unsynced: outbox)
+        let glance = WatchGlance(trained: library.trained, unsynced: unsynced)
         guard glance != WatchGlance.load() else { return }
         glance.save()
         WidgetCenter.shared.reloadAllTimelines()
@@ -174,13 +251,42 @@ final class PhoneStore {
             }
             // 手机就在旁边：直接送，练完马上能在手机上看到
             wc.sendMessage(message) { reply in
-                Task { @MainActor in self.receive(reply) }
+                Task { @MainActor in self.answered(reply) }
             } errorHandler: { _ in
-                WCSession.default.transferUserInfo(message)
+                Task { @MainActor in if self.outbox.contains(where: { $0.id == workout.id }) { WCSession.default.transferUserInfo(message) } }
             }
+            waitForReply()
         }
         flushEdits()
     }
+
+    // MARK: - 在手表上开始的训练
+
+    /// 手机就在旁边时，把现在的样子整个发过去。手机收下后会在 live 里带回来。
+    /// 手机上有另一场没练完的，先不发；没变过的也不再发
+    func offer(_ start: WatchStart) {
+        guard canStart, isReachable, live?.workout.map({ $0.id == start.workout.id }) ?? true, start != offered, let data = WatchWire.pack(start) else { return }
+        (offered, isOfferPending) = (start, true)
+        WCSession.default.sendMessage([WatchWire.Key.version: WatchWire.version, WatchWire.Key.started: data]) { reply in
+            Task { @MainActor in
+                self.isOfferPending = false
+                self.answered(reply)
+            }
+        } errorHandler: { _ in
+            Task { @MainActor in
+                // 可能手机已经收到、只是没答上来，再发一遍也不会多出一场
+                guard self.offered == start else { return }
+                self.isOfferPending = false
+                try? await Task.sleep(for: .seconds(3))
+                guard self.offered == start else { return }
+                self.offered = nil
+                self.onConnect?()
+            }
+        }
+        waitForReply()
+    }
+    /// 手机可能已经有这场了
+    func wasOffered(_ id: UUID) -> Bool { offered?.workout.id == id || live?.workout?.id == id }
 
     // MARK: - 修改手机上的训练
 
@@ -189,6 +295,7 @@ final class PhoneStore {
         let edit = WatchEdit(workoutID: workout, at: Date(), action: action)
         if let set = edit.updatedSet { edits.removeAll { $0.updatedSet == set && !sentEdits.contains($0.id) } }
         edits.append(edit)
+        if edit.isEnding { updateGlance() }
         flushTask?.cancel()
         guard !soon else {
             saveEdits()
@@ -206,7 +313,7 @@ final class PhoneStore {
         let wc = WCSession.default
         var pending = edits.filter { !sentEdits.contains($0.id) }
         // 「结束」可能比还在排队的打勾先送达：把没确认的一起带上，手机按顺序处理并去重
-        if pending.contains(where: \.isFinish) { pending = edits }
+        if pending.contains(where: \.isEnding) { pending = edits }
         guard wc.activationState == .activated, !pending.isEmpty, let data = WatchWire.pack(pending) else { return }
         sentEdits.formUnion(pending.map(\.id))
         let message: [String: Any] = [WatchWire.Key.version: WatchWire.version, WatchWire.Key.edits: data]
@@ -215,19 +322,24 @@ final class PhoneStore {
             return
         }
         wc.sendMessage(message) { reply in
-            Task { @MainActor in self.receive(reply) }
+            Task { @MainActor in self.answered(reply) }
         } errorHandler: { _ in
-            // 没送到就改走排队通道，手机连上后一定会收到
-            WCSession.default.transferUserInfo(message)
+            // 没送到就改走排队通道，手机连上后一定会收到。后来又送到了的不用再送
+            Task { @MainActor in
+                let sent = Set(pending.map(\.id))
+                if self.edits.contains(where: { sent.contains($0.id) }) { WCSession.default.transferUserInfo(message) }
+            }
         }
+        waitForReply()
     }
 
     private func saveEdits() { LocalFiles.save(edits, to: Self.editsFile) }
 
     #if DEBUG
-    func loadDemo(_ library: WatchLibrary, live: WatchLive?) {
+    func loadDemo(_ library: WatchLibrary, live: WatchLive?, isOffline: Bool) {
         self.library = library
         self.live = live
+        self.isOffline = isOffline
         hasLibrary = true
         updateGlance()
     }
@@ -244,7 +356,7 @@ private final class PhoneLink: NSObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) { onMain { self.onState?() } }
-    func sessionReachabilityDidChange(_ session: WCSession) { if session.isReachable { onMain { self.onState?() } } }
+    func sessionReachabilityDidChange(_ session: WCSession) { onMain { self.onState?() } }
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) { onMain { self.onMessage?(applicationContext) } }
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) { onMain { self.onMessage?(message) } }
 }

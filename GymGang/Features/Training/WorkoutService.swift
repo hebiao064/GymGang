@@ -43,6 +43,14 @@ enum WorkoutService {
         return workout
     }
 
+    /// 在手表上开始的，刚在手机上建好
+    static func started(_ workout: Workout, in context: ModelContext) {
+        TemplateAsk.shared.drop()
+        FreeTraining.remember(workout, workout.programDayID == nil && workout.routineID == nil)
+        if let id = workout.routineID, let routine = try? context.fetch(FetchDescriptor<Routine>(predicate: #Predicate { $0.id == id })).first { TemplateStart(workout, routine).save() }
+        AppEvents.workoutStarted(workout, in: context)
+    }
+
     private static func begin(_ name: String, isFree: Bool, in context: ModelContext) -> Workout {
         let workout = Workout(name: name)
         // 开始下一次了，上一次的模板就不再问
@@ -231,7 +239,7 @@ enum WorkoutService {
     // MARK: - 打勾与休息
 
     /// 打勾或取消打勾，并按设置开始休息。date 是这组实际做完的时间。
-    static func setCompleted(_ set: SetEntry, _ done: Bool, at date: Date = Date(), timer: RestTimer) {
+    static func setCompleted(_ set: SetEntry, _ done: Bool, at date: Date = Date(), timer: RestTimer, onWatch: Bool = false) {
         // 点错又取消时，由这组开始的休息也一起取消
         if !done, let finished = set.completedAt, let started = timer.startDate, abs(started.timeIntervalSince(finished)) < 1 { timer.stop() }
         set.isCompleted = done
@@ -243,7 +251,7 @@ enum WorkoutService {
         if autoRest, Date().timeIntervalSince(date) < 5, let seconds = restAfter(set) {
             // 休息时要看的是接下来做什么
             let next = set.entry?.workout.flatMap(TrainingFlow.next)
-            timer.start(seconds, title: (next?.entry ?? set.entry)?.title ?? "", next: next.map(TrainingFlow.position))
+            timer.start(seconds, title: (next?.entry ?? set.entry)?.title ?? "", next: next.map(TrainingFlow.position), at: date, onWatch: onWatch)
         } else {
             timer.stop()
         }
