@@ -8,13 +8,15 @@ struct FriendRoutineTile: View {
     @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let routine: SharedRoutine
     var showsOwner = true
+    /// 训练页里是一行一个，朋友页还是图块
+    var isRow = false
     let open: () -> Void
 
     var body: some View {
-        let items = routine.content.items, first = items.first
+        let items = routine.content.items, first = items.first, subject = items.lazy.compactMap { MotionSubject(key: $0.key) }.first, owner = showsOwner ? routine.owner : nil
+        let load = first.map { GearLoad(mode: TrackingMode(rawValue: $0.mode) ?? .weightReps, equipment: Equipment(rawValue: $0.equipment) ?? .other, kg: $0.weightsKg.max().flatMap { $0 > 0 ? $0 : nil }, unit: unit, isStandard: true) }
         Button(action: open) {
-            FigureTile(title: routine.displayName, detail: tr("\(items.count) 个动作"), subject: items.lazy.compactMap { MotionSubject(key: $0.key) }.first,
-                       load: first.map { GearLoad(mode: TrackingMode(rawValue: $0.mode) ?? .weightReps, equipment: Equipment(rawValue: $0.equipment) ?? .other, kg: $0.weightsKg.max().flatMap { $0 > 0 ? $0 : nil }, unit: unit, isStandard: true) }, owner: showsOwner ? routine.owner : nil)
+            if isRow { TemplateRow(title: routine.displayName, detail: tr("\(items.count) 个动作"), subject: subject, load: load, owner: owner) } else { FigureTile(title: routine.displayName, detail: tr("\(items.count) 个动作"), subject: subject, load: load, owner: owner) }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("friendRoutine")
@@ -197,7 +199,7 @@ struct FriendShelf: View {
             } else if store.friendsLoad == .loaded, let hasFriends {
                 if hasFriends { note(tr("朋友还没有模板。")) } else { note(tr("加了朋友，就能在这里看到他们的模板。"), tr("加朋友")) { session.tab = .friends } }
             } else {
-                TileTray { ForEach(0..<2, id: \.self) { _ in TilePlaceholder() } }.accessibilityElement(children: .ignore).accessibilityLabel(tr("正在加载"))
+                VStack(spacing: 0) { ForEach(0..<2, id: \.self) { _ in TemplateRowPlaceholder() } }.accessibilityElement(children: .ignore).accessibilityLabel(tr("正在加载"))
             }
         }
         .task(id: isSignedIn) { await load() }
@@ -208,9 +210,9 @@ struct FriendShelf: View {
 
     @ViewBuilder private var list: some View {
         if store.friendsLoad == .failed { Text(tr("没连上，先显示上次看到的。")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 8).padding(.bottom, 10).accessibilityIdentifier("friendsOffline") }
-        TileTray {
+        LazyVStack(spacing: 0) {
             ForEach(store.friends) { routine in
-                FriendRoutineTile(routine: routine) { opened = routine }.onAppear { if routine.id == store.friends.last?.id { Task { await store.moreFriends() } } }
+                FriendRoutineTile(routine: routine, isRow: true) { opened = routine }.onAppear { if routine.id == store.friends.last?.id { Task { await store.moreFriends() } } }
             }
         }
     }
@@ -219,7 +221,7 @@ struct FriendShelf: View {
             Text(text).font(.subheadline).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading)
             if !button.isEmpty { Button(button, action: action).buttonStyle(.quiet) }
         }
-        .card().tray()
+        .padding(.top, 8)
     }
 
     private func load() async {
@@ -244,11 +246,11 @@ struct FavoriteShelf: View {
         VStack(alignment: .leading, spacing: 0) {
             if !store.gone.isEmpty { gone.padding(.bottom, 12) }
             if store.favorites.isEmpty, plans.isEmpty {
-                Text(store.mine == nil ? tr("看到喜欢的官方计划，点「收藏」就会放在这里。") : tr("朋友的模板和官方计划，点「收藏」就会放在这里。朋友改了，这边也跟着变。")).font(.subheadline).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading).card().tray()
+                Text(store.mine == nil ? tr("看到喜欢的官方计划，点「收藏」就会放在这里。") : tr("朋友的模板和官方计划，点「收藏」就会放在这里。朋友改了，这边也跟着变。")).font(.subheadline).foregroundStyle(Color.ink2).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
             } else {
-                TileTray {
+                LazyVStack(spacing: 0) {
                     ForEach(store.favorites) { routine in
-                        FriendRoutineTile(routine: routine) { opened = routine }.contextMenu { Button(tr("取消收藏"), systemImage: "star.slash") { remove(routine) } }
+                        FriendRoutineTile(routine: routine, isRow: true) { opened = routine }.contextMenu { Button(tr("取消收藏"), systemImage: "star.slash") { remove(routine) } }
                     }
                     ForEach(plans) { plan in
                         NavigationLink(value: TrainingRoute.template(plan)) { PlanCover(template: plan) }.buttonStyle(.plain).contextMenu { Button(tr("取消收藏"), systemImage: "star.slash") { saved = FavoritePlans.toggled(plan.key, in: saved) } }

@@ -16,6 +16,8 @@ struct WorkoutSummaryView: View {
     @State private var summary = WorkoutSummary()
     @State private var signingIn = false
     @State private var isNaming = false
+    @State private var opened: Extra?
+    private enum Extra: String, Identifiable { case muscles, image; var id: String { rawValue } }
     @FocusState private var writing: Bool
     /// 练完那一刻播到第几秒，见 Celebration
     @State private var time = Celebration.over
@@ -27,13 +29,15 @@ struct WorkoutSummaryView: View {
     /// 打开时一次算好，之后不再读会被删除的组
     private struct Facts {
         var title: String, date: Date, card: MomentCard, muscles: [Muscle: Double], groups: [RowGroup], canResume: Bool
+        /// 全部的组，没做的也在
+        var rail: [[SetDots.Dot]]
+        var isAllDone: Bool { !rail.joined().contains(.left) }
+        var doneCount: Int { rail.joined().count { $0 == .done } }
         var rows: [Row] { groups.flatMap(\.rows) }
     }
     private struct Row: Identifiable {
         let id: Int
-        var title: String, best: String, dots: [SetDots.Dot], bestIndex: Int?
-        /// 第一个点是整页的第几个
-        var firstDot = 0
+        var title: String, best: String, sets: Int, subject: MotionSubject?, load: GearLoad?
     }
     /// 一个动作，或者轮着做的几个。顺序和分组跟发出去的动态一样
     private struct RowGroup: Identifiable {
@@ -55,70 +59,98 @@ struct WorkoutSummaryView: View {
         .task { summary = await WorkoutSummary.load(workoutID: workout.id, container: context.container) }
         .sheet(isPresented: $signingIn) { NavigationStack { AccountView() } }
         .asksPublicName($isNaming) { finish(.share) }
+        .sheet(item: $opened) { extra in if let facts, let draft = flow.draft ?? closing { sheet(extra, facts, draft) } }
     }
 
     private func content(_ facts: Facts, _ draft: FinishFlow.Draft) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Text(tr("\(facts.title)，练完了")).font(.title2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 12).accessibilityAddTraits(.isHeader)
-                VStack(spacing: 0) {
-                    if !facts.muscles.isEmpty { MuscleCallouts(sets: facts.muscles, time: showTime).padding(.vertical, 2).card() }
-                    totals(facts.card)
-                    ShareImageRow(source: .init(card: facts.card, date: facts.date, publicPostID: publicPostID(draft))).padding(.top, 10).padding(.bottom, 8)
+                Text(tr("\(facts.title)，练完了")).sized(31, .bold, as: .title).tracking(-0.6).lineLimit(2).minimumScaleFactor(0.6).padding(.top, 7).padding(.bottom, 15).accessibilityAddTraits(.isHeader)
+                totals(facts)
+                SectionHead(tr("训练明细")) {
+                    if !facts.muscles.isEmpty { Button { opened = .muscles } label: { LinkLabel(title: tr("肌群分布"), goes: true) }.buttonStyle(.plain).accessibilityIdentifier("muscles") }
                 }
-                .tray()
-                VStack(spacing: 0) {
-                    ForEach(facts.groups) { group in
-                        if group.id > 0 { Divider() }
-                        if group.isSuperset {
-                            VStack(alignment: .leading, spacing: 0) {
-                                SupersetTitle(members: group.rows.map(\.title)).padding(.top, 10)
-                                ForEach(group.rows) { row in Playing(time: showTime) { line(row, of: facts, at: $0) } }
-                            }
-                            // 和编辑模板时一样，左边一条竖线把几个连起来
-                            .overlay(alignment: .leading) { Capsule().fill(Color.link).frame(width: 3).padding(.vertical, 8).offset(x: -10).accessibilityHidden(true) }
-                        } else { ForEach(group.rows) { row in Playing(time: showTime) { line(row, of: facts, at: $0) } } }
-                    }
-                }
-                .padding(.horizontal, 10).padding(.top, 8)
-                note(draft).padding(.top, 16)
+                .padding(.top, 11)
+                list(facts)
+                note(draft).padding(.top, 14)
                 if AccountConfig.isAvailable, MomentStore.shared.isSignedIn, MomentStore.shared.hasName { sharedName.padding(.top, 10) }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 20)
             .padding(.bottom, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
-                if facts.canResume { Button(tr("接着练")) { flow.resume(workout) }.font(.body).foregroundStyle(Color.ink).frame(minHeight: 48).contentShape(.rect) }
+                if facts.canResume {
+                    Button { flow.resume(workout) } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left").font(.callout.weight(.semibold)).accessibilityHidden(true)
+                            Text(tr("接着练")).sized(16, .semibold, as: .callout)
+                        }
+                        .foregroundStyle(Color.link).frame(minHeight: 48).contentShape(.rect)
+                    }
+                }
                 Spacer()
-                if writing { Button(tr("收起键盘")) { writing = false }.font(.body).foregroundStyle(Color.link).frame(minHeight: 48) }
+                if writing { Button(tr("收起键盘")) { writing = false }.font(.body).foregroundStyle(Color.link).frame(minHeight: 48) } else {
+                    Button { opened = .image } label: { RoundKey(symbol: "square.and.arrow.up") }.accessibilityLabel(tr("分享成绩图")).accessibilityIdentifier("shareImage")
+                }
             }
             .buttonStyle(.plain)
-            .frame(minHeight: 48)
+            .frame(minHeight: 58)
             .padding(.horizontal, 20)
             .background(Color.page)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !writing {
-                if AccountConfig.isAvailable {
-                    endings(draft).padding(.top, 10).padding(.bottom, 12).padding(.horizontal, 14).background { Color.page.ignoresSafeArea(edges: .bottom) }
-                } else {
-                    // 不能分享时只有一个键，话筒浮在内容上
-                    VStack(alignment: .trailing, spacing: 0) {
-                        MicKey()
-                        endKey(.main).padding(.vertical, 12).background { Color.page.padding(.horizontal, -20).ignoresSafeArea(edges: .bottom) }
+                Group {
+                    if AccountConfig.isAvailable { endings(draft) } else {
+                        // 不能分享时只有一个键
+                        HStack(spacing: 12) {
+                            endKey(.main)
+                            MicKey(size: 56)
+                        }
                     }
-                    .padding(.horizontal, 14)
                 }
+                .padding(.top, 10).padding(.bottom, 8).padding(.horizontal, 20)
+                .background { Color.page.ignoresSafeArea(edges: .bottom).overlay(alignment: .top) { Color.hairline.frame(height: 1) } }
             }
         }
         .overlay(alignment: .bottom) { VoicePanel() }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    /// 左边是「结束」，右边从上到下是发给谁、谁能看到、「结束并分享」，一看就是一组。两个键一样大。
+    /// 肌群图和成绩图在各自的小弹窗里
+    private func sheet(_ extra: Extra, _ facts: Facts, _ draft: FinishFlow.Draft) -> some View {
+        NavigationStack {
+            ScrollView {
+                switch extra {
+                case .muscles:
+                    VStack(alignment: .leading, spacing: 4) {
+                        MuscleCallouts(sets: facts.muscles).padding(.bottom, 14)
+                        ForEach(facts.muscles.sorted { ($0.value, $1.key.rawValue) > ($1.value, $0.key.rawValue) }, id: \.key) { muscle, sets in
+                            HStack {
+                                Text(muscle.title)
+                                Spacer()
+                                Text(tr("\(sets.formatted(.number.precision(.fractionLength(0...1)).locale(.app))) 组")).monospacedDigit().foregroundStyle(Color.ink2)
+                            }
+                            .font(.callout).foregroundStyle(Color.ink).frame(minHeight: 40).accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(20)
+                case .image: ShareImageRow(source: .init(card: facts.card, date: facts.date, publicPostID: publicPostID(draft))).padding(20)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .navigationTitle(extra == .muscles ? tr("肌群分布") : tr("分享成绩图"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("好", "done")) { opened = nil } } }
+        }
+        .presentationDetents(extra == .muscles ? [.medium, .large] : typeSize.isAccessibilitySize ? [.medium] : [.height(210)])
+        .presentationBackground(Color.sheet)
+    }
+
+    /// 左边是「结束」，右边从上到下是发给谁、谁能看到、「结束并分享」，一看就是一组。
     /// 字太大放不下时上下排
     @ViewBuilder private func endings(_ draft: FinishFlow.Draft) -> some View {
         if typeSize.isAccessibilitySize {
@@ -126,18 +158,27 @@ struct WorkoutSummaryView: View {
                 sharing(draft)
                 HStack(spacing: 10) {
                     endKey(.quiet)
-                    MicKey(isFloating: false)
+                    noteKey
+                    MicKey(size: 44, isPale: true)
                 }
             }
         } else {
-            HStack(alignment: .bottom, spacing: 10) {
-                VStack(alignment: .leading, spacing: 14) {
-                    MicKey(isFloating: false)
+            HStack(alignment: .bottom, spacing: 12) {
+                VStack(alignment: .leading, spacing: 13) {
+                    HStack(spacing: 10) {
+                        MicKey(size: 44, isPale: true)
+                        noteKey
+                    }
                     endKey(.quiet)
                 }
+                .frame(maxWidth: 122)
                 sharing(draft)
             }
         }
+    }
+
+    private var noteKey: some View {
+        Button { writing = true } label: { RoundKey(symbol: "square.and.pencil") }.buttonStyle(.plain).accessibilityLabel(tr("写感受")).accessibilityIdentifier("writeNote")
     }
 
     private func endKey(_ kind: MainButtonStyle.Kind) -> some View {
@@ -176,31 +217,64 @@ struct WorkoutSummaryView: View {
         MomentStore.shared.isSignedIn && (draft.scope ?? MomentPref.scope) == .everyone ? draft.postID.uuidString.lowercased() : nil
     }
 
-    /// 一个大数字，其余退后
-    private func totals(_ card: MomentCard) -> some View {
-        let length = Text(tr("\(max(1, card.seconds / 60)) 分钟，\(card.sets) 组")).font(.footnote).foregroundStyle(Color.ink2)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                biggest(card)
+    /// 绿色卡片：做完没有、三个数字、把每一格填满
+    private func totals(_ facts: Facts) -> some View {
+        let card = facts.card, count = facts.rail.joined().count
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").font(.callout.weight(.bold)).accessibilityHidden(true)
+                Text(facts.isAllDone ? tr("\(facts.rows.count) 个动作全部完成") : tr("做完了 \(facts.doneCount) / \(count) 组")).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 6)
-                if !typeSize.isAccessibilitySize { length }
+                if let percent = gain(card) { Label("\(percent)%", systemImage: "arrow.up").labelStyle(TightLabel()).fixedSize().accessibilityLabel(tr("比上次多 \(percent)%")) }
             }
-            // 字很大时一行放不下
-            if typeSize.isAccessibilitySize { length }
+            .sized(15, .semibold, as: .subheadline).foregroundStyle(Color.doneInk)
+            let numbers = [(card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "", unit.label, tr("总重量")),
+                           ("\(max(1, card.seconds / 60))", tr("分钟"), tr("训练时长")), ("\(card.sets)", tr("组"), tr("完成组数"))].filter { !$0.0.isEmpty }
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+            layout {
+                ForEach(Array(numbers.enumerated()), id: \.offset) { index, number in
+                    if index > 0, !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 3) {
+                            Group { if index == 0 { RollingNumber(text: number.0, time: time) } else { Text(number.0) } }.sized(31, .bold, as: .title).monospacedDigit()
+                            Text(number.1).sized(14, .semibold, as: .subheadline)
+                        }
+                        Text(number.2).font(.footnote).foregroundStyle(Color.ink2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(Color.ink)
+            .padding(.top, 13).padding(.bottom, 17)
+            Playing(time: showTime) { time in SetRail(groups: facts.rail, ghost: .ghost) { Celebration.dot($0, of: count, at: time) } }
         }
-        .foregroundStyle(Color.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
-        .accessibilityElement(children: .combine)
+        .padding(18)
+        .background(Color.donePale, in: .rect(cornerRadius: 24))
     }
 
-    @ViewBuilder private func biggest(_ card: MomentCard) -> some View {
-        RollingNumber(text: card.volumeKg > 0 ? unit.fromKg(card.volumeKg).formatted(.number.precision(.fractionLength(0)).locale(.app)) : "\(card.sets)", time: time).font(.din(38, relativeTo: .largeTitle))
-        Text(card.volumeKg > 0 ? tr("\(unit.label) 总重量") : tr("组")).font(.footnote).foregroundStyle(Color.ink2)
-        if let last = summary.last?.totals.volumeKg, last > 0, card.volumeKg > last * 1.005 {
-            let percent = Int(((card.volumeKg / last - 1) * 100).rounded())
-            Label("\(percent)%", systemImage: "arrow.up").labelStyle(TightLabel()).font(.footnote.weight(.semibold)).foregroundStyle(Color.doneInk).padding(.horizontal, 7).padding(.vertical, 3).background(Color.donePale, in: .rect(cornerRadius: 8)).accessibilityLabel(tr("比上次多 \(percent)%"))
+    /// 总重量比上次同名的训练多了百分之几
+    private func gain(_ card: MomentCard) -> Int? {
+        guard let last = summary.last?.totals.volumeKg, last > 0, card.volumeKg > last * 1.005 else { return nil }
+        return Int(((card.volumeKg / last - 1) * 100).rounded())
+    }
+
+    /// 一列对勾连成一条线，一行一个动作。轮着做的几个之间是蓝线
+    private func list(_ facts: Facts) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(facts.groups) { group in
+                if group.isSuperset { SupersetTitle(members: group.rows.map(\.title)).padding(.leading, 34).padding(.top, 8) }
+                ForEach(group.rows) { row in
+                    let isFirst = row.id == 0, isLast = row.id == facts.rows.count - 1
+                    Playing(time: showTime) { line(row, of: facts, at: $0) }
+                        .background(alignment: .leading) {
+                            VStack(spacing: 0) {
+                                (isFirst ? Color.clear : row.id == group.rows[0].id || !group.isSuperset ? .donePale : .link).frame(width: 2)
+                                (isLast ? Color.clear : row.id == group.rows.last?.id || !group.isSuperset ? .donePale : .link).frame(width: 2)
+                            }
+                            .padding(.leading, 10.5)
+                        }
+                }
+            }
         }
     }
 
@@ -208,23 +282,33 @@ struct WorkoutSummaryView: View {
         let records = summary.records.filter { $0.exercise == row.title }
         // 第几个破纪录的动作，一个接一个盖
         let order = records.isEmpty ? 0 : facts.rows.count { above in above.id < row.id && summary.records.contains { $0.exercise == above.title } }
-        let stamp = Celebration.stamp(order, at: time), total = facts.rows.last.map { $0.firstDot + min(8, $0.dots.count) } ?? 0
-        var dots = row.dots
-        if !records.isEmpty, let i = row.bestIndex, dots.indices.contains(i), Celebration.isStamped(order, at: time) { dots[i] = .record }
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 7) {
-                    Text(row.title).font(.subheadline).lineLimit(2)
-                    if !records.isEmpty { Text(tr("新纪录")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onGold).padding(.horizontal, 6).padding(.vertical, 2).background(Color.gold, in: .rect(cornerRadius: 6)).fixedSize().scaleEffect(stamp.scale).opacity(stamp.opacity) }
+        let stamp = Celebration.stamp(order, at: time)
+        return HStack(spacing: 11) {
+            Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Color.onDone).frame(width: 23, height: 23).background(Color.done, in: .circle)
+                .scaleEffect(max(0.01, Celebration.dot(row.id, of: facts.rows.count, at: time)))
+                .accessibilityHidden(true)
+            if !typeSize.isAccessibilitySize { ExerciseFigure(row.subject, load: row.load, width: 46, height: 46) }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.title).sized(16, .semibold, as: .callout).lineLimit(2).minimumScaleFactor(0.85)
+                HStack(spacing: 6) {
+                    Text(tr("\(row.sets) 组")).font(.footnote).foregroundStyle(Color.ink2)
+                    if let record = records.first {
+                        HStack(spacing: 4) {
+                            Image(systemName: "trophy").imageScale(.small)
+                            Text("\(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").lineLimit(1)
+                        }
+                        .font(.caption.weight(.semibold)).foregroundStyle(Color.goldInk).padding(.horizontal, 6).padding(.vertical, 3).background(Color.goldPale, in: .rect(cornerRadius: 7))
+                        .minimumScaleFactor(0.8)
+                        .scaleEffect(stamp.scale).opacity(stamp.opacity)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("新纪录") + " \(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))")
+                    }
                 }
-                if let record = records.first { Text("\(record.pr.title) \(record.pr.text(record.pr.value, unit: unit))").font(.caption).foregroundStyle(Color.ink2) }
             }
             Spacer(minLength: 4)
-            SetDots(groups: [Array(dots.prefix(8))], spacing: 3, scale: { Celebration.dot(row.firstDot + $0, of: total, at: time) }).fixedSize()
-            Text(row.best).font(.din(17, relativeTo: .callout)).frame(minWidth: 64, alignment: .trailing)
+            Text(row.best).sized(15, .semibold, as: .subheadline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).layoutPriority(-1)
         }
         .foregroundStyle(Color.ink)
-        .frame(minHeight: 46)
+        .frame(minHeight: 62)
         .overlay {
             if !records.isEmpty, let x = Celebration.shine(order, at: time) {
                 LinearGradient(colors: [.goldShine.opacity(0), .goldShine, .goldShine.opacity(0)], startPoint: .init(x: x - 0.3, y: 0), endPoint: .init(x: x + 0.3, y: 1))
@@ -294,17 +378,17 @@ struct WorkoutSummaryView: View {
         VoiceLogger.shared.page = heard
         guard facts == nil, let card = flow.draft?.card else { return }
         let entries = workout.doneGroups
-        var count = 0, dots = 0
+        var count = 0
         func row(_ entry: WorkoutEntry) -> Row {
             defer { count += 1 }
             let done = entry.sortedSets.filter(\.isCompleted), best = MomentCard.best(entry)
-            let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg))×\($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
-            defer { dots += min(8, done.count) }
-            return Row(id: count, title: entry.title, best: text ?? "", dots: done.map { _ in .done }, bestIndex: done.firstIndex { $0 === best }, firstDot: dots)
+            let text = best.map { $0.weightKg > 0 && entry.mode == .weightReps ? "\(unit.number($0.weightKg)) \(unit.label) × \($0.reps)" : SpokenSetWriter.summary([$0.values], mode: entry.mode, unit: unit) }
+            return Row(id: count, title: entry.title, best: text ?? "", sets: done.count, subject: entry.exercise.flatMap { MotionSubject($0) }, load: GearLoad(exercise: entry.exercise, kg: best?.weightKg, unit: unit))
         }
         let groups = entries.map { RowGroup(isSuperset: $0.count > 1, rows: $0.map(row)) }
         let shares = workout.sortedEntries.compactMap { entry in entry.exercise.map { MuscleShare(muscle: $0.muscle, secondary: $0.secondary, sets: (entry.sets ?? []).count { $0.isCompleted && $0.kind != .warmup }) } }
-        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil)
+        facts = Facts(title: workout.displayName, date: workout.startedAt, card: card, muscles: PlanMath.muscleSets(shares).filter { $0.value > 0 && $0.key != .cardio && $0.key != .fullBody }, groups: groups, canResume: workout.endedAt == nil,
+                      rail: SetDots.groups(workout).map { $0.map { $0 == .done ? .done : .left } })
         celebrate()
     }
 

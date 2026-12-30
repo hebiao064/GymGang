@@ -161,11 +161,11 @@ struct PlanShelf: View {
     var body: some View {
         let selected = category ?? (gender == .female ? .muscleFemale : .muscleMale)
         VStack(alignment: .leading, spacing: 0) {
-            if let program = programs.first { NavigationLink(value: TrainingRoute.program(program)) { ProgramProgressLabel(program: program) }.buttonStyle(.plain).tray().padding(.bottom, 12) }
-            ChipPicker(options: PlanTemplate.Category.allCases.map { ($0, $0.title) }, selection: Binding(get: { selected }, set: { category = $0 })).padding(.horizontal, 2)
+            if let program = programs.first { NavigationLink(value: TrainingRoute.program(program)) { ProgramProgressLabel(program: program) }.buttonStyle(.plain).padding(.vertical, 8) }
+            ChipPicker(options: PlanTemplate.Category.allCases.map { ($0, $0.title) }, selection: Binding(get: { selected }, set: { category = $0 }))
             ForEach(ProgramLibrary.templates(in: selected), id: \.level) { group in
                 SmallHeader(group.level.title)
-                TileTray {
+                VStack(spacing: 0) {
                     ForEach(group.items) { template in
                         NavigationLink(value: TrainingRoute.template(template)) { PlanCover(template: template, isActive: programs.first?.sourceKey == template.key) }.buttonStyle(.plain)
                     }
@@ -181,8 +181,6 @@ struct PlanShelf: View {
                 }
             }
             .buttonStyle(.plain)
-            .card(padding: 12)
-            .tray()
             .padding(.top, 16)
         }
     }

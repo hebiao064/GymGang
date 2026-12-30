@@ -3,59 +3,25 @@ import Speech
 import SwiftData
 import SwiftUI
 
-/// 浮在底部的键：右下角的话筒，训练页左下角的加号，一样大、一样高。做成按钮或菜单以后还要加上 `.floats()`
-struct FloatingKey: View {
-    let symbol: String
-    var color = Color.link
-    var isFloating = true
-    /// 离屏幕边和标签栏多远；页面底部要让出多高，内容才不会停在键下面
-    static let margin: CGFloat = 16, room: CGFloat = 76
-
-    var body: some View {
-        let icon = Image(systemName: symbol).font(.system(size: 21, weight: .medium)).foregroundStyle(color).frame(width: 52, height: 52)
-        if isFloating, GlassSetting.shared.isOn { icon.contentShape(.circle) } else { icon.background { KeyCap(radius: 17).shadow(color: .floatShadow, radius: 8, y: 6) }.contentShape(.rect(cornerRadius: 17)) }
-    }
-}
-
-/// iOS 26 起，浮着的键是系统的液态玻璃，和底栏一样。以前的系统、打开了「降低透明度」或「增强对比度」时是实色的立体键
-@MainActor @Observable
-private final class GlassSetting {
-    static let shared = GlassSetting()
-    private(set) var isOn = GlassSetting.isWanted
-
-    /// 直接问系统设置：日间我们自己把窗口调成了高对比一档，从环境里读到的总是「增强」
-    private static var isWanted: Bool {
-        guard #available(iOS 26, *) else { return false }
-        return !UIAccessibility.isReduceTransparencyEnabled && !UIAccessibility.isDarkerSystemColorsEnabled
-    }
-    private init() {
-        for name in [UIAccessibility.reduceTransparencyStatusDidChangeNotification, UIAccessibility.darkerSystemColorsStatusDidChangeNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated { GlassSetting.shared.isOn = GlassSetting.isWanted } }
-        }
-    }
-}
-
-extension View {
-    /// 玻璃要加在按钮或菜单外面：加在菜单的图标上，弹出时影子会被切成方块
-    @ViewBuilder func floats(_ isFloating: Bool = true) -> some View {
-        if #available(iOS 26, *), isFloating, GlassSetting.shared.isOn {
-            // 日间窗口是高对比一档，玻璃会变得几乎不透，这里和底栏一样留在普通档
-            glassEffect(.regular.tint(.glass).interactive(), in: .circle).environment(\._colorSchemeContrast, .standard)
-        } else { self }
-    }
-}
-
-/// 话筒：每一页都在右下角同一个位置
+/// 话筒：蓝色的圆键。五个页面上在底栏右边，训练时在「完成」右边
 struct MicKey: View {
-    /// 底下是实色面板、不是浮在内容上的，用立体键
-    var isFloating = true
+    var size: CGFloat = 62
+    /// 旁边已经有一个蓝色按钮时用浅蓝的，不和它抢
+    var isPale = false
     private var logger: VoiceLogger { .shared }
     @State private var isDenied = false
 
     var body: some View {
-        Button { Task { try? await logger.record() } } label: { FloatingKey(symbol: isDenied ? "mic.slash.fill" : "mic.fill", color: isDenied ? .ink3 : .link, isFloating: isFloating) }
-        .buttonStyle(.plain)
-        .floats(isFloating)
+        Button { Task { try? await logger.record() } } label: {
+            Image(systemName: isDenied ? "mic.slash" : "mic")
+                .font(.system(size: size * (isPale ? 0.46 : 0.4), weight: .medium))
+                .foregroundStyle(isPale ? (isDenied ? Color.ink3 : .link) : .onBrand)
+                .frame(width: size, height: size)
+                .background { Circle().fill(isPale ? Color.highlight : .brand) }
+                .overlay { if !isPale { Circle().strokeBorder(Color.onBrand.opacity(0.14)).padding(2) } }
+                .contentShape(.circle)
+        }
+        .buttonStyle(MicKeyStyle())
         .accessibilityLabel(logger.isTraining ? tr("说一组") : tr("说话"))
         .accessibilityIdentifier("mic")
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in check() }
@@ -64,92 +30,32 @@ struct MicKey: View {
 
     private func check() { isDenied = AVAudioApplication.shared.recordPermission == .denied || [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }
 }
-
-extension View {
-    /// 右下角放话筒，说话时换成对话框。页面底部给话筒留的空见 AboveMic
-    func talks(_ isOn: Bool = true) -> some View { modifier(TalkingPage(isOn: isOn)) }
-}
-
-/// 底部有按钮的页面把话筒往上推，不压着按钮
-@MainActor @Observable
-private final class MicSpot {
-    static let shared = MicSpot()
-    var bars: [UUID: CGFloat] = [:]
-    var lift: CGFloat { bars.values.max() ?? 0 }
-    /// 话筒从屏幕的哪个高度往上排
-    var floor: CGFloat?
+private struct MicKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.pressed(configuration.isPressed) }
 }
 
 extension View {
     /// 固定在底部的主要按钮
     func bottomBar(@ViewBuilder _ content: () -> some View) -> some View { modifier(BottomBar(bar: content())) }
 }
-
-/// 滚到底时最后一行停在话筒上面，不被挡住。话筒在导航外面，它留的空传不进来，所以每一页按话筒的实际位置自己留。
-/// 弹出来的页面一直到屏幕底，没有这个话筒，不用留
-struct AboveMic: ViewModifier {
-    @State private var bottom: CGFloat?
-    private var room: CGFloat {
-        let spot = MicSpot.shared
-        guard let floor = spot.floor, let bottom, bottom < floor + 1 else { return 0 }
-        return min(FloatingKey.room, max(0, FloatingKey.room + spot.lift - (floor - bottom)))
-    }
-
-    func body(content: Content) -> some View {
-        content.safeAreaPadding(.bottom, room).overlay(alignment: .bottom) {
-            Color.clear.frame(width: 1, height: 1).allowsHitTesting(false).accessibilityHidden(true)
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
-        }
-    }
-}
-
 private struct BottomBar<Bar: View>: ViewModifier {
     let bar: Bar
-    @State private var id = UUID()
     @State private var height: CGFloat = 0
-    @State private var isShown = false
 
     func body(content: Content) -> some View {
-        content
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 6) { bar }
-                    .buttonStyle(.main)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 20)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0; update() }
-                    .padding(.vertical, height > 0 ? 10 : 0)
-                    .background(Color.page)
-            }
-            .onAppear { isShown = true; update() }
-            .onDisappear { isShown = false; update() }
-    }
-    private func update() { MicSpot.shared.bars[id] = isShown && height > 0 ? height + 20 : nil }
-}
-
-private struct TalkingPage: ViewModifier {
-    @Environment(Session.self) private var session
-    let isOn: Bool
-
-    func body(content: Content) -> some View {
-        content.overlay(alignment: .bottomTrailing) {
-            // 训练页盖在上面时用它自己的话筒
-            if isOn, session.presented == nil {
-                ZStack(alignment: .bottomTrailing) {
-                    if VoiceLogger.shared.isQuiet { MicKey().padding(FloatingKey.margin).padding(.bottom, MicSpot.shared.lift).transition(.opacity) }
-                    VoicePanel()
-                    Color.clear.frame(width: 1, height: 1).allowsHitTesting(false)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { MicSpot.shared.floor = $0 }
-                }
-                .ignoresSafeArea(.keyboard)
-                .animation(.snappy, value: VoiceLogger.shared.isQuiet)
-            }
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 6) { bar }
+                .buttonStyle(.main)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .padding(.vertical, height > 0 ? 10 : 0)
+                .background(Color.page)
         }
     }
 }
 
 extension VoiceLogger {
-    /// 从屏幕底边的安全区往上，让开标签栏、底部按钮和话筒
-    var roomForTabs: CGFloat { 50 + FloatingKey.room + MicSpot.shared.lift }
     var isQuiet: Bool { if case .idle = phase { true } else { false } }
 }
 

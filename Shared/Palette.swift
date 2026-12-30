@@ -15,16 +15,21 @@ extension Color {
 
     /// 实心按钮、正在做的一组、练到的肌肉。上面放 onBrand
     static let brand = tone(0x0B74D0, 0x5AB9F9, 0x5AB9F9)
-    static let brandEdge = tone(0x08529A, 0x3397DB, 0x3397DB)
     static let onBrand = tone(0xFFFFFF, 0x06213A, 0x06213A)
     /// 浅蓝底：选中的小按钮
     static let pale = tone(0xD6E9FC, 0x1D3E57, 0xCFE9FC)
     static let onPale = tone(0x0A4680, 0xBFE4FD, 0x0A4F84)
+    /// 今天练什么、正在练什么的大卡片，和它后面的刻度盘。日间是最浅的蓝，夜间和别的卡片一样深紫
+    static let stage = tone(0xE6F1FD, 0x262133, 0xE6F1FD)
+    static let stageLine = tone(0xB7D3EE, 0x40384F, 0xB7D3EE)
+    /// 浅蓝卡片上还没做的一格
+    static let stageGhost = tone(0xB4CDE6, 0x4F4663, 0xB4CDE6)
+    /// 浅蓝的小块：今天、选中的标签、圆按钮
+    static let highlight = tone(0xE6F1FD, 0x1D3E57, 0xE6F1FD)
     /// 人名、文字按钮和图标
     static let link = tone(0x0959A2, 0x7CC7FB, 0x0A62A3)
     /// 做完了
     static let done = tone(0x1E8740, 0x71D769, 0x71D769)
-    static let doneEdge = tone(0x14622D, 0x4CAB45, 0x4CAB45)
     static let onDone = tone(0xFFFFFF, 0x0B2A0C, 0x0B2A0C)
     static let donePale = tone(0xD6F2DA, 0x233922, 0xD9F3D6)
     static let doneInk = tone(0x14632A, 0x8BE183, 0x1B7021)
@@ -40,6 +45,9 @@ extension Color {
     /// 新纪录
     static let gold = tone(0xB88200, 0xF2C94C, 0xF2C94C)
     static let onGold = tone(0x1C1300, 0x2E2200, 0x2E2200)
+    /// 列表里的小奖牌：浅金底，深金字
+    static let goldPale = tone(0xFFF1C6, 0x403214, 0xFFF1C6)
+    static let goldInk = tone(0x7A5200, 0xF7D777, 0x7A5200)
     /// 破纪录那一行扫过的光。日间底色是白的，白光看不见，用金色
     static let goldShine = pick(Color(hex: 0xF2B90F).opacity(0.5), Color(hex: 0xFFE7A3).opacity(0.38), .clear)
 
@@ -58,12 +66,13 @@ extension Color {
     static let row = tone(0xF3F4F6, 0x262133, 0xFFFFFF)
     static let raised = tone(0xFFFFFF, 0x3A3349, 0xFFFFFF)
     static let well = tone(0xEBEDEF, 0x120E1C, 0xE4E2EC)
-    /// 灰底按钮和气泡
+    /// 灰的按键，和进度条上还没做的一格
+    static let key = tone(0xEEF0F3, 0x332D44, 0xE4E2EC)
+    /// 气泡、输入框这类灰底
     static let fill = tone(0xE3E6E9, 0x3A3349, 0xDCD9E6)
     static let hairline = tone(0xDEE1E4, 0x2F2A3E, 0xDAD7E4)
-    /// 卡片上沿的一线亮光、按钮下面的厚度
+    /// 卡片上沿的一线亮光
     static let rim = tone(0xFFFFFF, 0x3B354B, 0xFFFFFF)
-    static let lip = tone(0xBFC4CA, 0x0B0813, 0xC9C5D6)
     /// 卡片后面的大杠铃片
     static let disc = tone(0xF1F2F4, 0x2E283D, 0xF0EEF6)
     static let discGroove = tone(0xE2E5E8, 0x211C2E, 0xE1DEEB)
@@ -89,15 +98,9 @@ extension Color {
     static let scrim = shade(0x000000, 0.34, night: 0.5)
     /// 从底下升起来的面板
     static let panelShadow = shade(0x000000, 0.13, night: 0.45)
-    /// 话筒按钮；弹出的小面板和分段选择里浮起来的那块
-    static let floatShadow = shade(0x000000, 0.2, night: 0.22)
+    /// 弹出的小面板、底栏和分段选择里浮起来的那块
     static let popShadow = shade(0x000000, 0.18, night: 0.2)
-    /// 液态玻璃键里垫的一点底色。不垫的话，压在很亮的照片上夜间的话筒只有 2.5:1；垫了日夜都在 3.2:1 以上，还是透的
-    static let glass = pick(Color.white.opacity(0.25), Color(hex: 0x3A3349).opacity(0.4), .clear)
-    /// 按键上沿的反光
-    static let shine = Color.white.opacity(0.35)
-    /// 日间才有的细描边：按键、卡片
-    static let keyline = shade(0x000000, 0.13, night: 0)
+    /// 日间才有的细描边：卡片
     static let cardLine = shade(0x000000, 0.1, night: 0)
 
     #if !os(watchOS)

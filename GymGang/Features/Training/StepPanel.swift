@@ -94,7 +94,7 @@ struct StepPanel: View {
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, minHeight: 46)
         .foregroundStyle(isOn ? Color.onPale : .ink)
-        .background { KeyCap(fill: isOn ? .pale : .raised, radius: 13) }
+        .background { KeyCap(fill: isOn ? .pale : .key, radius: 13) }
         .padding(.bottom, 3)
         .contentShape(.rect)
     }

@@ -138,12 +138,14 @@ struct RootView: View {
     private var main: some View {
         @Bindable var session = session
         return TabView(selection: $session.tab) {
-            Tab(tr("训练", "tab"), image: "TabTraining", value: .training) { NavigationStack { TrainingHomeView() }.rebuildsAfterRestore().talks() }
-            Tab(tr("动作库"), systemImage: "dumbbell.fill", value: .library) { NextFrame(color: .page) { NavigationStack { LibraryView() } }.rebuildsAfterRestore().talks() }
-            Tab(tr("朋友圈"), systemImage: "camera.aperture", value: .moments) { MomentsView().talks(!session.isCommenting) }.badge(MomentStore.shared.unread)
-            Tab(tr("朋友"), systemImage: "person.2.fill", value: .friends) { FriendsView().talks(!session.isCommenting) }.badge(MomentStore.shared.me?.requests ?? 0)
-            Tab(tr("我的"), systemImage: "person.crop.square.fill", value: .profile) { NextFrame(color: .page) { ProfileView() }.talks() }
+            page(.training) { NavigationStack { TrainingHomeView() }.rebuildsAfterRestore() }
+            page(.library) { NextFrame(color: .page) { NavigationStack { LibraryView() } }.rebuildsAfterRestore() }
+            page(.moments) { MomentsView() }
+            page(.friends) { FriendsView() }
+            page(.profile) { NextFrame(color: .page) { ProfileView() } }
         }
+        // 说话、训练页打开时底栏怎么变，见 Dock
+        .hasDock(session.presented == nil)
         .tint(Color.link)
         .id(language)
         .asksTemplateUpdate()
@@ -186,6 +188,11 @@ struct RootView: View {
             if UserDefaults.standard.bool(forKey: "openWorkout") { openWorkout() }
         }
         #endif
+    }
+
+    /// 系统的标签栏不显示，用自己的底栏
+    private func page(_ tab: AppTab, @ViewBuilder content: @escaping () -> some View) -> some TabContent<AppTab> {
+        Tab(value: tab) { content().toolbar(.hidden, for: .tabBar) }
     }
 
     private func startAccount() {

@@ -247,7 +247,7 @@ private struct TrainingView: View {
                 if case .allDone = page { Button(tr("结束训练")) { unlessJustDone(end) }.buttonStyle(MainButtonStyle(workout.isFree ? .quiet : .main)).padding(.horizontal, 14) }
                 HStack(spacing: 10) {
                     mainButton(page)
-                    MicKey(isFloating: false)
+                    MicKey(size: 56)
                 }
                 .padding(.horizontal, 14)
             }
