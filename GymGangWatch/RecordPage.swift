@@ -194,9 +194,10 @@ private struct SetPanel: View {
                     }
                     title(of: set, spoken: tr("，") + entry.total(of: set))
                 }
+                .layoutPriority(1)
                 Spacer(minLength: 0)
                 if health.heartRate > 0 {
-                    Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
+                    Label("\(Int(health.heartRate))", systemImage: "heart.fill").labelStyle(HeartLabel()).font(.caption2).foregroundStyle(.red).fixedSize().accessibilityLabel(tr("心率 \(Int(health.heartRate))"))
                 }
             }
             HStack(spacing: 4) {
@@ -423,7 +424,8 @@ private struct RestPanel: View {
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+            // 旁边那块写得再长，也不能把倒计时挤没了
+            .frame(minWidth: size * 1.7, maxWidth: .infinity)
     }
 
     /// 刚做完的那一组，点它就能改
@@ -449,7 +451,7 @@ private struct RestPanel: View {
             .font(.caption.weight(.medium).monospacedDigit())
             .foregroundStyle(Color.done)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
             .background(.quaternary, in: .rect(cornerRadius: 12))
             .contentShape(.rect)
         }
