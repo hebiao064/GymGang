@@ -28,6 +28,22 @@ enum TrainingFlow {
         return !entries.isEmpty && entries.allSatisfy { pending($0) == nil }
     }
 
+    /// 换算成手机和手表共用的样子
+    static func member(_ entry: WorkoutEntry) -> SupersetRule.Member {
+        .init(superset: entry.supersetID, steps: entry.sortedSets.map { .init(isWarmup: $0.kind == .warmup, isDone: $0.isCompleted, at: $0.completedAt) })
+    }
+    /// 刚从一个没做完的动作换过来做了一组时，换过来之前的那个。在手表上做的也算
+    static func partner(in workout: Workout) -> WorkoutEntry? {
+        let entries = workout.sortedEntries
+        return SupersetRule.partner(entries.map(member), declinedAt: VoiceLogger.shared.unpairedAt).map { entries[$0.partner] }
+    }
+
+    /// 休息到一半换了接下来的动作，锁屏和通知上写的也跟着换；没有要做的了就不用再休息
+    static func retitle(_ timer: RestTimer, in workout: Workout) {
+        if isAllDone(workout) { return timer.stop() }
+        if timer.current != nil, let step = next(in: workout) { timer.retitle(step.entry.title, next: position(step)) } else { LiveActivityController.refresh(timer.current) }
+    }
+
     /// 锁屏上写什么：接下来的一组；都做完了就提醒还能加动作
     static func status(_ workout: Workout) -> (exercise: String, detail: String)? {
         if let step = next(in: workout) { return (step.entry.title, position(step)) }

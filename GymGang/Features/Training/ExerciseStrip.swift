@@ -18,14 +18,14 @@ struct ExerciseStrip: View {
         HStack(spacing: 8) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         ForEach(Array(entries.enumerated()), id: \.element.persistentModelID) { i, entry in
                             if i > 0, isPaired(entry, entries[i - 1]) { Image(systemName: "arrow.left.arrow.right").font(.caption2.weight(.bold)).foregroundStyle(Color.ink3).accessibilityHidden(true) }
                             chip(entry, now: now).id(entry.persistentModelID)
                         }
                     }
-                    .padding(.vertical, 3)
-                    .padding(.leading, 14)
+                    .padding(.vertical, 2)
+                    .padding(.leading, 20)
                     .padding(.trailing, 4)
                     .answersTouchesAtOnce()
                 }
@@ -36,10 +36,10 @@ struct ExerciseStrip: View {
                 }
             }
             Button(action: onAll) {
-                Image(systemName: "list.bullet").font(.callout.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 44, height: 48).background { KeyCap(radius: 14) }.contentShape(.rect)
+                Image(systemName: "list.bullet").font(.callout.weight(.semibold)).foregroundStyle(Color.ink).frame(width: 46, height: 53).background { KeyCap(fill: .row, radius: 14) }.contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 14)
+            .padding(.trailing, 20)
             .accessibilityLabel(tr("全部动作"))
             .accessibilityIdentifier("allEntries")
         }
@@ -51,22 +51,21 @@ struct ExerciseStrip: View {
     private func chip(_ entry: WorkoutEntry, now: SetEntry?) -> some View {
         let isOn = entry === current, superset = TrainingFlow.superset(entry), sets = entry.sortedSets, done = sets.filter(\.isCompleted).count
         return Button { onPick(entry) } label: {
-            HStack(spacing: 6) {
-                ExerciseFigure(entry.exercise, load: GearLoad(exercise: entry.exercise, kg: nil, unit: .kg), width: 40, height: 40)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(entry.title).font(.footnote.weight(isOn ? .semibold : .regular)).foregroundStyle(isOn ? Color.ink : .ink2).lineLimit(1)
-                    HStack(spacing: 3) {
-                        ForEach(Array(SetDots.groups(entry, now: isOn ? now : nil).prefix(8).enumerated()), id: \.offset) { _, dot in RoundedRectangle(cornerRadius: 2).fill(dot.color).frame(width: 6, height: 6) }
-                    }
+            HStack(spacing: 5) {
+                ExerciseFigure(entry.exercise, load: GearLoad(exercise: entry.exercise, kg: nil, unit: .kg), width: 36, height: 38)
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(entry.title).sized(13, .semibold, as: .footnote).foregroundStyle(isOn ? Color.link : .ink).lineLimit(1)
+                    // 点得开的大小里最多画得清 10 组
+                    SetRail(groups: [Array(SetDots.groups(entry, now: isOn ? now : nil).prefix(10))], height: 4, ghost: isOn ? .stageGhost : .ghost)
                 }
-                .frame(maxWidth: 116, alignment: .leading)
+                .frame(minWidth: 46, maxWidth: 116, alignment: .leading)
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 10)
-            .frame(height: 48)
-            .background(isOn ? Color.pale : .fill2, in: .rect(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(isOn ? Color.brand : .hairline, lineWidth: isOn ? 2 : 1) }
-            .contentShape(.rect(cornerRadius: 14))
+            .padding(.leading, 5)
+            .padding(.trailing, 9)
+            .frame(height: 56)
+            .background(isOn ? Color.highlight : .row, in: .rect(cornerRadius: 15))
+            .overlay { if isOn { RoundedRectangle(cornerRadius: 15).strokeBorder(Color.link, lineWidth: 1.6) } }
+            .contentShape(.rect(cornerRadius: 15))
         }
         .buttonStyle(.plain)
         .fixedSize()

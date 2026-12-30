@@ -346,9 +346,8 @@ enum WorkoutService {
 
     // MARK: - 超级组
 
-    /// 让 members 组成一个超级组并排在一起；不足两个时等于拆开
-    static func group(_ members: [WorkoutEntry], in workout: Workout) {
-        let id = UUID().uuidString
+    /// 让 members 组成一个超级组并排在一起；不足两个时等于拆开。在手表上组成的，编号照手表的
+    static func group(_ members: [WorkoutEntry], in workout: Workout, as id: String = UUID().uuidString) {
         SupersetRests.remember(members, in: workout)
         members.forEach { $0.supersetID = id }
         // 一轮做完一起休息，组内统一休息时间
@@ -377,6 +376,9 @@ enum WorkoutService {
         reorder(SupersetRule.gathered(entries.map(\.supersetID), group: id).map { entries[$0] })
     }
 
+    /// 组成超级组以前自己休息多久，手表上拆开时也按它还原
+    static func ownRest(_ entry: WorkoutEntry, in workout: Workout) -> Int? { entry.supersetID.isEmpty ? nil : SupersetRests.original(entry, in: workout) }
+
     private static func release(_ entry: WorkoutEntry, in workout: Workout) {
         entry.supersetID = ""
         // 模板里本来就是超级组的没记过，照现在的；有的模板只在最后一个动作上写休息，别的是 0
@@ -392,7 +394,12 @@ enum WorkoutService {
     /// 组成超级组以前各自休息多久。组里统一休息，拆开时要还原；记在手机上，关掉 App 再打开也在，换一场训练就清掉
     @MainActor private enum SupersetRests {
         private static let key = "training.supersetRests"
-        private static func ref(_ entry: WorkoutEntry) -> String? { try? JSONEncoder().encode(entry.persistentModelID).base64EncodedString() }
+        /// 键的先后要固定，不然同一个动作每次写出来不一样，就找不回来了
+        private static func ref(_ entry: WorkoutEntry) -> String? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try? encoder.encode(entry.persistentModelID).base64EncodedString()
+        }
         private static func read(_ workout: Workout) -> [String: Int] {
             let saved = UserDefaults.standard.dictionary(forKey: key)
             return saved?["workout"] as? String == workout.id.uuidString ? saved?["rests"] as? [String: Int] ?? [:] : [:]

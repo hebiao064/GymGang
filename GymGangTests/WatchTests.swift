@@ -29,7 +29,7 @@ final class WatchTests: XCTestCase {
         var w = workout, order: [String] = [], current: String?
         while let target = w.next(after: current), let set = target.set, order.count < 50 {
             order.append(set)
-            _ = w.setDone(true, forSet: set, at: now)
+            _ = w.setDone(true, forSet: set, at: now.addingTimeInterval(Double(order.count)))
             current = target.entry
         }
         return order
@@ -71,7 +71,7 @@ final class WatchTests: XCTestCase {
     func testSupersetAlternatesAndRestsAfterRound() {
         var w = WatchWorkout(name: "x", startedAt: now, entries: [entry("a", sets: 3, warmups: 1, rest: 60, superset: "s"), entry("b", sets: 2, rest: 120, superset: "s"), entry("c", sets: 1)])
         XCTAssertEqual(playThrough(w), ["a1", "a2", "b1", "a3", "b2", "a4", "c1"])
-        XCTAssertEqual(w.supersetLetters, ["s": "A"])
+        XCTAssertEqual(w.supersets, ["s"])
         _ = w.setDone(true, forSet: "a1", at: now)
         XCTAssertEqual(w.restSeconds(afterSet: "a1"), 120, "热身组不等别的动作的正式组")
         _ = w.setDone(true, forSet: "a2", at: now)
