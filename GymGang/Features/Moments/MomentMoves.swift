@@ -29,7 +29,7 @@ extension MomentCard {
 /// 卡片上的格子怎么排：每行都排满，前面的动作大一点，最多两行 8 格。放不下时最后一格写还有几个
 struct MomentGrid: Equatable {
     /// 一行里挨着的同一个超级组，占第几格到第几格。startsBefore、continues 是上一行、下一行或「还有几个」里还有它的动作
-    struct Superset: Equatable { var letter: String, cells: ClosedRange<Int>, startsBefore = false, continues = false }
+    struct Superset: Equatable { var id: String, cells: ClosedRange<Int>, startsBefore = false, continues = false }
     var rows: [[MomentMove]], more: Int
     /// 和 rows 一一对应
     var supersets: [[Superset]] = []
@@ -40,16 +40,16 @@ struct MomentGrid: Equatable {
         // 能不把一个超级组拆到两行就不拆
         let ids = moves.map(\.supersetID), ways = rows(shown.count + (more > 0 ? 1 : 0))
         let way = ways.first { $0.count < 2 || $0[0] >= shown.count || ids[$0[0]].isEmpty || ids[$0[0]] != ids[$0[0] - 1] } ?? ways[0]
-        let letters = SupersetRule.letters(ids)
+        let valid = SupersetRule.valid(ids)
         var start = 0
         self.rows = []
         for n in way {
             let end = min(start + n, shown.count)
             self.rows.append(Array(shown[start..<end]))
             supersets.append((start..<end).reduce(into: []) { found, i in
-                guard let letter = letters[ids[i]] else { return }
-                if let last = found.last, last.letter == letter, last.cells.upperBound == i - start - 1 { found[found.count - 1].cells = last.cells.lowerBound...(i - start) } else {
-                    found.append(Superset(letter: letter, cells: (i - start)...(i - start), startsBefore: i == start && i > 0 && ids[i - 1] == ids[i]))
+                guard valid.contains(ids[i]) else { return }
+                if let last = found.last, last.id == ids[i], last.cells.upperBound == i - start - 1 { found[found.count - 1].cells = last.cells.lowerBound...(i - start) } else {
+                    found.append(Superset(id: ids[i], cells: (i - start)...(i - start), startsBefore: i == start && i > 0 && ids[i - 1] == ids[i]))
                 }
                 found[found.count - 1].continues = i == end - 1 && end < ids.count && ids[end] == ids[i]
             })
@@ -207,7 +207,7 @@ struct MomentMovesCard: View {
 
     /// 格子里写不下，一行一个，最多 3 行，免得一条就占满一屏
     private var list: some View {
-        let grid = MomentGrid(moves, count: count, limit: 3) { [[$0]] }, letters = SupersetRule.letters(moves.map(\.supersetID))
+        let grid = MomentGrid(moves, count: count, limit: 3) { [[$0]] }, valid = SupersetRule.valid(moves.map(\.supersetID))
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(grid.rows.joined().enumerated()), id: \.offset) { i, move in
                 HStack(spacing: 12) {
@@ -215,7 +215,7 @@ struct MomentMovesCard: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(trName(move.name)).font(.footnote).foregroundStyle(Color.ink)
                         Text(.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2))
-                        if let letter = letters[move.supersetID] { Text(tr("超级组 \(letter)")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onPale) }
+                        if valid.contains(move.supersetID) { Text(tr("超级组")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onPale) }
                     }
                 }
                 // 同一个超级组的左边连成一条竖线
@@ -232,10 +232,13 @@ struct MomentMovesCard: View {
 }
 
 extension MomentCard {
-    /// 读屏念的：训练、总数，再逐个念动作和组数
+    /// 读屏念的：训练、总数，再逐个念动作和组数，轮着做的几个放在一起念
     func spoken(_ moves: [MomentMove], count: Int) -> String {
-        let letters = SupersetRule.letters(moves.map(\.supersetID))
-        return ([trName(name), tr("\(sets) 组"), PlanText.seconds(max(60, seconds / 60 * 60))] + moves.map { [letters[$0.supersetID].map { tr("超级组 \($0)") } ?? "", trName($0.name), $0.setsText].filter { !$0.isEmpty }.joined(separator: " ") } + (count > moves.count ? [tr("还有 \(count - moves.count) 个动作")] : []))
+        let groups = HistoryMath.grouped(moves, id: \.supersetID).map { group in
+            let members = group.map { "\(trName($0.name)) \($0.setsText)" }
+            return group.count > 1 ? SupersetRule.spoken(members) : members[0]
+        }
+        return ([trName(name), tr("\(sets) 组"), PlanText.seconds(max(60, seconds / 60 * 60))] + groups + (count > moves.count ? [tr("还有 \(count - moves.count) 个动作")] : []))
             .filter { !$0.isEmpty }.joined(separator: tr("、"))
     }
 }
@@ -253,7 +256,7 @@ extension AttributedString {
     }
 }
 
-/// 把一行里同一个超级组的格子连成一块，外面一圈描边，边上写「超级组 A」。拆到下一行或收进「+N」的那一边不封口，线伸到边上
+/// 把一行里同一个超级组的格子连成一块，外面一圈描边，边上写「超级组」。拆到下一行或收进「+N」的那一边不封口，线伸到边上
 private struct SupersetLinks: View {
     static let line = Color.onPale.opacity(0.55)
     let supersets: [MomentGrid.Superset], columns: Int
@@ -273,7 +276,7 @@ private struct SupersetLinks: View {
                     .frame(width: span + left + right, height: proxy.size.height)
                     .offset(x: x - left)
                 // 两格以上的写在第一条缝上，不挡人偶。大半在格子里，少挡上面立着的柱子
-                if !isFill { SupersetTag(letter: superset.letter).frame(width: cells.count > 1 ? nil : width).position(x: cells.count > 1 ? x + width + gap / 2 : x + width / 2, y: 2) }
+                if !isFill { SupersetTag().frame(width: cells.count > 1 ? nil : width).position(x: cells.count > 1 ? x + width + gap / 2 : x + width / 2, y: 2) }
             }
         }
         .allowsHitTesting(false)
@@ -302,13 +305,12 @@ private struct SupersetRing: Shape {
     }
 }
 
-/// 压在描边上的小字，窄的格子里只写字母
+/// 压在描边上的小字，窄的格子里只画图标
 private struct SupersetTag: View {
-    let letter: String
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            Text(tr("超级组 \(letter)")).padding(.horizontal, 5)
-            HStack(spacing: 2) { Image(systemName: "link"); Text(letter) }.padding(.horizontal, 5)
+            Text(tr("超级组")).padding(.horizontal, 5)
+            Image(systemName: "link").padding(.horizontal, 5)
         }
         .font(.caption2.weight(.semibold))
         .lineLimit(1)

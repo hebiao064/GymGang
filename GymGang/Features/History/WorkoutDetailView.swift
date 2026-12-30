@@ -235,7 +235,7 @@ struct WorkoutDetailView: View {
 
     private func entryCard(_ entries: [WorkoutEntry], marks: [PersistentIdentifier: [String]]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if entries.count > 1, let letter = SupersetRule.letters(workout.sortedEntries.map(\.supersetID))[entries[0].supersetID] { SupersetTitle(letter: letter, count: entries.count) }
+            if entries.count > 1 { SupersetTitle(members: entries.map(\.title)) }
             ForEach(entries) { entry in
                 if entry !== entries.first { Divider() }
                 VStack(alignment: .leading, spacing: 8) {

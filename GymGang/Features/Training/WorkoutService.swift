@@ -384,8 +384,8 @@ enum WorkoutService {
 
     private static func dropLoneSupersets(in workout: Workout) {
         let entries = workout.entries ?? []
-        let valid = SupersetRule.letters(entries.map(\.supersetID))
-        for entry in entries where !entry.supersetID.isEmpty && valid[entry.supersetID] == nil { release(entry, in: workout) }
+        let valid = SupersetRule.valid(entries.map(\.supersetID))
+        for entry in entries where !entry.supersetID.isEmpty && !valid.contains(entry.supersetID) { release(entry, in: workout) }
     }
 
     /// 组成超级组以前各自休息多久。组里统一休息，拆开时要还原；记在手机上，关掉 App 再打开也在，换一场训练就清掉

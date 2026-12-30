@@ -57,6 +57,12 @@ enum TrainingFlow {
         return sets.last { !$0.isCompleted && $0 !== SetStopwatch.shared.set }
     }
 
+    /// 和它轮着做的全部动作，连它自己，按训练里的顺序；没有是空的
+    static func superset(_ entry: WorkoutEntry) -> [WorkoutEntry] {
+        guard !entry.supersetID.isEmpty, let members = entry.workout?.sortedEntries.filter({ $0.supersetID == entry.supersetID }), members.count > 1 else { return [] }
+        return members
+    }
+
     /// 「第 3 组」「热身第 1 组」。热身单独数，正式组从 1 数起
     static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String { set.kind.name(index(set, in: entry)) }
     static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int {

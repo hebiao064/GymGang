@@ -67,7 +67,7 @@ final class OrderTests: XCTestCase {
         for _ in 0..<3 {
             WorkoutService.group([bench, triceps], in: workout)
             XCTAssertEqual([bench, triceps].map(\.restSeconds), [180, 180], "一起休息")
-            XCTAssertEqual(SupersetRule.letters(workout.sortedEntries.map(\.supersetID)).count, 1)
+            XCTAssertEqual(SupersetRule.valid(workout.sortedEntries.map(\.supersetID)).count, 1)
             WorkoutService.leaveSuperset(triceps, in: workout)
             XCTAssertEqual(workout.sortedEntries.map(\.supersetID), ["", "", ""], "两个都不再是超级组")
             XCTAssertEqual([bench, triceps].map(\.restSeconds), [180, 60])
