@@ -41,17 +41,26 @@ enum TrainingFlow {
         return sets.last { !$0.isCompleted && $0 !== SetStopwatch.shared.set }
     }
 
-    /// 「第 3 组」。热身组也算在里面，和加减组的数、上面一排小块是同一个数法
-    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String { tr("第 \(index(set, in: entry)) 组") }
-    /// 「共 5 组」；不是正式组的，类型写在后面
-    static func total(_ set: SetEntry, in entry: WorkoutEntry) -> String { set.kind == .normal ? total(entry) : tr("共 \((entry.sets ?? []).count) 组 · \(set.kind.title)") }
-    static func total(_ entry: WorkoutEntry) -> String { tr("共 \((entry.sets ?? []).count) 组") }
-    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int { entry.sortedSets.firstIndex { $0 === set }.map { $0 + 1 } ?? 1 }
+    /// 「第 3 组」「热身第 1 组」。热身单独数，正式组从 1 数起
+    static func title(_ set: SetEntry, in entry: WorkoutEntry) -> String { set.kind.name(index(set, in: entry)) }
+    static func index(_ set: SetEntry, in entry: WorkoutEntry) -> Int {
+        let all = entry.sortedSets
+        return all.firstIndex { $0 === set }.map { SetKind.number($0, in: all.map(\.kind)) } ?? 1
+    }
     /// 第几个正式组，从 0 数，和上次比时用。热身组不比，没有这个数
-    static func workIndex(_ set: SetEntry, in entry: WorkoutEntry) -> Int? { entry.sortedSets.filter { $0.kind != .warmup }.firstIndex { $0 === set } }
+    static func workIndex(_ set: SetEntry, in entry: WorkoutEntry) -> Int? { set.kind == .warmup ? nil : index(set, in: entry) - 1 }
 
-    /// 「第 3 组，共 4 组」
-    static func position(_ step: Step) -> String { tr("\(title(step.set, in: step.entry))，\(total(step.set, in: step.entry))") }
+    /// 「共 5 组」；有热身时分开写「热身 2 组，正式 5 组」
+    static func total(_ entry: WorkoutEntry) -> String {
+        let all = (entry.sets ?? []).count, warmups = (entry.sets ?? []).count { $0.kind == .warmup }
+        return warmups == 0 ? tr("共 \(all) 组") : warmups == all ? tr("热身 \(all) 组") : tr("热身 \(warmups) 组，正式 \(all - warmups) 组")
+    }
+
+    /// 锁屏和通知上的一行：「第 3 组，共 5 组」「热身第 1 组，共 2 组」。递减、力竭写在后面
+    static func position(_ step: Step) -> String {
+        let kind = step.set.kind, count = (step.entry.sets ?? []).count { ($0.kind == .warmup) == (kind == .warmup) }
+        return tr("\(title(step.set, in: step.entry))，\(kind == .drop || kind == .failure ? tr("共 \(count) 组 · \(kind.title)") : tr("共 \(count) 组"))")
+    }
 
     /// 后面还有哪个动作没做完；超级组里的几个算同一个
     static func following(_ entry: WorkoutEntry, in workout: Workout) -> WorkoutEntry? {

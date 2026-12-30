@@ -200,7 +200,11 @@ struct VoiceInterpreter {
         case .now: sets = [TrainingFlow.pending(entry) ?? all.last].compactMap { $0 }
         // 做完最后一组会换到下一个动作，说的还是刚才那组
         case .last: sets = [lastDone(nil)].compactMap { $0 }
-        case .numbers(let numbers): sets = numbers.contains { $0 > all.count } ? [] : numbers.map { all[$0 - 1] }
+        case .numbers(let numbers):
+            // 「第二组」数的是正式组。「第二组不是热身」说的是热身第二组
+            let work = all.filter { $0.kind != .warmup }, warmups = all.filter { $0.kind == .warmup }
+            let found = numbers.map { n in said.kind == .normal && n <= warmups.count && (n > work.count || work[n - 1].kind == .normal) ? warmups[n - 1] : n <= work.count ? work[n - 1] : nil }
+            sets = found.contains { $0 == nil } ? [] : found.compactMap { $0 }
         }
         return sets.isEmpty ? nil : .setKind(said.kind, sets)
     }

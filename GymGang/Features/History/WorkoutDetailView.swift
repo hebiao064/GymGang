@@ -242,8 +242,9 @@ struct WorkoutDetailView: View {
                     entryTitle(entry)
                     if !entry.note.isEmpty { Text(entry.note).font(.subheadline).foregroundStyle(.secondary) }
                     let sets = entry.sortedSets
-                    ForEach(sets) { set in
-                        setRow(set, number: sets.filter { $0.kind == .normal && $0.order <= set.order }.count, mode: entry.mode, marks: marks[set.persistentModelID] ?? [])
+                    let kinds = sets.map(\.kind)
+                    ForEach(Array(sets.enumerated()), id: \.element.persistentModelID) { i, set in
+                        setRow(set, number: SetKind.number(i, in: kinds), mode: entry.mode, marks: marks[set.persistentModelID] ?? [])
                     }
                 }
             }
@@ -277,11 +278,11 @@ struct WorkoutDetailView: View {
     private func setRow(_ set: SetEntry, number: Int, mode: TrackingMode, marks: [String]) -> some View {
         let facts = HistorySet(weightKg: set.weightKg, reps: set.reps, seconds: set.durationSeconds, meters: set.distanceMeters)
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(set.kind.badge ?? "\(number)")
+            Text(set.kind.mark(number))
                 .font(.subheadline.bold().monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 24)
-                .accessibilityLabel(set.kind == .normal ? tr("第 \(number) 组") : set.kind.title)
+                .accessibilityLabel(set.kind.spoken(number))
             VStack(alignment: .leading, spacing: 2) {
                 Text(HistoryText.set(facts, incline: set.incline, mode: mode, unit: unit))
                     .font(.body.monospacedDigit())

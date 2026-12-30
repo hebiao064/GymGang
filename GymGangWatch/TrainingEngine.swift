@@ -407,10 +407,6 @@ final class TrainingEngine {
             target = new.next(after: new.entries[e].id) ?? WatchTarget(entry: new.entries[e].id, set: nil)
             startRest(after: latest.id, at: latest.doneAt ?? Date())
         }
-        // 手机上在这组前面插了一组热身：先做它
-        if timing == nil, let now = target?.set, let e = new.entryIndex(ofSet: now), let first = new.entries[e].sets.first(where: { !$0.isDone }), first.id != now, old.set(first.id) == nil {
-            target = WatchTarget(entry: new.entries[e].id, set: first.id)
-        }
         let isValid = target?.set.map { new.set($0)?.isDone == false } ?? false
         if !isValid, timing == nil { target = new.next(after: target?.entry) ?? new.entries.last.map { WatchTarget(entry: $0.id, set: nil) } }
         save(now: true)

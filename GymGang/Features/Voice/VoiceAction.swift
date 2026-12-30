@@ -117,7 +117,7 @@ struct VoiceActionRunner {
     func describe(_ action: VoiceAction) -> VoiceLogger.Note {
         switch action {
         case .log(let result, let entry), .fill(let result, let entry): .init(exercise: entry.title, detail: summary(result, entry.mode))
-        case .logNew(let result, let exercise): .init(exercise: exercise.displayName, detail: tr("新加这个动作，记下 \(summary(result, exercise.mode))"))
+        case .logNew(let result, let exercise): .init(exercise: exercise.displayName, detail: tr("新加这个动作，记下 \(summary(result, exercise.mode, isNew: true))"))
         case .correct(let values, let set): .init(exercise: set.entry?.title ?? "", detail: tr("改成 \(summary([values], set.entry?.mode ?? .weightReps))"))
         case .add(let exercise, let plan, _, _): .init(exercise: exercise.displayName, detail: plan.isEmpty ? tr("加进训练") : tr("加进训练，\(summary(plan, exercise.mode))"))
         case .addSets(let count, let entry): .init(exercise: entry.title, detail: tr("再加 \(count) 组"))
@@ -141,19 +141,19 @@ struct VoiceActionRunner {
         return TrainingFlow.nudged(set.weightKg, up: up, exercise, unit: unit, step: exercise?.step(unit) ?? LoadStep.standard(isPounds: unit == .lb, isJin: unit == .jin))
     }
 
-    /// 「第 1 组」「第 1、2 组」
+    /// 「第 1 组」「第 1、2 组」「热身第 1 组」
     private func place(_ sets: [SetEntry]) -> String {
-        let numbers = sets.compactMap { set in set.entry.map { "\(TrainingFlow.index(set, in: $0))" } }
-        return tr("第 \(numbers.joined(separator: tr("、", "separator"))) 组")
+        guard sets.count > 1, !sets.contains(where: { $0.kind == .warmup }) else { return sets.compactMap { set in set.entry.map { TrainingFlow.title(set, in: $0) } }.joined(separator: tr("、", "separator")) }
+        return tr("第 \(sets.compactMap { set in set.entry.map { "\(TrainingFlow.index(set, in: $0))" } }.joined(separator: tr("、", "separator"))) 组")
     }
 
     /// 从现在这个往后，下一个没做完的动作
     private var following: WorkoutEntry? { current.flatMap { TrainingFlow.following($0, in: workout) } }
 
     private func summary(_ sets: [SetValues], _ mode: TrackingMode) -> String { SpokenSetWriter.summary(sets, mode: mode, unit: unit) }
-    /// 「40 kg × 10，热身组」
-    private func summary(_ result: SpokenSetParser.Result, _ mode: TrackingMode) -> String {
-        [summary(result.sets, mode), result.kind.flatMap { $0 == .normal ? nil : $0.title }].compactMap { $0 }.joined(separator: tr("，"))
+    /// 「40 kg × 10，力竭组」。热身前面已经写了「热身第 1 组」，只有新加动作时才写
+    private func summary(_ result: SpokenSetParser.Result, _ mode: TrackingMode, isNew: Bool = false) -> String {
+        [summary(result.sets, mode), result.kind.flatMap { $0 == .normal || $0 == .warmup && !isNew ? nil : $0.title }].compactMap { $0 }.joined(separator: tr("，"))
     }
 
     /// 以前的成绩，没在训练时也能问

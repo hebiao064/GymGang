@@ -49,27 +49,30 @@ extension WatchValues {
         }
     }
 
-    /// 四种类型，和手机上的顺序一样
-    static let kinds = ["normal", "warmup", "drop", "failure"]
-    static func title(ofKind kind: String) -> String {
+    var kindTitle: String? {
         switch kind {
         case "warmup": tr("热身组")
         case "drop": tr("递减组")
         case "failure": tr("力竭组")
-        default: tr("正式组")
+        default: nil
         }
     }
-    /// 正式组不用写
-    var kindTitle: String? { kind == "normal" ? nil : Self.title(ofKind: kind) }
 }
 
 extension WatchEntry {
-    /// 「第 2 组」和「共 5 组」。和手机一样，热身组也算在里面
-    func position(of set: WatchSet) -> (title: String, total: String) {
-        (tr("第 \((sets.firstIndex { $0.id == set.id } ?? 0) + 1) 组"), tr("共 \(sets.count) 组"))
+    /// 「第 2 组」「热身组」；序号只数正式组
+    func title(of set: WatchSet) -> String {
+        if let title = set.values.kindTitle { return title }
+        let index = sets.firstIndex { $0.id == set.id } ?? 0
+        return tr("第 \(sets.prefix(index + 1).filter { $0.values.kindTitle == nil }.count) 组")
     }
-    /// 「第 1 组 热身组」；正式组只写第几组
-    func title(of set: WatchSet) -> String { [position(of: set).title, set.values.kindTitle].compactMap { $0 }.joined(separator: " ") }
+
+    /// 「第 2 组」和「共 4 组」；热身组和其他组分开数
+    func position(of set: WatchSet) -> (title: String, total: String) {
+        let same = sets.filter { $0.values.isWarmup == set.values.isWarmup }
+        let n = (same.firstIndex { $0.id == set.id } ?? 0) + 1
+        return set.values.isWarmup ? (tr("热身 \(n)"), tr("共 \(same.count) 组热身")) : (tr("第 \(n) 组"), tr("共 \(same.count) 组"))
+    }
 }
 
 /// 一组里能用表冠调的数值

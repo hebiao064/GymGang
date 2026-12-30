@@ -903,6 +903,8 @@
 "更改组类型" = "Changes the set type";
 "更改组类型，或者加一组热身" = "Changes the set type or adds a warm-up set";
 "加一组热身" = "Add a warm-up set";
+"热身第 %@ 组" = "Warm-up set %@";
+"热身 %@ 组，正式 %@ 组" = "%@ warm-up, %@ working";
 "替换" = "Replace";
 "替换之后的安排？" = "Replace later workouts?";
 "替换全部数据" = "Replace all data";
@@ -1950,6 +1952,7 @@
 "接下来" = "Next";
 "心得、感受、开始时间、存为模板" = "Notes, how it felt, start time, save as template";
 "共 %@ 组" = "of %@ {1|set|sets}";
+"共 %@ 组热身" = "of %@ warm-up {1|set|sets}";
 "共 %@ 组 · %@" = "of %@ {1|set|sets} · %@";
 "微信" = "WeChat";
 "微信朋友圈" = "WeChat Moments";
@@ -2160,6 +2163,7 @@
 "最近 30 天" = "Last 30 days";
 "天，%@" = "days in %@";
 "全部记录" = "All workouts";
+"不和%@轮着做了" = "Stop alternating with %@";
 "和%@轮着做" = "Alternate with %@";
 "%@，%@ / %@ 组" = "%@, %@ of %@ sets";
 "换到这个动作" = "Switch to this exercise";
@@ -2225,7 +2229,6 @@
 "自己填" = "Custom";
 "%@改成 %@" = "%@ changed to %@";
 "%@改成%@" = "%@ changed to %@";
-"%@的类型" = "%@ type";
 "%@起，改成 %@" = "From %@, changed to %@";
 "加了%@，%@" = "Added %@, %@";
 

@@ -9,7 +9,7 @@ enum SpokenKind {
         case now
         /// 刚做完的那组
         case last
-        /// 第几组，从 1 数，热身组也算
+        /// 第几组，从 1 数，热身组不算在里面
         case numbers([Int])
     }
 

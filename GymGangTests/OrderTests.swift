@@ -60,6 +60,54 @@ final class OrderTests: XCTestCase {
         XCTAssertTrue(try finishSet(workout) === squat)
     }
 
+    /// 两个轮着做的，说不做了就整个拆开：做过的组和填着的数字不动，休息各回各的，还是接着做现在这个
+    func testStoppingAPair() throws {
+        let workout = try workout("bench_press", "triceps_pushdown", "squat"), entries = workout.sortedEntries, (bench, triceps) = (entries[0], entries[1])
+        (bench.restSeconds, triceps.restSeconds) = (180, 60)
+        for _ in 0..<3 {
+            WorkoutService.group([bench, triceps], in: workout)
+            XCTAssertEqual([bench, triceps].map(\.restSeconds), [180, 180], "一起休息")
+            XCTAssertEqual(SupersetRule.letters(workout.sortedEntries.map(\.supersetID)).count, 1)
+            WorkoutService.leaveSuperset(triceps, in: workout)
+            XCTAssertEqual(workout.sortedEntries.map(\.supersetID), ["", "", ""], "两个都不再是超级组")
+            XCTAssertEqual([bench, triceps].map(\.restSeconds), [180, 60])
+        }
+        // 做到一半才拆
+        WorkoutService.group([bench, triceps], in: workout)
+        XCTAssertTrue(try finishSet(workout) === triceps)
+        let next = try XCTUnwrap(TrainingFlow.next(in: workout)?.set)
+        (next.weightKg, next.reps) = (33, 7)
+        WorkoutService.leaveSuperset(bench, in: workout)
+        VoiceLogger.shared.choose(triceps)
+        XCTAssertTrue(TrainingFlow.next(in: workout)?.set === next, "还是现在这组")
+        XCTAssertEqual([next.weightKg, Double(next.reps)], [33, 7])
+        XCTAssertEqual((bench.sets ?? []).filter(\.isCompleted).count, 1)
+        XCTAssertTrue(try finishSet(workout) === triceps, "不再轮到卧推")
+    }
+
+    /// 三个轮着做的，只移出这一个，剩下两个挨在一起照旧轮；再加回来也行
+    func testLeavingAThreeWaySuperset() throws {
+        let workout = try workout("bench_press", "triceps_pushdown", "squat"), entries = workout.sortedEntries, (bench, triceps, squat) = (entries[0], entries[1], entries[2])
+        (bench.restSeconds, triceps.restSeconds, squat.restSeconds) = (120, 60, 180)
+        WorkoutService.group(entries, in: workout)
+        WorkoutService.leaveSuperset(triceps, in: workout)
+        XCTAssertEqual(triceps.supersetID, "")
+        XCTAssertEqual(triceps.restSeconds, 60)
+        XCTAssertFalse(bench.supersetID.isEmpty)
+        XCTAssertEqual(bench.supersetID, squat.supersetID)
+        XCTAssertEqual(workout.sortedEntries.map(\.title), [bench, squat, triceps].map(\.title), "中间那个走了，剩下的挨在一起")
+        XCTAssertTrue(try finishSet(workout) === squat)
+        XCTAssertTrue(try finishSet(workout) === bench)
+        // 再组一次，各自的休息还记得
+        WorkoutService.group([bench, squat, triceps], in: workout)
+        XCTAssertEqual(Set(workout.sortedEntries.map(\.supersetID)).count, 1)
+        XCTAssertEqual(triceps.restSeconds, 180)
+        WorkoutService.leaveSuperset(squat, in: workout)
+        WorkoutService.leaveSuperset(bench, in: workout)
+        XCTAssertEqual(workout.sortedEntries.map(\.supersetID), ["", "", ""])
+        XCTAssertEqual([bench, triceps, squat].map(\.restSeconds), [120, 60, 180])
+    }
+
     /// 休息到一半换动作，锁屏上写的「接下来」跟着换，时间不变
     func testRestKeepsTimeWhenSwitching() {
         let timer = RestTimer()

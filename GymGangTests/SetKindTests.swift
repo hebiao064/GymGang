@@ -47,13 +47,14 @@ final class SetKindTests: XCTestCase {
         let (workout, entry) = try free()
         for set in entry.sortedSets.prefix(2) { set.kind = .warmup }
         XCTAssertEqual(text(entry), "热60×10 热60×10 60×10 60×10 60×10", "只换类型，重量和次数不动")
-        XCTAssertEqual(TrainingFlow.total(entry), "共 5 组")
-        XCTAssertEqual(entry.sortedSets.map { TrainingFlow.title($0, in: entry) }, ["第 1 组", "第 2 组", "第 3 组", "第 4 组", "第 5 组"])
-        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "第 1 组，共 5 组 · 热身组", "锁屏上看得出是热身")
+        XCTAssertEqual(TrainingFlow.total(entry), "热身 2 组，正式 3 组")
+        XCTAssertEqual(entry.sortedSets.map { TrainingFlow.title($0, in: entry) }, ["热身第 1 组", "热身第 2 组", "第 1 组", "第 2 组", "第 3 组"])
+        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "热身第 1 组，共 2 组", "锁屏上看得出是热身")
         WorkoutService.addSet(to: entry, in: context)
-        XCTAssertEqual(TrainingFlow.total(entry), "共 6 组")
+        XCTAssertEqual(TrainingFlow.total(entry), "热身 2 组，正式 4 组")
         for _ in 0..<9 { WorkoutService.removeLastSet(from: entry, in: context) }
         XCTAssertEqual(text(entry), "热60×10", "热身也算一组，减到最后剩一组")
+        XCTAssertEqual(TrainingFlow.total(entry), "热身 1 组")
         XCTAssertNil(TrainingFlow.removable(entry))
     }
 
@@ -201,7 +202,7 @@ final class SetKindTests: XCTestCase {
         let (_, entry) = try free("bench_press", [60, 60, 60])
         entry.sortedSets[0].isCompleted = true
         let added = WorkoutService.addWarmups(2, to: entry, in: context)
-        XCTAssertEqual(text(entry), "✓60×10 热25×10 热35×6 60×10 60×10")
+        XCTAssertEqual(text(entry), "✓60×10 热30×8 热50×5 60×10 60×10")
         XCTAssertEqual(entry.sortedSets.map(\.order), Array(0..<5))
         XCTAssertTrue(zip(added, entry.sortedSets[1...]).allSatisfy { $0 === $1 })
     }
@@ -215,19 +216,21 @@ final class SetKindTests: XCTestCase {
         TrainingFlow.setWeight(110, of: work[0])
         work[0].reps = 7
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热45×10 110×7 110×10 110×10 110×10 110×10")
-        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "第 1 组，共 6 组 · 热身组", "马上就做它")
+        XCTAssertEqual(text(entry), "热55×8 110×7 110×10 110×10 110×10 110×10")
+        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "热身第 1 组，共 1 组", "马上就做它")
+        XCTAssertEqual(TrainingFlow.total(entry), "热身 1 组，正式 5 组")
         let first = entry.sortedSets[0]
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热45×10 热65×6 110×7 110×10 110×10 110×10 110×10")
+        XCTAssertEqual(text(entry), "热55×8 热90×5 110×7 110×10 110×10 110×10 110×10")
         XCTAssertTrue(entry.sortedSets[0] === first)
-        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "第 1 组，共 7 组 · 热身组")
+        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "热身第 1 组，共 2 组")
+        XCTAssertEqual(entry.sortedSets.map { $0.kind.mark(TrainingFlow.index($0, in: entry)) }, ["热", "热", "1", "2", "3", "4", "5"])
         // 正式组还是对着上次的第 1～5 组
         XCTAssertEqual(work.map { TrainingFlow.workIndex($0, in: entry) }, [0, 1, 2, 3, 4])
         XCTAssertEqual(WorkoutService.lastSets(entry.exercise).map(\.weightKg), [95, 97.5, 100, 102.5, 105])
         // 改热身的重量，正式组不跟着变
         TrainingFlow.setWeight(50, of: first)
-        XCTAssertEqual(text(entry), "热50×10 热65×6 110×7 110×10 110×10 110×10 110×10")
+        XCTAssertEqual(text(entry), "热50×8 热90×5 110×7 110×10 110×10 110×10 110×10")
 
         // 做完：每组热身和正式组一样休息，热身不算总重量和新纪录
         for i in 0..<6 {
@@ -250,15 +253,16 @@ final class SetKindTests: XCTestCase {
         WorkoutService.setCompleted(work[0], true, timer: timer)
         let at = work[0].completedAt
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "✓60×10 热25×10 60×10 60×10 60×10 60×10")
+        XCTAssertEqual(text(entry), "✓60×10 热30×8 60×10 60×10 60×10 60×10")
         XCTAssertTrue(entry.sortedSets[0] === work[0])
         XCTAssertEqual(work[0].completedAt, at)
-        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "第 2 组，共 6 组 · 热身组")
+        XCTAssertEqual(TrainingFlow.next(in: workout).map(TrainingFlow.position), "热身第 1 组，共 1 组")
+        XCTAssertEqual(entry.sortedSets.map { TrainingFlow.title($0, in: entry) }, ["第 1 组", "热身第 1 组", "第 2 组", "第 3 组", "第 4 组", "第 5 组"])
         XCTAssertEqual(work.map { TrainingFlow.workIndex($0, in: entry) }, [0, 1, 2, 3, 4])
         // 热身做完再加一组：接在做完的后面，比它重一档
         WorkoutService.setCompleted(entry.sortedSets[1], true, timer: timer)
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "✓60×10 ✓热25×10 热35×6 60×10 60×10 60×10 60×10")
+        XCTAssertEqual(text(entry), "✓60×10 ✓热30×8 热50×5 60×10 60×10 60×10 60×10")
     }
 
     /// 超级组里加：热身先做完，再接着轮，两个动作还是第 1 组对第 1 组
@@ -307,20 +311,20 @@ final class SetKindTests: XCTestCase {
         finish(old, daysAgo: 1)
         var (_, entry) = try free("bench_press", [100, 100])
         WorkoutService.addWarmups(2, to: entry, in: context)
-        XCTAssertEqual(text(entry), "热30×12 热40×10 100×10 100×10")
+        XCTAssertEqual(text(entry), "热30×12 热50×8 100×10 100×10")
         (_, entry) = try free("bench_press", [30, 30])
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热20×10 30×10 30×10")
+        XCTAssertEqual(text(entry), "热20×8 30×10 30×10")
     }
 
     /// 推算不出来就空着，不抄正式组的
     func testUnknownWarmupStaysEmpty() throws {
         var (_, entry) = try free("bench_press", [0, 0])
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热0×10 0×10 0×10")
+        XCTAssertEqual(text(entry), "热0×8 0×10 0×10")
         (_, entry) = try free("bench_press", [20, 20])
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热0×10 20×10 20×10", "空杆就是正式组，没有更轻的")
+        XCTAssertEqual(text(entry), "热0×8 20×10 20×10", "空杆就是正式组，没有更轻的")
         (_, entry) = try free("pull_up", [10, 10])
         WorkoutService.addWarmups(to: entry, in: context)
         XCTAssertEqual(text(entry), "热0×0 10×10 10×10")
@@ -328,18 +332,70 @@ final class SetKindTests: XCTestCase {
         (_, entry) = try free("bench_press", [100, 100, 100])
         entry.sortedSets[0].kind = .warmup
         WorkoutService.addWarmups(to: entry, in: context)
-        XCTAssertEqual(text(entry), "热100×10 热40×10 100×10 100×10")
+        XCTAssertEqual(text(entry), "热100×10 热50×8 100×10 100×10")
     }
 
+    /// 主人的例子：75 公斤正式，先 40×8 再 60×5，往后不超过九成；都是好挂的重量，一组比一组重
     func testNextWarmupClimbs() {
-        func next(_ before: [Double], _ work: Double) -> String? { WarmupPlan.next(after: before.map { SetValues(weightKg: $0, reps: 5, kind: .warmup) }, workKg: work, minKg: 20).map { "\(SetValues.number($0.weightKg))×\($0.reps)" } }
-        XCTAssertEqual(next([], 100), "40×10")
-        XCTAssertEqual(next([40], 100), "60×6")
-        XCTAssertEqual(next([40, 60], 100), "80×3")
-        XCTAssertEqual(next([40, 60, 85], 100), "85×5", "到顶了就和前一组一样")
-        XCTAssertEqual(next([50], 100), "60×6")
+        func next(_ before: [Double], _ work: Double, step: Double = 5, min: Double = 20) -> String? { WarmupPlan.next(after: before.map { SetValues(weightKg: $0, reps: 5, kind: .warmup) }, workKg: work, stepKg: step, minKg: min).map { "\(SetValues.number($0.weightKg))×\($0.reps)" } }
+        XCTAssertEqual(next([], 75), "40×8")
+        XCTAssertEqual(next([40], 75), "60×5")
+        XCTAssertEqual(next([40, 60], 75), "65×3")
+        XCTAssertEqual(next([40, 60, 65], 75), "67.5×3", "大档用完了，细一档")
+        XCTAssertEqual(next([40, 60, 65, 67.5], 75), "67.5×5", "到九成就停")
+        XCTAssertEqual(next([50], 100), "80×5", "自己改过重量的，接着它往上")
+        XCTAssertEqual(next([97.5], 100), "90×3", "填得比九成还重，下一组也不跟着超")
+        XCTAssertEqual(next([], 22.5, step: 2.5, min: 0), "12.5×8")
+        XCTAssertEqual(next([12.5], 22.5, step: 2.5, min: 0), "17.5×5")
+        XCTAssertEqual(next([], 25), "20×8", "不低于空杠")
         XCTAssertNil(next([], 0))
         XCTAssertNil(next([], 20))
+        // 从多重开始都一样：每加一组都更重，不超过九成，也不低于空杠
+        for work in stride(from: 25.0, through: 200, by: 2.5) {
+            var before: [SetValues] = []
+            while let new = WarmupPlan.next(after: before, workKg: work, minKg: 20), new.weightKg > before.last?.weightKg ?? 0 {
+                XCTAssertTrue(new.weightKg >= 20 && (new.weightKg <= work * 0.9 + 0.01 || before.isEmpty && new.weightKg == 20), "\(work) \(new.weightKg)")
+                before.append(new)
+            }
+            XCTAssertGreaterThan(before.count, 0, "\(work)")
+        }
+    }
+
+    /// 磅的也凑成好挂的：165 磅先 85 再 135
+    func testWarmupsInPounds() throws {
+        UserDefaults.standard.set("lb", forKey: Pref.unit)
+        let lb = WeightUnit.lb.toKg, (_, entry) = try free("bench_press", [lb(165), lb(165)])
+        WorkoutService.addWarmups(3, to: entry, in: context)
+        XCTAssertEqual(entry.sortedSets.map { WeightUnit.lb.number($0.weightKg) }, ["85", "135", "145", "165", "165"])
+    }
+
+    /// 菜单里写着的，就是加进去的
+    func testPreviewMatches() throws {
+        let (_, entry) = try free("bench_press", [75, 75])
+        for expected in ["40×8", "60×5", "65×3"] {
+            let shown = WorkoutService.nextWarmup(for: entry, last: [])
+            XCTAssertEqual(shown.text(.weightReps, unit: .kg), expected)
+            XCTAssertEqual(WorkoutService.addWarmups(to: entry, in: context).map(\.values), [shown])
+        }
+    }
+
+    /// 递减、力竭也占一个号；历史和训练中写的一样
+    func testMarks() {
+        let kinds: [SetKind] = [.warmup, .warmup, .normal, .drop, .warmup, .failure]
+        XCTAssertEqual(kinds.indices.map { kinds[$0].mark(SetKind.number($0, in: kinds)) }, ["热", "热", "1", "2减", "热", "3竭"])
+        XCTAssertEqual(kinds.indices.map { kinds[$0].spoken(SetKind.number($0, in: kinds)) }, ["热身第 1 组", "热身第 2 组", "第 1 组", "第 2 组，递减组", "热身第 3 组", "第 3 组，力竭组"])
+    }
+
+    /// 休息时加热身：倒计时不停，锁屏上写的接下来跟着换
+    func testAddingWhileRestingKeepsTheClock() throws {
+        let (workout, entry) = try free("bench_press", [60, 60, 60])
+        WorkoutService.setCompleted(entry.sortedSets[0], true, timer: timer)
+        let end = try XCTUnwrap(timer.current?.end)
+        WorkoutService.addWarmups(to: entry, in: context)
+        let step = try XCTUnwrap(TrainingFlow.next(in: workout))
+        timer.retitle(step.entry.title, next: TrainingFlow.position(step))
+        XCTAssertEqual(timer.current?.end, end)
+        XCTAssertEqual(timer.current?.next, "热身第 1 组，共 1 组")
     }
 
     /// 按模版练，加了两组热身：只问热身，正式组的组数和重量不变

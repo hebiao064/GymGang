@@ -17,6 +17,8 @@ struct SetPage: View {
     let previous: SetValues?
     let superset: String?
     let rested: Rested
+    /// 再加一组热身会填多少
+    let nextWarmup: () -> SetValues
     /// 正在直接输入重量
     @Binding var typesWeight: Bool
     /// 打开了选刻度的面板
@@ -87,7 +89,7 @@ struct SetPage: View {
                     .accessibilityLabel("\(TrainingFlow.title(set, in: entry)) \(TrainingFlow.total(entry))")
                     .accessibilityAddTraits([.isHeader, .isStaticText])
                     .accessibilityIdentifier("setTitle")
-                    SetKindKey(kind: set.kind, onChange: onKind, onWarmup: onWarmup)
+                    SetKindKey(kind: set.kind, mode: mode, next: nextWarmup, onChange: onKind, onWarmup: onWarmup)
                 }
                 if let superset {
                     Text(tr("超级组 \(superset)")).font(.caption.weight(.semibold)).foregroundStyle(Color.onPale).padding(.horizontal, 8).padding(.vertical, 3).background(Color.pale, in: .rect(cornerRadius: 7)).padding(.top, 6)
@@ -267,9 +269,12 @@ struct SetPage: View {
 }
 
 /// 这一组是正式组还是热身组，点开就能换。只换类型，重量、次数和组数都不动。
-/// 练到一半才想起来热身，也在这里加：正式组一组不少，前面多一组热身
+/// 练到一半才想起来热身，也在这里加：正式组一组不少，前面多一组热身，右边写着会填多少
 struct SetKindKey: View {
+    @AppStorage(Pref.unit) private var unit = WeightUnit.kg
     let kind: SetKind
+    let mode: TrackingMode
+    let next: () -> SetValues
     let onChange: (SetKind) -> Void
     let onWarmup: () -> Void
 
@@ -277,7 +282,7 @@ struct SetKindKey: View {
         Menu {
             Picker(tr("组类型"), selection: Binding { kind } set: { onChange($0) }) { ForEach(SetKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline)
             Divider()
-            Button(tr("加一组热身"), systemImage: "plus", action: onWarmup)
+            Button(tr("加一组热身") + preview, systemImage: "plus", action: onWarmup)
         } label: {
             HStack(spacing: 6) {
                 Text(kind.title).font(.subheadline.weight(.semibold))
@@ -296,6 +301,12 @@ struct SetKindKey: View {
         .accessibilityHint(tr("更改组类型，或者加一组热身"))
         .accessibilityIdentifier("setKind")
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// 「40×8」。推算不出来的不写
+    private var preview: String {
+        let values = next()
+        return values.isFilled(mode) && (mode != .weightReps || values.weightKg > 0) ? "\u{2003}" + values.text(mode, unit: unit) : ""
     }
 }
 
@@ -361,20 +372,21 @@ struct SetCells: View {
             .background { HStack(spacing: Self.gap) { ForEach(sets) { ground($0).frame(width: width) } } }
     }
 
-    /// 热身组暗一点，描一圈边，和模板里的一样
-    private func ground(_ set: SetEntry) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14), isWarmup = set.kind == .warmup
-        return shape.fill((set.isCompleted ? Color.donePale : .well).opacity(isWarmup ? 0.5 : 1)).overlay { if isWarmup { shape.strokeBorder(Color.ghost, lineWidth: 1.5) } }
+    /// 热身组只描一圈边，不填颜色，和模板里的一样。做完了也分得开
+    @ViewBuilder private func ground(_ set: SetEntry) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
+        if set.kind == .warmup { shape.strokeBorder(set.isCompleted ? Color.doneInk.opacity(0.5) : .ghost, lineWidth: 1.5) } else { shape.fill(set.isCompleted ? Color.donePale : .well) }
     }
 
     private func cell(_ set: SetEntry, isCurrent: Bool) -> some View {
         Button { onPick(set) } label: {
             VStack(spacing: 1) {
                 HStack(spacing: 3) {
-                    if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).transition(DrawnIn()) } else {
+                    if set.isCompleted, !isCurrent { Image(systemName: "checkmark").font(.subheadline.bold()).transition(DrawnIn()) } else if set.kind != .warmup {
                         Text("\(TrainingFlow.index(set, in: entry))").font(.din(18, relativeTo: .body))
                     }
-                    if let badge = set.kind.badge { Text(badge).font(.caption.weight(.semibold)) }
+                    // 热身不写第几组，正式组从 1 数起
+                    if let badge = set.kind.badge { Text(badge).font(set.kind == .warmup ? .subheadline.weight(.semibold) : .caption.weight(.semibold)) }
                 }
                 .frame(height: 20)
                 Text(isCurrent ? isFixing ? tr("在改") : tr("现在") : set.values.text(entry.mode, unit: unit)).font(isCurrent ? .caption.weight(.semibold) : .din(13, relativeTo: .caption))
@@ -387,7 +399,7 @@ struct SetCells: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(TrainingFlow.title(set, in: entry))\(tr("，"))\(set.kind == .normal ? "" : set.kind.title + tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
+        .accessibilityLabel("\(set.kind.spoken(TrainingFlow.index(set, in: entry)))\(tr("，"))\(set.values.text(entry.mode, unit: unit))\(set.isCompleted ? tr("，已完成") : "")")
         .accessibilityAddTraits(set === current ? .isSelected : [])
     }
 }
@@ -416,8 +428,12 @@ struct RestPage: View {
     /// 刚才换过来之前做的动作；有的话问要不要两个轮着做
     let partner: String?
     let rested: Rested
+    /// 再加一组热身会填多少
+    let nextWarmup: () -> SetValues
     let onFix: (SetEntry) -> Void
     let onPair: () -> Void
+    let onKind: (SetKind) -> Void
+    let onWarmup: () -> Void
     /// 刚按完「完成」进来的，表盘张开、下面的卡片托上来，做完的那组同时从格子飞到表盘中间。第一帧就都看得见，不等动画
     private var isFresh: Bool { TrainingFlow.isJustDone(last) }
     private var dial: CGFloat { isShort ? 200 : 284 }
@@ -467,7 +483,7 @@ struct RestPage: View {
                 .minimumScaleFactor(0.7)
                 .padding(.horizontal, isShort ? 8 : 12)
                 .frame(minHeight: isShort ? 28 : 32)
-                .background(Color.donePale, in: .rect(cornerRadius: 11))
+                .background { if set.kind == .warmup { RoundedRectangle(cornerRadius: 11).strokeBorder(Color.doneInk.opacity(0.5), lineWidth: 1.5) } else { RoundedRectangle(cornerRadius: 11).fill(Color.donePale) } }
                 .enters(isFresh, from: rested.cell)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
@@ -480,16 +496,23 @@ struct RestPage: View {
 
     private func next(_ step: TrainingFlow.Step) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(isNewEntry ? tr("接下来换动作") : tr("接下来")).font(.footnote).foregroundStyle(Color.ink2).padding(.horizontal, 10).padding(.top, 4)
+            HStack(spacing: 8) {
+                Text(isNewEntry ? tr("接下来换动作") : tr("接下来")).font(.footnote).foregroundStyle(Color.ink2)
+                Spacer(minLength: 0)
+                // 休息时也能换类型、加热身，倒计时照走
+                SetKindKey(kind: step.set.kind, mode: step.entry.mode, next: nextWarmup, onChange: onKind, onWarmup: onWarmup).padding(.vertical, -6)
+            }
+            .padding(.leading, 10).padding(.top, 4)
             HStack(spacing: 10) {
                 ExerciseFigure(step.entry.exercise, load: GearLoad(exercise: step.entry.exercise, kg: step.set.weightKg, unit: unit), width: isShort ? 88 : 122, height: isShort ? 70 : 104).padding(.top, isShort ? 0 : -22)
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(TrainingFlow.title(step.set, in: step.entry)).font(.title3.weight(.semibold))
-                        Text(TrainingFlow.total(step.set, in: step.entry)).font(.footnote).foregroundStyle(Color.ink2)
+                    let title = Text(TrainingFlow.title(step.set, in: step.entry)).font(.title3.weight(.semibold)), total = Text(TrainingFlow.total(step.entry)).font(.footnote).foregroundStyle(Color.ink2)
+                    // 有热身时后面那句长，放不下就换行
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { title; total }
+                        VStack(alignment: .leading, spacing: 0) { title; total }
                     }
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
                     Text(step.entry.title).font(.subheadline).foregroundStyle(Color.ink2).lineLimit(2)
                     Text(SpokenSetWriter.summary([step.set.values], mode: step.entry.mode, unit: unit)).font(.din(22, relativeTo: .title3)).lineLimit(1).minimumScaleFactor(0.6)
                 }

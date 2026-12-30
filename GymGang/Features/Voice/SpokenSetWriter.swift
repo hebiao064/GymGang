@@ -21,8 +21,8 @@ enum SpokenSetWriter {
         if group.count > 1, TrainingFlow.lastDone(done)?.kind == .warmup {
             if let next = after(latest).first(where: { TrainingFlow.pending($0)?.kind == .warmup }) { return next }
             if let work = TrainingFlow.lastDone(done.filter { $0.kind != .warmup })?.entry { if let next = after(work).first(where: isPending) { return next } }
-            // 还没做过正式组，从最先热身的那个开始
-            else if let first = done.min(by: { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) })?.entry, isPending(first) { return first }
+            // 还没做过正式组，从第一个动作开始
+            else if let first = group.first(where: isPending) { return first }
         }
         // 从刚做的那个往后轮。半路才组成一组的，两边做过的组数不一样，不能按谁做得少来挑
         if let next = after(latest).first(where: isPending) { return next }

@@ -184,8 +184,8 @@ final class VoiceFillTests: XCTestCase {
     func testWarmupNumbers() async throws {
         logger.cloud = { [cloud] in cloud }
         for (said, expected, reply) in [
-            ("热身40公斤10个", "40×10", "第 1 组改成 40 kg × 10，热身组"), ("这组是热身，40公斤12个", "40×12", "第 1 组改成 40 kg × 12，热身组"), ("warm up 40 kilos 10 reps", "40×10", "第 1 组改成 40 kg × 10，热身组"),
-            ("热身40公斤10个做完了", "✓40×10", "第 1 组，记了 40 kg × 10，热身组"), ("热身做完了", "✓60×10", "第 1 组，记了 60 kg × 10，热身组"), ("这组热身做完了", "✓60×10", "第 1 组，记了 60 kg × 10，热身组"),
+            ("热身40公斤10个", "40×10", "热身第 1 组改成 40 kg × 10"), ("这组是热身，40公斤12个", "40×12", "热身第 1 组改成 40 kg × 12"), ("warm up 40 kilos 10 reps", "40×10", "热身第 1 组改成 40 kg × 10"),
+            ("热身40公斤10个做完了", "✓40×10", "热身第 1 组，记了 40 kg × 10"), ("热身做完了", "✓60×10", "热身第 1 组，记了 60 kg × 10"), ("这组热身做完了", "✓60×10", "热身第 1 组，记了 60 kg × 10"),
         ] {
             let entry = try workout("bench_press").sortedEntries[0]
             await logger.submit(said)
@@ -216,6 +216,13 @@ final class VoiceFillTests: XCTestCase {
             logger.undo()
             XCTAssertEqual(entry.sortedSets.map(\.kind), [.normal, .normal, .normal], said)
         }
+        // 有了热身，「第二组」数的还是正式组；说不是热身，指的是热身那组
+        let mixed = try workout("bench_press").sortedEntries[0]
+        await logger.submit("第一组是热身")
+        await logger.submit("第二组改成递减")
+        XCTAssertEqual(mixed.sortedSets.map(\.kind), [.warmup, .normal, .drop])
+        await logger.submit("第一组不是热身")
+        XCTAssertEqual(mixed.sortedSets.map(\.kind), [.normal, .normal, .drop])
         // 刚做完的那组
         let entry = try workout("bench_press").sortedEntries[0]
         await logger.submit("完成")
@@ -232,12 +239,12 @@ final class VoiceFillTests: XCTestCase {
     func testAddsWarmups() async throws {
         let entry = try workout("bench_press").sortedEntries[0]
         await logger.submit("加一组热身")
-        XCTAssertEqual(text(entry), ["25×10", "60×10", "60×10", "60×10"])
+        XCTAssertEqual(text(entry), ["30×8", "60×10", "60×10", "60×10"])
         XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal])
         logger.undo()
         XCTAssertEqual(text(entry), untouched)
         // 说了重量、次数就照说的；没说到的和点按钮一样推算，不抄正式组的
-        for (said, first) in [("加一组热身 40 公斤 10 个", "40×10"), ("加一组 40 公斤 12 个的热身", "40×12"), ("加一组热身，30 公斤", "30×10"), ("加一组热身 15 个", "25×15"), ("add a warm-up set, 40 kilos 12 reps", "40×12")] {
+        for (said, first) in [("加一组热身 40 公斤 10 个", "40×10"), ("加一组 40 公斤 12 个的热身", "40×12"), ("加一组热身，35 公斤", "35×8"), ("加一组热身 15 个", "30×15"), ("add a warm-up set, 40 kilos 12 reps", "40×12")] {
             await logger.submit(said)
             XCTAssertEqual(text(entry), [first, "60×10", "60×10", "60×10"], said)
             XCTAssertEqual(entry.sortedSets.map(\.kind), [.warmup, .normal, .normal, .normal], said)
