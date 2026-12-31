@@ -28,6 +28,16 @@ struct WorkoutDraft: Equatable {
         }
     }
 
+    /// 打开时就有的动作和组。编辑期间手表上没送到的可能补进来，保存时不能当成是用户删掉的
+    private struct Opened: Equatable {
+        let entries: [WorkoutEntry], sets: [SetEntry]
+        func has(_ entry: WorkoutEntry) -> Bool { entries.contains { $0 === entry } }
+        func has(_ set: SetEntry) -> Bool { sets.contains { $0 === set } }
+        /// 不算改动
+        static func == (a: Self, b: Self) -> Bool { true }
+    }
+
+    private let opened: Opened
     var name: String
     var startedAt: Date
     var endedAt: Date
@@ -37,13 +47,15 @@ struct WorkoutDraft: Equatable {
     var entries: [EntryDraft]
 
     init(_ workout: Workout) {
+        let all = workout.sortedEntries
+        opened = Opened(entries: all, sets: all.flatMap(\.sortedSets))
         name = workout.name
         startedAt = workout.startedAt
         endedAt = workout.endedAt ?? workout.startedAt
         note = workout.note
         feeling = workout.feeling
         bodyWeightKg = workout.bodyWeightKg
-        entries = workout.sortedEntries.map { entry in
+        entries = all.map { entry in
             EntryDraft(source: entry, exercise: entry.exercise, title: entry.title, mode: entry.mode, note: entry.note,
                        sets: entry.sortedSets.map { SetDraft(source: $0, values: $0.values) })
         }
@@ -119,9 +131,27 @@ struct WorkoutDraft: Equatable {
         workout.feeling = feeling
         if workout.bodyWeightKg != bodyWeightKg { (workout.bodyWeightKg, workout.isBodyWeightFromHealth) = (bodyWeightKg, false) }
 
-        for old in workout.sortedEntries where !entries.contains(where: { $0.source === old }) {
-            WorkoutService.remove(old, from: workout, in: context)
+        func move(_ set: SetEntry) {
+            guard let done = set.completedAt else { return }
+            let moved = min(max(done.addingTimeInterval(shift), range.lowerBound), range.upperBound)
+            if moved != done { set.completedAt = moved }
         }
+        // 编辑期间补进来的动作排到最后。删掉的动作里正好补进来一组的，只留那一组
+        var late: [WorkoutEntry] = []
+        for old in workout.sortedEntries where !entries.contains(where: { $0.source === old }) {
+            let sets = old.sortedSets, new = sets.filter { !opened.has($0) }
+            guard !opened.has(old) || !new.isEmpty else {
+                WorkoutService.remove(old, from: workout, in: context)
+                continue
+            }
+            for set in sets where opened.has(set) { WorkoutService.remove(set, from: old, in: context) }
+            for (i, set) in new.enumerated() {
+                set.order = i
+                move(set)
+            }
+            late.append(old)
+        }
+        for (i, entry) in late.enumerated() { entry.order = entries.count + i }
         for (i, draft) in entries.enumerated() {
             let entry: WorkoutEntry
             if let source = draft.source {
@@ -133,8 +163,13 @@ struct WorkoutDraft: Equatable {
             } else { continue }
             entry.order = i
             entry.note = draft.note
+            var next = draft.sets.count
             for old in entry.sortedSets where !draft.sets.contains(where: { $0.source === old }) {
-                WorkoutService.remove(old, from: entry, in: context)
+                if opened.has(old) { WorkoutService.remove(old, from: entry, in: context) } else {
+                    old.order = next
+                    next += 1
+                    move(old)
+                }
             }
             for (j, item) in draft.sets.enumerated() {
                 let set: SetEntry
@@ -149,10 +184,7 @@ struct WorkoutDraft: Equatable {
                 set.order = j
                 set.isCompleted = true
                 set.values = item.values
-                if item.source != nil, let done = set.completedAt {
-                    let moved = min(max(done.addingTimeInterval(shift), range.lowerBound), range.upperBound)
-                    if moved != done { set.completedAt = moved }
-                }
+                if item.source != nil { move(set) }
             }
         }
     }
