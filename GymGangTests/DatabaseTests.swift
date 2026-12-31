@@ -61,6 +61,86 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Workout>()), 0)
     }
 
+    /// 后台正在读时，主线程记一组、改重量、加一组、开始和结束训练：不等它，也不崩溃
+    private func train(inMemory: Bool) async throws {
+        let (container, folder) = try makeContainer(inMemory: inMemory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = container.mainContext, exercise = Exercise(name: "卧推", muscle: .chest, equipment: .barbell)
+        context.insert(exercise)
+        _ = try addWorkouts(40, exercise: exercise, in: context)
+        let id = exercise.id
+        for round in 0..<12 {
+            async let a = StatsData.load(container)
+            async let b = HistoryLoader.sessions(container)
+            async let c = ExerciseStore.background(context) { ExerciseStore.sessions(exerciseID: id, in: $0).count }
+            async let d = Task.detached {
+                var hashes: [String: String] = [:]
+                return try Database.read(container) { try SyncSnapshot($0, optional: [], preferences: [:], photoHashes: &hashes).records.count }
+            }.value
+            let workout = Workout(name: "训练")
+            context.insert(workout)
+            for i in 0..<4 {
+                let entry = WorkoutEntry(order: i, exercise: exercise)
+                context.insert(entry)
+                entry.workout = workout
+                try context.save()
+                for j in 0..<4 {
+                    let set = SetEntry(order: j, weightKg: 60, reps: 8)
+                    context.insert(set)
+                    set.entry = entry
+                    set.weightKg += 2.5
+                    try context.save()
+                    (set.isCompleted, set.completedAt) = (true, Date())
+                    try context.save()
+                    // 每轮错开一点，让保存落在读取的不同阶段
+                    try await Task.sleep(for: .milliseconds(round % 5))
+                }
+            }
+            workout.endedAt = Date()
+            try context.save()
+            _ = try await (a, b, c, d)
+        }
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<SetEntry>()), 40 * 25 + 12 * 16)
+    }
+    func testReadWhileTrainingOnDisk() async throws { try await train(inMemory: false) }
+    func testReadWhileTrainingInMemory() async throws { try await train(inMemory: true) }
+
+    /// 后台正读到一半时保存。返回保存完的时候读完了没有
+    private func saveDuringRead(_ change: (ModelContext, SetEntry) -> Void) async throws -> Bool {
+        final class Flag: @unchecked Sendable { let lock = NSLock(); private var on = false; var isOn: Bool { get { lock.withLock { on } } set { lock.withLock { on = newValue } } } }
+        let (container, folder) = try makeContainer(inMemory: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        Database.activate()
+        let context = container.mainContext, exercise = Exercise(name: "卧推", muscle: .chest, equipment: .barbell)
+        context.insert(exercise)
+        let set = try XCTUnwrap(addWorkouts(1, exercise: exercise, in: context).first?.completedSets.first)
+        let started = Flag(), finished = Flag()
+        let reading = Task.detached {
+            Database.read(container) { _ in
+                started.isOn = true
+                Thread.sleep(forTimeInterval: 0.5)
+                finished.isOn = true
+            }
+        }
+        while !started.isOn { try await Task.sleep(for: .milliseconds(2)) }
+        change(context, set)
+        try context.save()
+        let result = finished.isOn
+        await reading.value
+        return result
+    }
+
+    /// 点「完成」时后台可能正在同步、读几年的历史，不能等它读完
+    func testLoggingDoesNotWaitForBackgroundReads() async throws {
+        let isDone = try await saveDuringRead { $1.isCompleted.toggle() }
+        XCTAssertFalse(isDone, "保存一组等到了后台读完")
+    }
+    /// 有删除时一定要等，不然后台读到删掉的会崩溃
+    func testDeletingWaitsForBackgroundReads() async throws {
+        let isDone = try await saveDuringRead { $0.delete($1) }
+        XCTAssertTrue(isDone, "后台还在读就删掉了")
+    }
+
     func testReadWhileDeletingOnDisk() async throws { try await hammer(inMemory: false) }
     func testReadWhileDeletingInMemory() async throws { try await hammer(inMemory: true) }
 }
