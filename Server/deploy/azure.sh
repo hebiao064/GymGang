@@ -1,11 +1,19 @@
 #!/bin/bash
 # 在 Azure 上创建服务器和备份存储，并安装。先 az login。会产生费用，见 README。
-# 用法：azure.sh 名称 [Google客户端ID] [联系方式] [区域] [Apple的Bundle ID]
+# 用法：azure.sh 名称 Google客户端ID 联系方式 区域 App的Bundle ID
 # 名称会成为网址：https://名称.区域.cloudapp.azure.com。再运行一次就是更新。
+# 更新时漏填的沿用服务器上原来的，填 - 表示不要；区域不写是 westus2，要和安装时一样。
+# Bundle ID 是给 Apple 登录用的，要和正式版 App 的一致。
 set -euo pipefail
 NAME=$1 GOOGLE=${2:-} CONTACT=${3:-} REGION=${4:-westus2} APPLE=${5:-}
 GROUP=${GROUP:-gymgang} SIZE=${SIZE:-Standard_B2als_v2} DOMAIN=$NAME.$REGION.cloudapp.azure.com
 SUB=$(az account show --query id -o tsv)
+# 头一次安装，没有原来的可以沿用。别等机器建好、开始收费了才发现
+if [ -z "$APPLE" ] || [ "${GOOGLE:--}$APPLE" = -- ]; then
+  if ! az vm show -g "$GROUP" -n gymgang -o none 2>/dev/null; then
+    echo "第五个参数要填 App 的 Bundle ID，否则 Apple 登录一律失败。不提供 Apple 登录就填 -，这时一定要有 Google 客户端 ID。什么都没有创建"; exit 1
+  fi
+fi
 # 存储账号的名字全球不能重复，只能用小写字母和数字
 STORE=${STORE:-gymgang$(printf %s "$SUB/$GROUP" | shasum | cut -c1-12)}
 cd "$(dirname "$0")"

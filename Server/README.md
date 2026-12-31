@@ -44,17 +44,18 @@ When upgrading, keep your existing data directory or Docker volume. The server o
 
 ```sh
 az login
-Server/deploy/azure.sh NAME GOOGLE_CLIENT_ID CONTACT
+Server/deploy/azure.sh NAME GOOGLE_CLIENT_ID CONTACT westus2 APP_BUNDLE_ID
 ```
 
 This creates an Ubuntu server (2 cores, 4 GB of memory, 64 GB disk) and a backup storage account, then installs Node, Caddy and an HTTPS certificate. The address is `https://NAME.westus2.cloudapp.azure.com`. At December 2026 list prices it costs about $40 a month. For about $13, put `SIZE=Standard_B2ats_v2 DISK_GB=32 DISK_SKU=StandardSSD_LRS STORE_SKU=Standard_LRS` in front.
 
-- The server runs the code on the `main` branch on GitHub. To update, push and run the same command again with the same arguments. Any argument you leave out is cleared.
+- The last argument is the bundle ID of your released app, such as `com.example.app`. If it is wrong or missing, every Sign in with Apple attempt fails, so a first install stops right away without it. To offer Google sign-in only, put `-` and remove the Apple button from the app.
+- The server runs the code on the `main` branch on GitHub. To update, push and run the same command again with the same arguments. If you leave out the Google client ID, contact or bundle ID, the server keeps its current value; put `-` to remove one. The update stops if neither sign-in method is left.
 - Only ports 80 and 443 are open. There is no SSH; use `az vm run-command` for maintenance.
 - A backup runs daily and is synced to the storage account, which keeps another copy in a second region. Backups are kept for 21 days and can be recovered for 7 days after deletion.
 - To delete everything, run `az group delete -n gymgang`. **This deletes the backups too.**
 
-On an Ubuntu 24.04 server from another provider, run `DOMAIN=your.domain GOOGLE=client-id deploy/setup.sh` as root. You then need to sync `/var/backups/gymgang` elsewhere yourself.
+On an Ubuntu 24.04 server from another provider, run `DOMAIN=your.domain APPLE=app-bundle-id GOOGLE=client-id CONTACT=contact deploy/setup.sh` as root. You then need to sync `/var/backups/gymgang` elsewhere yourself.
 
 ### Before you update, and going back
 
