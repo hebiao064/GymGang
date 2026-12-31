@@ -833,6 +833,85 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try b.all(Program.self).first?.sortedDays[2].title, "x")
     }
 
+    // MARK: - 两台都动过同一个模板
+
+    private func addRoutine(_ name: String, _ keys: [String], order: Int, to d: Device) throws {
+        let byKey = d.context.exercisesByKey(), routine = Routine(name: name)
+        routine.order = order
+        d.context.insert(routine)
+        for key in keys { RoutineService.add(try XCTUnwrap(byKey[key], key), PlannedExercise(key, sets: [PlannedSet(reps: 10, weightKg: 60), PlannedSet(reps: 8, weightKg: 70)], rest: 90), to: routine, in: d.context) }
+        try d.context.save()
+    }
+    private func routine(_ name: String, _ d: Device) throws -> Routine { try XCTUnwrap(d.context.fetch(FetchDescriptor<Routine>()).first { $0.name == name }, name) }
+    /// 按顺序列出每个模板，和里面每个动作的安排
+    private func routines(_ d: Device) throws -> [String] {
+        try ModelContext(d.container).fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)])).map { r in
+            "\(r.name)：" + r.sortedItems.map { i in "\(i.exercise?.refKey ?? "?") \(i.planned.sets.map { "\(SetValues.number($0.weightKg))×\($0.reps)" }.joined(separator: " ")) 歇\(i.restSeconds)" }.joined(separator: "，")
+        }
+    }
+
+    /// 一台给模板乙加了动作；另一台还没拉到，只复制了甲，或拖了一下顺序。乙只是挪了位置，新加的动作要留着
+    func testReorderingKeepsWhatTheOtherPhoneAdded() async throws {
+        for path in ["直接完整同步", "先只上传", "手动排序", "刚升级"] {
+            if cloud is FakeCloud { cloud = FakeCloud() } else if path != "直接完整同步" { continue }
+            let a = try Device(), b = try Device(), keys = a.context.exercisesByKey().keys.sorted()
+            for (i, name) in ["甲", "乙"].enumerated() { try addRoutine(name, [keys[i]], order: i, to: a) }
+            try await settle(a, b)
+            if path == "刚升级" {
+                // 旧版本没记模板上次同步时的样子，升级后同步一次就补上
+                for d in [a, b] { d.state.bases = [:] }
+                for d in [a, b] { try await d.sync(cloud) }
+            }
+            a.clock += 60
+            RoutineService.add(try XCTUnwrap(a.context.exercisesByKey()[keys[5]]), PlannedExercise(keys[5], sets: [PlannedSet(reps: 12, weightKg: 20), PlannedSet(reps: 6, weightKg: 30)], rest: 45), to: try routine("乙", a), in: a.context)
+            try await a.sync(cloud)
+            b.clock += 600
+            if path == "手动排序" { for (i, name) in ["乙", "甲"].enumerated() { try routine(name, b).order = i } } else { RoutineService.duplicate(try routine("甲", b), in: b.context) }
+            if path == "先只上传" { try await b.sync(cloud, receives: false) }
+            try await b.sync(cloud)
+            try await settle(b, a)
+            let c = try Device()
+            try await c.sync(cloud)
+            let first = "\(keys[0]) 60×10 70×8 歇90", second = "乙：\(keys[1]) 60×10 70×8 歇90，\(keys[5]) 20×12 30×6 歇45"
+            let expected = path == "手动排序" ? [second, "甲：" + first] : ["甲：" + first, "甲 副本：" + first, second]
+            for d in [a, b, c] { XCTAssertEqual(try routines(d), expected, path) }
+        }
+    }
+
+    /// 两台改了同一个模板的不同地方：各留各的。改了同一处，留后改的；这边删掉的动作那边改过，就留着
+    func testRoutineEditsOnTwoPhonesCombine() async throws {
+        let a = try Device(), b = try Device(), keys = a.context.exercisesByKey().keys.sorted()
+        try addRoutine("甲", Array(keys[0..<5]), order: 0, to: a)
+        try await settle(a, b)
+        a.clock += 60
+        let mine = try routine("甲", a)
+        // 休息时间一次性换成推荐值，就是每个动作只改休息
+        for item in mine.sortedItems { item.restSeconds = 180 }
+        RoutineService.add(try XCTUnwrap(a.context.exercisesByKey()[keys[7]]), PlannedExercise(keys[7], sets: [PlannedSet(reps: 5)], rest: 60), to: mine, in: a.context)
+        try await a.sync(cloud)
+        b.clock += 600
+        let theirs = try routine("甲", b), items = theirs.sortedItems
+        theirs.name = "甲，改名"
+        items[1].take(PlannedExercise(keys[1], sets: [PlannedSet(reps: 3, weightKg: 100), PlannedSet(reps: 2, weightKg: 110)], rest: 90))
+        items[2].restSeconds = 30
+        RoutineService.move(theirs, from: [4], to: 0)
+        RoutineService.remove(items[3], from: theirs, in: b.context)
+        try await settle(b, a)
+        let plain = "60×10 70×8"
+        let expected = ["甲，改名：\(keys[4]) \(plain) 歇180，\(keys[0]) \(plain) 歇180，\(keys[1]) 100×3 110×2 歇180，\(keys[2]) \(plain) 歇30，\(keys[3]) \(plain) 歇180，\(keys[7]) 0×5 歇60"]
+        for d in [a, b] { XCTAssertEqual(try routines(d).map { $0.replacingOccurrences(of: "，\(keys[3]) \(plain) 歇180", with: "") }, expected.map { $0.replacingOccurrences(of: "，\(keys[3]) \(plain) 歇180", with: "") }) }
+        XCTAssertTrue(try routines(a)[0].contains(keys[3]), "那边改过休息，不能跟着删")
+
+        // 两边都没再改那个动作，删掉就是删掉
+        for d in [a, b] { d.clock += 6000 }
+        RoutineService.remove(try XCTUnwrap(routine("甲，改名", a).sortedItems.first { $0.exercise?.refKey == keys[0] }), from: try routine("甲，改名", a), in: a.context)
+        try await a.sync(cloud)
+        try routine("甲，改名", b).note = "备注"
+        try await settle(b, a)
+        for d in [a, b] { XCTAssertFalse(try routines(d)[0].contains(keys[0])) }
+        XCTAssertEqual(try routine("甲，改名", a).note, "备注")
+    }
+
     func testDifferentSettingsChangedOnTwoPhones() async throws {
         let a = try Device(), b = try Device()
         a.preferences = ["unit": Data("kg".utf8), "goal": Data("2000".utf8)]
