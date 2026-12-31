@@ -28,7 +28,13 @@ struct MicKey: View {
         .onAppear(perform: check)
     }
 
-    private func check() { isDenied = AVAudioApplication.shared.recordPermission == .denied || [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }
+    /// 问系统有没有权限要跨进程，还会带起语音识别的框架，不占主线程：打开 App 和训练页时都会问
+    private func check() {
+        Task {
+            let isDenied = await Task.detached(priority: .utility) { AVAudioApplication.shared.recordPermission == .denied || [.denied, .restricted].contains(SFSpeechRecognizer.authorizationStatus()) }.value
+            if self.isDenied != isDenied { self.isDenied = isDenied }
+        }
+    }
 }
 private struct MicKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.pressed(configuration.isPressed) }

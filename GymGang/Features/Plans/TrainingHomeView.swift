@@ -27,7 +27,8 @@ struct TrainingHomeView: View {
                 }
             }
             .onAppear(perform: refresh)
-            .onChange(of: phase) { if phase == .active { refresh() } }
+            // 过期的计划在 RootView 里顺延过了，这里只看是不是到了第二天
+            .onChange(of: phase) { if phase == .active { today = Calendar.training.startOfDay(for: Date()) } }
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in refresh() }
     }
 
