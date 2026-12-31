@@ -792,12 +792,14 @@ final class GymGangUITests: XCTestCase {
         editor.buttons["完成"].tap()
 
         let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '新模板'")).firstMatch, start = app.buttons["开始新模板"].firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: wait))
-        for _ in 0..<4 where !tile.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.descendants(matching: .any)["new"].firstMatch.waitForExistence(timeout: wait))
+        // 今天有计划时，新模板排在屏幕外面，要先滚到它
+        for _ in 0..<8 where !(tile.waitForExistence(timeout: 2) && tile.isHittable) { app.swipeUp() }
+        XCTAssertTrue(tile.isHittable, "滚到新模板")
         for _ in 0..<3 { app.swipeUp() }
         XCTAssertLessThanOrEqual(tile.frame.maxY, app.buttons["mic"].firstMatch.frame.minY, "拉到底，最后一行在底栏上面")
         snap("home-bottom")
-        for _ in 0..<4 where !tile.isHittable { app.swipeDown() }
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeDown(velocity: 500) }
         tap(tile, until: start)
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '60×10 · 70×8 · 80×5 kg'")).firstMatch.exists, "预览里一组一组写")
         snap("preview-each")

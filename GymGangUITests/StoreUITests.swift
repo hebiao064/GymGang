@@ -71,6 +71,16 @@ final class StoreUITests: XCTestCase {
         XCTFail("点了没有反应", line: line)
     }
 
+    /// 打字时模拟器可能收起键盘，输入条跟着往下移。停稳了再点，不然点到的是后面的动态
+    @MainActor
+    private func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 where element.frame != last {
+            last = element.frame
+            usleep(300_000)
+        }
+    }
+
     /// 没发过动态的人第一次评论：先问，取消了不发，写的字还在；同意后就发出去，下一条不再问
     @MainActor
     func testFirstCommentAsksToAgree() async throws {
@@ -83,6 +93,7 @@ final class StoreUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今天很顺 \(id)"].waitForExistence(timeout: wait))
         tap(app.buttons["评论"].firstMatch, until: field)
         field.typeText("第一句")
+        settle(send)
         tap(send, until: alert)
         XCTAssertTrue(alert.buttons["看用户协议"].exists)
         snap("agree-comment")
@@ -97,6 +108,7 @@ final class StoreUITests: XCTestCase {
 
         tap(app.buttons["评论"].firstMatch, until: field)
         field.typeText("第二句")
+        settle(send)
         send.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '第二句'")).firstMatch.waitForExistence(timeout: wait))
         XCTAssertFalse(alert.exists, "同意过就不再问")
