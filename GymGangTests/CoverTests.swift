@@ -1,6 +1,7 @@
 import Metal
 import SwiftUI
 import simd
+import os
 import XCTest
 @testable import GymGang
 
@@ -207,6 +208,28 @@ final class CoverTests: XCTestCase {
         XCTAssertNotNil(view.retry, "在后台就一直等着")
         MotionGate.shared.set(true)
         try await wait("回来再画") { view.retry == nil }
+    }
+
+    /// 系统腾出一张画布可能要等整整一秒，在主线程上等整个 App 就卡住了。看是谁去等的，不看等了多久，机器快慢都一样
+    func testMainThreadNeverWaitsForCanvas() async throws {
+        let renderer = try XCTUnwrap(try subject("squat").renderer()), view = MotionCanvasView(), selector = #selector(CAMetalLayer.nextDrawable)
+        let method = try XCTUnwrap(class_getInstanceMethod(CAMetalLayer.self, selector)), original = method_getImplementation(method)
+        let asked = OSAllocatedUnfairLock(initialState: (main: 0, background: 0))
+        let spy: @convention(block) (AnyObject) -> AnyObject? = { layer in
+            let isMain = Thread.isMainThread
+            asked.withLock { if isMain { $0.main += 1 } else { $0.background += 1 } }
+            return unsafeBitCast(original, to: (@convention(c) (AnyObject, Selector) -> AnyObject?).self)(layer, selector)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(spy))
+        defer { method_setImplementation(method, original) }
+        try await show(Color.clear)
+        view.frame = CGRect(x: 0, y: 0, width: 200, height: 150)
+        window.addSubview(view)
+        view.show(MotionCanvas(renderer: renderer, colors: colors(.day), isPlaying: true, turn: .init(), onDrag: { _ in }, onTap: {}, onDoubleTap: {}, loops: 3))
+        view.layoutIfNeeded()
+        try await wait("动起来") { asked.withLock { $0.background } > 3 }
+        view.stop()
+        XCTAssertEqual(asked.withLock { $0.main }, 0)
     }
 
     /// 命令都写好了，交出去之前刚好退到后台：不交
