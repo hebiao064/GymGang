@@ -102,7 +102,7 @@ enum BackupActions {
     static func restore(_ file: BackupFile, mode: BackupService.Mode, in context: ModelContext, account: AccountStore? = nil) async throws -> BackupService.Result {
         let container = try saved(context), account = account ?? .shared
         // 登录着替换会影响其他设备，界面上说明过；没登录时只改这台手机
-        let isLocal = mode == .replace && account.profile == nil
+        let isLocal = account.profile == nil
         // 替换可能要几十秒，中途锁屏会被系统暂停
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
@@ -128,7 +128,8 @@ enum BackupActions {
             finish(context)
             return result
         }
-        return isLocal ? try await account.replaceLocally(write) : try await write()
+        guard isLocal else { return try await write() }
+        return mode == .replace ? try await account.replaceLocally(in: container, write) : try await account.mergeLocally(in: container, write)
     }
 
     static func previewCSV(_ data: Data, assuming unit: WeightUnit, in context: ModelContext) async throws -> WorkoutCSVStore.Preview {

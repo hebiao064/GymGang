@@ -1327,6 +1327,115 @@ final class SignedOutRestoreTests: XCTestCase {
         }
     }
 
+    // MARK: 恢复以后又改过
+
+    private func routine(_ name: String, on d: Device) throws -> Routine { try XCTUnwrap(d.context.fetch(FetchDescriptor<Routine>()).first { $0.name == name }, name) }
+    private func signOut(_ d: Device) {
+        d.state.userID = "账号"
+        AccountFiles.write(d.state, AccountFiles.sync)
+    }
+    private func restore(_ backup: BackupFile, _ mode: BackupService.Mode, on d: Device) async throws {
+        _ = try await BackupActions.restore(backup, mode: mode, in: d.context, account: AccountStore())
+        d.state = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        XCTAssertEqual(d.state.userID, "账号")
+    }
+
+    /// 退出后用备份替换，接着又改了、删了备份里就有的：登录后照用户最后改的。没再动过的以云端为准，云端删掉的留着
+    func testEditsAfterReplacingSurviveSigningIn() async throws {
+        for (step, cut) in [Int?.none, 2, 4, 6].enumerated() {
+            let cloud = FakeCloud(), a = try Device(), b = try Device()
+            let old = try a.addWorkout("甲", day: 0), removed = try a.addWorkout("乙", day: 1), gone = try a.addWorkout("丁", day: 3), later = try a.addWorkout("戊", day: 4)
+            for name in ["模板一", "模板二"] {
+                let r = Routine(name: name)
+                a.context.insert(r)
+                RoutineService.add(try XCTUnwrap(a.context.exercisesByKey().values.min { $0.seedKey < $1.seedKey }), PlannedExercise("x", 3, 10), to: r, in: a.context)
+            }
+            for d in [a, b, a] { try await d.sync(cloud) }
+            let backup = try file(a)
+            // 备份之后又改过、都同步好了，再退出
+            for d in [a, b] { d.clock += 1000 }
+            try rename(old, "甲，云端新的", on: b)
+            try rename(removed, "乙，云端新的", on: b)
+            try delete(gone, on: b)
+            try routine("模板二", on: b).note = "云端新的"
+            for d in [b, a, b] { try await d.sync(cloud) }
+            signOut(a)
+            try await restore(backup, .replace, on: a)
+            XCTAssertEqual(try names(a), ["丁", "乙", "戊", "甲"])
+
+            try routine("模板一", on: a).name = "模板一，恢复后改的"
+            try delete(removed, on: a)
+            try delete(later, on: a)
+            try a.addWorkout("丙", day: 2)
+            // 这边删了戊，另一台在恢复之后还改过它：留着
+            b.clock = Date().addingTimeInterval(3600)
+            try rename(later, "戊，另一台后改的", on: b)
+            try await b.sync(cloud)
+
+            a.clock = Date().addingTimeInterval(7200)
+            if let cut { do { try await a.sync(CutCloud(cloud, after: cut)) } catch is AccountError {} }
+            if step == 1 { try await a.sync(cloud, receives: false) }
+            for d in [a, b, a, b] { try await d.sync(cloud) }
+            for d in [a, b] {
+                XCTAssertEqual(try names(d), ["丁", "丙", "戊，另一台后改的", "甲，云端新的"], "\(step)")
+                XCTAssertEqual(try d.all(Routine.self).map { "\($0.name) \($0.note) \($0.sortedItems.count)" }.sorted(), ["模板一，恢复后改的  1", "模板二 云端新的 1"])
+            }
+        }
+    }
+
+    /// 取消过的收藏、隐藏、备注和单独休息时长，不会从旧备份回到别的手机上
+    func testOldSettingsDoNotComeBack() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        func exercises(_ d: Device) throws -> [Exercise] { try d.context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])) }
+        func settings(_ d: Device) throws -> [String] { try exercises(d).prefix(3).map { "\($0.isFavorite) \($0.isHidden) \($0.isKeyLift) \($0.defaultRest) \($0.note) \($0.imageData != nil)" } }
+        for e in try exercises(a).prefix(3) { (e.isFavorite, e.isHidden, e.isKeyLift, e.defaultRest, e.note, e.imageData) = (true, true, true, 240, "旧备注", Data("旧图".utf8)) }
+        for d in [a, b, a] { try await d.sync(cloud) }
+        let backup = try file(a)
+        for d in [a, b] { d.clock += 1000 }
+        // 第一个全部取消，第二个只剩备注，第三个没动
+        for (i, e) in try exercises(a).prefix(2).enumerated() { (e.isFavorite, e.isHidden, e.isKeyLift, e.defaultRest, e.note, e.imageData) = (false, false, false, 0, i == 0 ? "" : "新备注", nil) }
+        for d in [a, b, a] { try await d.sync(cloud) }
+        let expected = ["false false false 0  false", "false false false 0 新备注 false", "true true true 240 旧备注 true"]
+        XCTAssertEqual(try settings(b), expected)
+        signOut(a)
+        try await restore(backup, .replace, on: a)
+        XCTAssertEqual(try settings(a), Array(repeating: expected[2], count: 3))
+        a.clock += 1000
+        for d in [a, b, a, b] { try await d.sync(cloud) }
+        XCTAssertEqual([try settings(a), try settings(b)], [expected, expected])
+    }
+
+    /// 退出后用「合并」找回误删的：别的手机改过的以那边为准；哪里都没有的照样找回来；退出期间自己改的不动
+    func testMergedOldCopiesDoNotOverwriteNewerOnes() async throws {
+        for hasPulled in [false, true] {
+            let cloud = FakeCloud(), a = try Device(), b = try Device()
+            let first = try a.addWorkout("甲", day: 0), second = try a.addWorkout("乙", day: 1), third = try a.addWorkout("丙", day: 2)
+            for d in [a, b, a] { try await d.sync(cloud) }
+            let backup = try file(a)
+            for d in [a, b] { d.clock += 1000 }
+            try delete(third, on: b)
+            try rename(first, "甲，另一台改过", on: b)
+            try await b.sync(cloud)
+            if hasPulled { for d in [a, b] { try await d.sync(cloud) } }
+            signOut(a)
+            try delete(first, on: a)
+            try rename(second, "乙，退出后改的", on: a)
+            if !hasPulled { try delete(third, on: a) }
+            let note = try XCTUnwrap(a.context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])).first)
+            note.note = "退出后写的"
+            try a.context.save()
+            try await restore(backup, .merge, on: a)
+            XCTAssertEqual(try names(a), ["丙", "乙，退出后改的", "甲"])
+            for d in [a, b] { d.clock += 1000 }
+            for d in [a, b, a, b] { try await d.sync(cloud) }
+            for d in [a, b] {
+                XCTAssertEqual(try names(d), ["丙", "乙，退出后改的", "甲，另一台改过"], "\(hasPulled)")
+                XCTAssertEqual(try d.all(Exercise.self).filter { !$0.note.isEmpty }.map(\.note), ["退出后写的"])
+            }
+        }
+    }
+
+    // MARK: 完整登录流程
     // MARK: 完整登录流程
 
     /// 用假账号直接连服务器，当作另一台手机

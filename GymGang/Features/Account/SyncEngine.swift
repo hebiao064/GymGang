@@ -47,6 +47,9 @@ struct SyncState: Codable, Equatable, Sendable {
         var at: Int64
         /// 云端恢复过旧备份，要重新核对这一条还在不在、新不新
         var isStale = false
+        /// 没登录时从备份里恢复出来的，hash 是刚恢复时的内容，at 算最早。没再动过就以云端为准。
+        /// 这里再加内容也要能为空，见下面的 init(from:)
+        var isRestored: Bool?
     }
     struct Pending: Codable, Equatable, Sendable { var hash: String, at: Int64 }
     struct Draft: Codable, Equatable, Sendable { var body: String, at: Int64 }
@@ -75,11 +78,23 @@ struct SyncState: Codable, Equatable, Sendable {
     var drafts: [String: Draft] = [:]
     /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的
     var tracksReplace: Bool?
+    /// 上次没登录时恢复备份是什么时候
+    var restoredAt: Int64?
 
     var optional: Set<SyncKind> { Set(grants.keys.compactMap(SyncKind.init)) }
 
     /// 从头合并，保留已算过的照片 hash
     mutating func restart() { self = SyncState(userID: userID, photoHashes: photoHashes) }
+    /// 没登录时恢复了备份，这些是刚写好的样子。没有写进版本号，登录后会和云端逐条核对
+    mutating func restored(_ records: [SyncRecord], now: Date = Date()) {
+        for record in records where ![.prefs, .draft].contains(record.key.kind) && !SyncKind.retired.contains(record.key.kind) {
+            let text = record.key.text
+            marks[text] = .init(rev: 0, hash: record.hash, at: 0, isStale: true, isRestored: true)
+            pending[text] = nil
+            if SyncEngine.merged.contains(record.key.kind) { bases[text] = record.body }
+        }
+        restoredAt = Int64(now.timeIntervalSince1970 * 1000)
+    }
     /// 云端恢复过旧备份：全部重新核对，比云端新的补传上去
     mutating func recheckAll() {
         for text in marks.keys { (marks[text]!.rev, marks[text]!.isStale) = (0, true) }
@@ -113,7 +128,7 @@ extension SyncState {
         (lastSyncedAt, checkedAt) = (try read(.lastSyncedAt, lastSyncedAt), try read(.checkedAt, checkedAt))
         (skipped, appVersion) = (try read(.skipped, skipped), try read(.appVersion, appVersion))
         (isBackedUp, drafts) = (try read(.isBackedUp, isBackedUp), try read(.drafts, drafts))
-        tracksReplace = try read(.tracksReplace, tracksReplace)
+        (tracksReplace, restoredAt) = (try read(.tracksReplace, tracksReplace), try read(.restoredAt, restoredAt))
     }
 }
 
@@ -373,14 +388,18 @@ struct SyncEngine: Sendable {
         let changedHere = localHash != (mark?.hash ?? "")
 
         // 云端恢复成了旧备份，本机这份更新
-        let isOlder = mark.map { $0.isStale && $0.at > remote.at } ?? false
+        let isOlder = mark.map { $0.isStale && $0.at > remote.at } ?? false, isRestored = mark?.isRestored == true
         guard let body = remote.body else {
+            // 用备份找回来的也留着。内置动作删掉的只是收藏、备注这些设置，照云端的
+            let isFound = isRestored && UUID(uuidString: key.id) != nil
             // 那边删了、这边改过（或从没同步过）：保留，稍后传回去
-            if local == nil || changedHere || isOlder { return (done(""), .kept) }
+            if local == nil || changedHere || isOlder || isFound { return (done(""), .kept) }
             writer.remove(key)
             return (done(writer.current(key)?.hash ?? ""), .written)
         }
         let remoteHash = SyncCoding.sha(Data(body.utf8))
+        // 恢复备份以后删的，云端那份更早就有了：删掉算数
+        if local == nil, isRestored, remote.at <= state.restoredAt ?? 0 { return (done(remoteHash), .kept) }
         if local?.body == body { return (done(localHash), .kept) }
         if local != nil, isOlder, !changedHere { return (done(remoteHash), .kept) }
         // 两边都改过，留后改的；这边删了、那边改过，恢复那边的

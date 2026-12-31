@@ -285,19 +285,66 @@ final class AccountStore {
     }
 
     /// 没登录时整份替换本机数据。备份里没有的不是用户删的，所以先清掉同步进度，下次登录时从头合并，不会去删云端的。
-    /// 和同步一起排队：替换完之前就算登录成功了，也不会开始同步
+    /// 替换完再记下写成了什么样，登录时才分得清哪些是备份里的旧内容、哪些是用户后来改的。
     /// work 抛错时，数据必须还是原样
-    func replaceLocally<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
-        let previous = running
-        let task = Task {
-            _ = await previous?.value
+    func replaceLocally<T: Sendable>(in container: ModelContainer? = nil, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        try await queued {
             let old = AccountFiles.read(SyncState.self, AccountFiles.sync)
-            guard forgetProgress() else { throw BackupActions.ActionError.safetyCopyFailed }
-            do { return try await work() } catch {
+            guard self.forgetProgress() else { throw BackupActions.ActionError.safetyCopyFailed }
+            let result: T
+            do { result = try await work() } catch {
                 // 没替换成，数据没变，进度也放回去，退出期间的修改和删除才能接着传。App 中途被杀时分不清写没写成，就让它清着
                 if let old { AccountFiles.write(old, AccountFiles.sync) }
                 throw error
             }
+            // 记不成也没关系，和中途被杀一样，只合并不删除
+            if let container, let old, var state = AccountFiles.read(SyncState.self, AccountFiles.sync) {
+                (state.grants, state.storeID, state.tracksReplace) = (old.grants, SyncEngine.storeID(container), true)
+                if let now = await Self.contents(container, &state) {
+                    state.restored(Array(now.values))
+                    AccountFiles.write(state, AccountFiles.sync)
+                }
+            }
+            return result
+        }
+    }
+
+    /// 没登录时用「合并」找回记录。退出期间自己改的、删的照常接着传；找回来的是旧内容，别的手机上有更新的就以那边为准
+    func mergeLocally<T: Sendable>(in container: ModelContainer, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        try await queued {
+            guard var state = AccountFiles.read(SyncState.self, AccountFiles.sync), state.storeID == SyncEngine.storeID(container), let before = await Self.contents(container, &state) else { return try await work() }
+            let result = try await work()
+            if let after = await Self.contents(container, &state) {
+                // 找回来的，和合并时补了内容的。自己改过还没传的不算，哪怕合并时又补了点
+                state.restored(after.values.filter { record in
+                    guard let old = before[record.key]?.hash else { return true }
+                    return record.hash != old && old == state.marks[record.key.text]?.hash
+                })
+                AccountFiles.write(state, AccountFiles.sync)
+            }
+            return result
+        }
+    }
+
+    /// 本机现在的全部内容
+    private static func contents(_ container: ModelContainer, _ state: inout SyncState) async -> [SyncKey: SyncRecord]? {
+        if container.mainContext.hasChanges { try? container.mainContext.save() }
+        let (optional, old) = (state.optional, state.photoHashes)
+        let read = try? await Task.detached(priority: .userInitiated) {
+            var hashes = old
+            let records = try Database.read(container) { try SyncSnapshot($0, optional: optional, preferences: [:], photoHashes: &hashes).records }
+            return (records, hashes)
+        }.value
+        if let read { state.photoHashes = read.1 }
+        return read?.0
+    }
+
+    /// 和同步一起排队：做完之前就算登录成功了，也不会开始同步
+    private func queued<T: Sendable>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+        let previous = running
+        let task = Task {
+            _ = await previous?.value
+            return try await work()
         }
         // 取消同步时不会连它一起取消
         running = Task {
