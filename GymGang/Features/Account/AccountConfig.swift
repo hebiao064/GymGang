@@ -64,6 +64,18 @@ enum AccountFiles {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return (try? JSONEncoder().encode(value).write(to: folder.appending(path: name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
     }
+    /// 同步进度。读不出来和没有是两回事：没有才是新手机，可以从头合并
+    enum Progress: Equatable { case none, saved(SyncState), unreadable }
+    static func progress() -> Progress {
+        guard exists(sync) else { return .none }
+        return read(SyncState.self, sync).map(Progress.saved) ?? .unreadable
+    }
+    /// 读不出来的那份换个名字留着，之后从头合并
+    static func setProgressAside() -> Bool {
+        let aside = folder.appending(path: "sync-unreadable.json")
+        try? FileManager.default.removeItem(at: aside)
+        return (try? FileManager.default.moveItem(at: folder.appending(path: sync), to: aside)) != nil
+    }
     static func exists(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appending(path: name).path) }
     static func delete(_ name: String) { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
 }

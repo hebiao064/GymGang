@@ -73,8 +73,7 @@ struct SyncState: Codable, Equatable, Sendable {
     var isBackedUp = false
     /// 其他设备上没练完的训练，不写进数据库，等用户决定要不要接着练
     var drafts: [String: Draft] = [:]
-    /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的。
-    /// 以后再加内容也要能为空，否则升级后旧进度整份读不出来
+    /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的
     var tracksReplace: Bool?
 
     var optional: Set<SyncKind> { Set(grants.keys.compactMap(SyncKind.init)) }
@@ -98,6 +97,23 @@ struct SyncState: Codable, Equatable, Sendable {
     mutating func dropDraft(_ id: String) {
         drafts[id] = nil
         marks["\(SyncKind.draft.rawValue)/\(id)"]?.hash = "dropped"
+    }
+}
+
+extension SyncState {
+    /// 旧版本写的文件没有后来加的内容，缺的按空的算，不能整份读不出来。
+    /// 有这一项但读不懂的照样报错：当成空的，就会忘了同步到哪里，用云端的旧内容盖掉这台手机上改过的
+    init(from decoder: any Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ old: T) throws -> T { try values.decodeIfPresent(T.self, forKey: key) ?? old }
+        (userID, storeID, instance) = (try read(.userID, userID), try read(.storeID, storeID), try read(.instance, instance))
+        (cursor, grants, marks) = (try read(.cursor, cursor), try read(.grants, grants), try read(.marks, marks))
+        (pending, bases, photoHashes) = (try read(.pending, pending), try read(.bases, bases), try read(.photoHashes, photoHashes))
+        (lastSyncedAt, checkedAt) = (try read(.lastSyncedAt, lastSyncedAt), try read(.checkedAt, checkedAt))
+        (skipped, appVersion) = (try read(.skipped, skipped), try read(.appVersion, appVersion))
+        (isBackedUp, drafts) = (try read(.isBackedUp, isBackedUp), try read(.drafts, drafts))
+        tracksReplace = try read(.tracksReplace, tracksReplace)
     }
 }
 

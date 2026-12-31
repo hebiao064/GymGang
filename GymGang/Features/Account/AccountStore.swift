@@ -28,6 +28,8 @@ final class AccountStore {
     /// 该拉取云端内容却没拉成（断网，或当时正在训练），下次补上
     @ObservationIgnored private var owesReceive = false
     @ObservationIgnored private var lastAttempt = Date.distantPast
+    /// 打开 App 时排上第一次同步的时间
+    @ObservationIgnored private var startedAt = Date.distantPast
     @ObservationIgnored private var isOnline = true
 
     /// retry：断网之类的，过一阵再试就行；stopped：取消了，或再试也没用
@@ -66,8 +68,8 @@ final class AccountStore {
         self.container = container
         // 卸载重装后钥匙串里可能还留着旧凭证，没有对应的账号文件就不算登录
         if let saved, let token = AccountKeychain.read() {
+            // 上次同步的时间等同步开始时一起读，不耽误打开 App
             (profile, self.token) = (saved, token)
-            lastSyncedAt = AccountFiles.read(SyncState.self, AccountFiles.sync)?.lastSyncedAt
         } else { AccountKeychain.delete() }
 
         NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { _ in
@@ -80,6 +82,7 @@ final class AccountStore {
         }
         if profile != nil { MomentStore.shared.accountChanged() }
         if profile != nil, syncs {
+            startedAt = Date()
             sync()
             Task { await checkApple() }
         }
@@ -104,8 +107,13 @@ final class AccountStore {
         if !credential.name.isEmpty, (UserDefaults.standard.string(forKey: Pref.nickname) ?? "").isEmpty { UserDefaults.standard.set(String(credential.name.prefix(20)), forKey: Pref.nickname) }
         // 可能正在替换数据，或者上次退出时的同步还没停下，等它们结束再看进度
         _ = await running?.value
-        let previous = AccountFiles.read(SyncState.self, AccountFiles.sync)?.userID ?? ""
-        if !previous.isEmpty, previous != reply.user.id { awaitingMerge = reply } else { try finish(reply) }
+        let asks = switch AccountFiles.progress() {
+        case .none: false
+        case .saved(let state): !state.userID.isEmpty && state.userID != reply.user.id
+        // 不知道这些数据是谁的
+        case .unreadable: true
+        }
+        if asks { awaitingMerge = reply } else { try finish(reply) }
     }
 
     func resolveMerge(_ accepts: Bool) async throws {
@@ -115,8 +123,13 @@ final class AccountStore {
     }
 
     private func finish(_ reply: AccountAPI.SignIn) throws {
+        let isReady = switch AccountFiles.progress() {
+        case .none: true
         // 旧版本留下的进度，看不出退出后有没有替换过数据，当成替换过
-        if AccountFiles.read(SyncState.self, AccountFiles.sync)?.tracksReplace == nil, !forgetProgress() { throw AccountError(code: "keychain") }
+        case .saved(let state): state.tracksReplace != nil || forgetProgress()
+        case .unreadable: AccountFiles.setProgressAside()
+        }
+        guard isReady else { throw AccountError(code: "keychain") }
         guard AccountKeychain.write(reply.token) else { throw AccountError(code: "keychain") }
         token = reply.token
         save(reply.user)
@@ -189,6 +202,8 @@ final class AccountStore {
     /// 回到前台时同步，刚同步过就不再来一次
     func resume() {
         if phase == .idle, let lastSyncedAt, Date().timeIntervalSince(lastSyncedAt) < 60 { return }
+        // 刚打开 App 时也会来一次，那时 start 已经排上了
+        if Date().timeIntervalSince(startedAt) < 5 { return }
         sync()
     }
 
@@ -331,12 +346,23 @@ final class AccountStore {
         lastAttempt = Date()
         if wantsReceive { owesReceive = true }
         do {
+            // 进度文件不小，打开 App 时就要读，放在后台
+            let progress = await Task.detached(priority: .userInitiated) { AccountFiles.progress() }.value
+            // 读的这一会儿里退出登录了
+            try Task.checkCancellation()
+            var state = SyncState()
+            switch progress {
+            case .none: break
+            case .saved(let saved): state = saved
+            // 当成新手机从头合并，会用云端的旧内容盖掉这台手机上改过的。先停下，数据和文件都不动
+            case .unreadable: throw AccountError(code: "unreadable_progress")
+            }
+            if state.userID != profile.id { state = SyncState(userID: profile.id, photoHashes: state.photoHashes) }
+            if lastSyncedAt == nil { lastSyncedAt = state.lastSyncedAt }
             let context = container.mainContext
             if context.hasChanges { try context.save() }
             // 训练中不改动本机数据，免得正在用的内容突然变化
             let receives = wantsReceive && context.activeWorkout == nil
-            var state = AccountFiles.read(SyncState.self, AccountFiles.sync) ?? SyncState()
-            if state.userID != profile.id { state = SyncState(userID: profile.id, photoHashes: state.photoHashes) }
             let optional = Set(profile.optional.compactMap(SyncKind.init)), preferences = SyncPreferences.export(optional: optional), uniformRest = UserDefaults.standard.integer(forKey: Pref.defaultRest)
             let engine = SyncEngine(cloud: api, container: container, save: { AccountFiles.write($0, AccountFiles.sync) }, backup: { try Self.backup(container) },
                                     applyPreferences: { values in await MainActor.run { SyncPreferences.apply(values) } })

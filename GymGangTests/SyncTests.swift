@@ -1288,6 +1288,45 @@ final class SignedOutRestoreTests: XCTestCase {
         XCTAssertNil(old.tracksReplace)
     }
 
+    /// 0.2.0 写的进度，那时还没有后来加的几项
+    private func makeOldest(_ state: SyncState) throws -> Data {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        for key in ["drafts", "tracksReplace", "restoredAt"] { json.removeValue(forKey: key) }
+        return try JSONSerialization.data(withJSONObject: json)
+    }
+
+    /// 从 0.2.0 升级，离线改过的成绩还没上传：读得出进度，才知道是这边改过，不会被云端的旧成绩盖掉
+    func testUpgradingFromTheFirstFormatKeepsOfflineEdits() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        try a.addWorkout("甲", day: 0, entries: 1, sets: 1)
+        for d in [a, b, a] { try await d.sync(cloud) }
+        a.state.userID = "账号"
+        let before = a.state
+        try a.edit(SetEntry.self) { ($0.weightKg, $0.reps) = (85, 6) }
+        a.state = try JSONDecoder().decode(SyncState.self, from: makeOldest(a.state))
+        XCTAssertEqual([a.state.userID, a.state.storeID, a.state.instance, a.state.appVersion], ["账号", before.storeID, before.instance, before.appVersion])
+        XCTAssertEqual(a.state.cursor, before.cursor)
+        XCTAssertEqual(a.state.marks, before.marks)
+        XCTAssertEqual(a.state.drafts, [:])
+        a.clock += 60
+        for _ in 0..<2 {
+            for d in [a, b] { try await d.sync(cloud) }
+            for d in [a, b] { XCTAssertEqual(try d.all(SetEntry.self).map { [$0.weightKg, Double($0.reps)] }, [[85, 6]]) }
+        }
+    }
+
+    /// 只有一个空壳也读得出来；内容坏了要和「没有进度」分得开，不能当成新手机
+    func testUnreadableProgressIsNotANewPhone() throws {
+        XCTAssertEqual(try JSONDecoder().decode(SyncState.self, from: Data("{}".utf8)), SyncState())
+        XCTAssertEqual(AccountFiles.progress(), .none)
+        AccountFiles.write(SyncState(userID: "账号"), AccountFiles.sync)
+        XCTAssertEqual(AccountFiles.progress(), .saved(SyncState(userID: "账号")))
+        for broken in [#"{"userID":"账号","marks":{"workout/1":{"rev":"三"}}}"#, #"{"userID":"账"#, ""] {
+            try Data(broken.utf8).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+            XCTAssertEqual(AccountFiles.progress(), .unreadable, broken)
+        }
+    }
+
     // MARK: 完整登录流程
 
     /// 用假账号直接连服务器，当作另一台手机
@@ -1489,6 +1528,46 @@ final class SignedOutRestoreTests: XCTestCase {
         try await b.sync(cloud)
         XCTAssertEqual([try names(a), try names(b)], [["乙", "甲"], ["乙", "甲"]])
         XCTAssertEqual([try rests(a), try rests(b)], [[180], [180]])
+    }
+
+    /// 0.2.0 里同步过、离线改过成绩，直接升级；或者退出登录，升级后换一个账号登录
+    func testUpgradingFromTheFirstFormat() async throws {
+        let name = account("oldest"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, second) = try await prepare(name, a, b, cloud, signsOut: false)
+        try makeOldest(XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+        try rename(first, "甲，离线改的", on: a)
+        try delete(second, on: a)
+        let store = await launch(a)
+        try await b.sync(cloud)
+        XCTAssertEqual([try names(a), try names(b)], [["甲，离线改的"], ["甲，离线改的"]])
+
+        try await store.signOut(everywhere: false)
+        try makeOldest(XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+        let other = await launch(a), another = account("other")
+        try await waitingForLimit { try await other.signIn(credential(another)) }
+        XCTAssertNotNil(other.awaitingMerge, "换账号要先问")
+        try await other.resolveMerge(false)
+    }
+
+    /// 进度坏了：先停下，不动数据，也不动那份文件；退出再登录，问过之后重新合并
+    func testUnreadableProgressStopsUntilMerged() async throws {
+        let name = account("broken"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, _) = try await prepare(name, a, b, cloud, signsOut: false)
+        let url = AccountFiles.folder.appending(path: AccountFiles.sync), broken = Data(#"{"userID":3}"#.utf8)
+        try broken.write(to: url)
+        try rename(first, "甲，离线改的", on: a)
+        let store = await launch(a)
+        XCTAssertEqual(try names(a), ["乙", "甲，离线改的"])
+        XCTAssertEqual(try Data(contentsOf: url), broken)
+        if case .failed = store.phase {} else { XCTFail("要告诉用户停下了") }
+        try await store.signOut(everywhere: false)
+        try await waitingForLimit { try await store.signIn(credential(name)) }
+        XCTAssertNotNil(store.awaitingMerge)
+        try await store.resolveMerge(true)
+        _ = await store.sync().value
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(try names(a).count, 2)
+        XCTAssertNotNil(AccountFiles.read(SyncState.self, AccountFiles.sync))
     }
 
     /// 换成更早的版本写的进度
