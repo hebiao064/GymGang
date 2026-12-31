@@ -1,6 +1,7 @@
 import Accessibility
 import Foundation
 import SwiftData
+import UIKit
 
 /// 现在该做哪一组，怎么称呼它。训练页、锁屏和通知共用
 @MainActor
@@ -97,7 +98,7 @@ enum TrainingFlow {
         return tr("\(title(set, in: entry))记上了，\(SpokenSetWriter.summary([set.values], mode: entry.mode, unit: unit))")
     }
     static func announce(_ set: SetEntry, unit: WeightUnit) {
-        guard set.isCompleted else { return }
+        guard set.isCompleted, UIAccessibility.isVoiceOverRunning else { return }
         var text = AttributedString(logged(set, unit: unit))
         // 换到下一页时读屏会念新页面，这句要先念完
         text.accessibilitySpeechAnnouncementPriority = .high

@@ -98,7 +98,7 @@ struct SetPage: View {
         return Button(action: onPlates) {
             HStack(spacing: 11) {
                 GearView(load: load, height: isShort ? 34 : 42).frame(width: 114)
-                Text(caption(load)).sized(15, as: .subheadline).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+                caption(load).sized(15, as: .subheadline).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.link).opacity(load.usesPlates ? 1 : 0)
             }
             .padding(.horizontal, 14)
@@ -115,19 +115,19 @@ struct SetPage: View {
         .accessibilityRemoveTraits(load.usesPlates ? [] : .isButton)
         .accessibilityIdentifier("plates")
     }
-    /// 「每边 **20 + 5 + 2.5** kg」；不挂片的写用什么器械
-    private func caption(_ load: GearLoad) -> AttributedString {
+    /// 「每边 **20 + 5 + 2.5** kg」；不挂片的写用什么器械。
+    /// 一段一段接成 Text，不用 AttributedString：系统第一次转换它要准备很久，正好卡在打开训练页的时候，点加减时每次又要重转
+    private func caption(_ load: GearLoad) -> Text {
         let text = load.caption
-        guard !text.isEmpty else { return AttributedString(entry.exercise?.equipment.title ?? "") }
-        var result = AttributedString()
-        for character in text.contains(where: \.isNumber) ? "\(text)\u{a0}\(load.isPounds ? "lb" : "kg")" : text {
-            var piece = AttributedString(String(character))
-            let isNumber = character.isNumber || ".+×".contains(character)
-            piece.foregroundColor = isNumber ? .ink : .ink2
-            if isNumber { piece.inlinePresentationIntent = .stronglyEmphasized }
-            result += piece
+        guard !text.isEmpty else { return Text(entry.exercise?.equipment.title ?? "") }
+        func isNumber(_ character: Character) -> Bool { character.isNumber || ".+×".contains(character) }
+        var rest = (text.contains(where: \.isNumber) ? "\(text)\u{a0}\(load.isPounds ? "lb" : "kg")" : text)[...], result = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: 9)
+        while let first = rest.first {
+            let bold = isNumber(first), piece = rest.prefix { isNumber($0) == bold }
+            result.appendInterpolation(Text(String(piece)).fontWeight(bold ? .semibold : nil).foregroundStyle(bold ? Color.ink : .ink2))
+            rest = rest[piece.endIndex...]
         }
-        return result
+        return Text(LocalizedStringKey(stringInterpolation: result))
     }
 
     // MARK: 重量和次数
