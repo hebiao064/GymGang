@@ -221,6 +221,75 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(workout.sortedEntries.first?.sortedSets.last?.reps, 11)
     }
 
+    /// 手表离线时打了勾，手机还没收到就把动作换掉了。打勾先到、换完练着时到、结束后才到，都不能丢
+    func testLateCheckSurvivesReplacingTheExercise() throws {
+        for arrival in ["换之前", "换之后", "结束后"] {
+            let mirror = WatchBridge.shared.mirror, byKey = context.exercisesByKey(), key = "bench_press"
+            let bench = try XCTUnwrap(byKey[key]), row = try XCTUnwrap(byKey["barbell_row"])
+            let workout = WorkoutService.start(routine: nil, in: context)
+            let entry = WorkoutService.add(bench, to: workout, sets: 3, in: context)
+            // 手表上的那份：第一组打勾，第二组只改了次数
+            var watch = mirror.snapshot(of: workout)
+            let ids = watch.allSets.map(\.id)
+            _ = watch.setDone(true, forSet: ids[0], at: Date())
+            let done = try XCTUnwrap(watch.set(ids[0]))
+            var open = try XCTUnwrap(watch.set(ids[1]))
+            (open.values.reps, open.changedAt) = (7, Date())
+            let edits = [done, open].map { WatchEdit(workoutID: workout.id, at: Date(), action: .update($0, exercise: key)) }
+            func deliver() { for edit in edits where mirror.markApplied(edit.id) { mirror.apply(edit, to: workout, in: context) } }
+
+            if arrival == "换之前" { deliver() }
+            let new = WorkoutService.replace(entry, with: row, in: workout, context: context)
+            try context.save()
+            if arrival == "换之后" {
+                deliver()
+                XCTAssertEqual(mirror.snapshot(of: workout).set(ids[0])?.isDone, true, "手表上也要还在")
+                XCTAssertEqual(workout.sortedEntries.map { $0.exercise?.refKey }, [key, "barbell_row"], "补回来的排在换成的动作前面")
+                XCTAssertEqual(workout.sortedEntries[0].sortedSets.map(\.isCompleted), [true], "没打勾的不补")
+            }
+            try XCTUnwrap(new.sortedSets.first).isCompleted = true
+            WorkoutService.finish(workout, in: context)
+            if arrival == "结束后" { deliver() }
+            // 再送一次，还有换了编号重发的，都只算一次
+            deliver()
+            mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(done, exercise: key)), to: workout, in: context)
+            try context.save()
+
+            let saved = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<Workout>()).first { $0.id == workout.id })
+            let sets = Dictionary(uniqueKeysWithValues: saved.sortedEntries.map { ($0.exercise?.refKey ?? "", $0.sortedSets.map(\.isCompleted)) })
+            XCTAssertEqual(sets, [key: [true], "barbell_row": [true]], arrival)
+        }
+    }
+
+    /// 换动作后补回来的一组，手表上又取消了打勾：和没打过勾一样，不留下。自己删掉的组和动作不会被晚到的打勾带回来
+    func testDeletedSetsStayDeleted() throws {
+        let mirror = WatchBridge.shared.mirror, byKey = context.exercisesByKey(), key = "bench_press"
+        let bench = try XCTUnwrap(byKey[key]), squat = try XCTUnwrap(byKey["squat"])
+        let workout = WorkoutService.start(routine: nil, in: context)
+        let entry = WorkoutService.add(bench, to: workout, sets: 3, in: context), other = WorkoutService.add(squat, to: workout, sets: 2, in: context)
+        var watch = mirror.snapshot(of: workout)
+        let ids = watch.allSets.map(\.id)
+        for id in ids { _ = watch.setDone(true, forSet: id, at: Date()) }
+        func deliver(_ id: String) throws { mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(try XCTUnwrap(watch.set(id)), exercise: key)), to: workout, in: context) }
+
+        WorkoutService.remove(entry.sortedSets[2], from: entry, in: context)
+        WorkoutService.remove(other, from: workout, in: context)
+        try context.save()
+        try deliver(ids[2])
+        try deliver(ids[3])
+        XCTAssertEqual(workout.sortedEntries.map { $0.sortedSets.map(\.isCompleted) }, [[false, false]])
+
+        WorkoutService.replace(entry, with: try XCTUnwrap(byKey["barbell_row"]), in: workout, context: context)
+        try context.save()
+        try deliver(ids[2])
+        XCTAssertEqual(workout.completedSets.count, 0)
+        try deliver(ids[0])
+        XCTAssertEqual(workout.completedSets.count, 1)
+        _ = watch.setDone(false, forSet: ids[0], at: Date())
+        try deliver(ids[0])
+        XCTAssertEqual(workout.sortedEntries.map { $0.exercise?.refKey }, ["barbell_row"])
+    }
+
     func testRemembersAppliedEditsOfAWholeOfflineWorkout() {
         let mirror = LiveWorkoutMirror(defaults: defaults)
         let ids = (0..<150).map { _ in UUID() }

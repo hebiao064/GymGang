@@ -13,13 +13,41 @@ final class LiveWorkoutMirror {
     /// 上一次快照里的组，用来发现哪些组刚在手机上改过
     private var seen: [String: WatchSet] = [:]
     private var digests: [PersistentIdentifier: String] = [:]
+    /// 换动作时移走的没做的组 → 换成了哪个动作，按训练记。手表上可能已经打了勾、还没送到，晚到时补回原来的动作。
+    /// 自己删掉的组不在里面
+    private var swapped: [String: [String: String]]
+    /// 刚换的，还没算好编号
+    private var swaps: [(workout: String, sets: [PersistentIdentifier], place: PersistentIdentifier)] = []
     private let defaults: UserDefaults
-    private static let appliedKey = "watch.appliedEdits", aliasKey = "watch.setAliases"
+    private static let appliedKey = "watch.appliedEdits", aliasKey = "watch.setAliases", swappedKey = "watch.swappedSets"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         applied = (defaults.stringArray(forKey: Self.appliedKey) ?? []).compactMap(UUID.init(uuidString:))
         aliases = defaults.dictionary(forKey: Self.aliasKey) as? [String: String] ?? [:]
+        swapped = defaults.dictionary(forKey: Self.swappedKey) as? [String: [String: String]] ?? [:]
+    }
+
+    /// 换动作时，在删掉这些组之前调用。算编号要一点时间，放在后台，不耽误换动作
+    func replaced(_ sets: [SetEntry], by new: WorkoutEntry, in workout: Workout) {
+        guard !sets.isEmpty else { return }
+        let ids = sets.map(\.persistentModelID), place = new.persistentModelID
+        swaps.append((workout.id.uuidString, ids, place))
+        Task {
+            let found = await Task.detached { (ids + [place]).map { ($0, Self.digest(of: $0)) } }.value
+            digests.merge(found) { old, _ in old }
+            keepSwaps()
+        }
+    }
+    /// 只记最近一场训练的
+    private func keepSwaps() {
+        guard !swaps.isEmpty else { return }
+        for swap in swaps {
+            let place = ref(swap.place)
+            swapped = [swap.workout: (swapped[swap.workout] ?? [:]).merging(swap.sets.map { (ref($0), place) }) { $1 }]
+        }
+        swaps = []
+        defaults.set(swapped, forKey: Self.swappedKey)
     }
 
     func snapshot(of workout: Workout, now: Date = Date()) -> WatchWorkout {
@@ -62,12 +90,19 @@ final class LiveWorkoutMirror {
         case .update(let new, let key):
             // 训练已在手机上结束：只收打了勾的组，不把已有的成绩改回未完成
             guard workout.endedAt == nil || new.isDone else { return }
+            keepSwaps()
+            let place = swapped[workout.id.uuidString]?[new.id]
             guard let set = find(new.id) else {
-                // 离线时打的勾晚到，没打勾的组已在结束时清掉：补回去
-                if workout.endedAt != nil { restore(new, exerciseKey: key, to: workout, in: context) }
+                // 离线时打的勾晚到，这一组已在结束时清掉，或者换动作时移走了：补回去
+                if new.isDone, workout.endedAt != nil || place != nil { restore(new, exerciseKey: key, before: place, to: workout, in: context) }
                 return
             }
             guard new.stamp >= seen[new.id]?.stamp ?? .distantPast else { return }
+            // 换动作后补回来的，又取消了打勾：和没打过勾的一样，不留
+            if place != nil, set.isCompleted, !new.isDone, let entry = set.entry {
+                if entry.sortedSets.count > 1 { WorkoutService.remove(set, from: entry, in: context) } else { WorkoutService.remove(entry, from: workout, in: context) }
+                break
+            }
             set.values = new.values.setValues
             let date = new.doneAt ?? edit.at
             if new.isDone, SetStopwatch.shared.set === set { SetStopwatch.shared.cancel() }
@@ -241,30 +276,41 @@ final class LiveWorkoutMirror {
         seen[new.id] = new
     }
 
-    private func restore(_ set: WatchSet, exerciseKey: String, to workout: Workout, in context: ModelContext) {
+    /// before 是换成的那个动作，补回来的排在它前面
+    private func restore(_ set: WatchSet, exerciseKey: String, before place: String?, to workout: Workout, in context: ModelContext) {
         let entry: WorkoutEntry
         if let old = workout.sortedEntries.last(where: { $0.exercise?.refKey == exerciseKey }) {
             entry = old
         } else if let exercise = context.exercisesByKey()[exerciseKey] {
-            entry = WorkoutEntry(order: (workout.sortedEntries.last?.order ?? -1) + 1, exercise: exercise, restSeconds: exercise.effectiveRest())
+            var order = workout.sortedEntries
+            entry = WorkoutEntry(order: (order.last?.order ?? -1) + 1, exercise: exercise, restSeconds: exercise.effectiveRest())
             context.insert(entry)
             entry.workout = workout
+            if let place, let new = order.first(where: { ref($0) == place }) {
+                // 不插在超级组中间
+                order.insert(entry, at: order.firstIndex { $0 === new || !new.supersetID.isEmpty && $0.supersetID == new.supersetID } ?? order.count)
+                WorkoutService.reorder(order)
+            }
         } else { return }
         append(set, to: entry, in: context)
     }
 
-    private func ref(_ model: any PersistentModel) -> String {
-        let digest = digest(model.persistentModelID)
+    private func ref(_ model: any PersistentModel) -> String { ref(model.persistentModelID) }
+    private func ref(_ id: PersistentIdentifier) -> String {
+        let digest = digest(id)
         return aliases[digest] ?? digest
     }
 
     private func digest(_ id: PersistentIdentifier) -> String {
         if let hit = digests[id] { return hit }
+        let text = Self.digest(of: id)
+        digests[id] = text
+        return text
+    }
+    private nonisolated static func digest(of id: PersistentIdentifier) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let data = (try? encoder.encode(id)) ?? Data("\(id)".utf8)
-        let text = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
-        digests[id] = text
-        return text
+        return SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 }
