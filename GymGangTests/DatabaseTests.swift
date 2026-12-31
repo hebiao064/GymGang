@@ -114,21 +114,26 @@ final class DatabaseTests: XCTestCase {
         let context = container.mainContext, exercise = Exercise(name: "卧推", muscle: .chest, equipment: .barbell)
         context.insert(exercise)
         let set = try XCTUnwrap(addWorkouts(1, exercise: exercise, in: context).first?.completedSets.first)
-        let started = Flag(), finished = Flag(), saved = DispatchSemaphore(value: 0)
+        let started = DispatchSemaphore(value: 0), finished = Flag(), saved = DispatchSemaphore(value: 0)
         let reading = Task.detached {
             Database.read(container) { _ in
-                started.isOn = true
+                started.signal()
                 _ = saved.wait(timeout: .now() + limit)
                 finished.isOn = true
             }
         }
-        while !started.isOn { try await Task.sleep(for: .milliseconds(2)) }
-        change(context, set)
-        try context.save()
-        let result = finished.isOn
+        // 从后台开始读到保存完，主线程不能让出去：一让出去，前面的测试留下的数据库可能正好自动保存，
+        // 里面有删除，就替这里等到了后台读完
+        func save() throws -> Bool {
+            XCTAssertEqual(started.wait(timeout: .now() + 30), .success, "后台没开始读")
+            change(context, set)
+            try context.save()
+            return finished.isOn
+        }
+        let result = Result { try save() }
         saved.signal()
         await reading.value
-        return result
+        return try result.get()
     }
 
     /// 点「完成」时后台可能正在同步、读几年的历史，不能等它读完
