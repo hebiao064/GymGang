@@ -43,6 +43,7 @@ final class CloudVoiceTests: XCTestCase {
         try Seed.run(context)
         timer = RestTimer(defaults: UserDefaults(suiteName: "cloud-voice-tests")!)
         logger = VoiceLogger(source: Silent(), timer: timer)
+        logger.undoSeconds = 60   // 新开的模拟器上，系统第一次开锁屏卡片要等很久，提示不能先消失
         logger.activate(container)
         logger.assistant = nil
         cloud = FakeCloud()

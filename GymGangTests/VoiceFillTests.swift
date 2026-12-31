@@ -87,6 +87,7 @@ final class VoiceFillTests: XCTestCase {
         speech = Speech()
         timer = RestTimer(defaults: UserDefaults(suiteName: "voice-fill-tests")!)
         logger = VoiceLogger(source: speech, timer: timer)
+        logger.undoSeconds = 60   // 新开的模拟器上，系统第一次开锁屏卡片要等很久，提示不能先消失
         logger.activate(container)
         logger.assistant = nil
         logger.pauses = (complete: 0.05, phrase: 0.1, partial: 0.3, silence: 0.3, longest: 5)
