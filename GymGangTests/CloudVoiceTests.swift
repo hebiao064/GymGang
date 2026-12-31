@@ -524,6 +524,63 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertThrowsError(try move("周五", "周五"))
     }
 
+    /// 一句话里对调、倒三步、连着往后挪：先挪原来就在那天的。提醒按全部挪完的样子写
+    func testSwapsDays() throws {
+        let workout = try workout("bench_press")
+        // 2026-12-30 是周三。下周一开始，每个训练日各两周
+        let wednesday = try XCTUnwrap(Calendar.training.date(from: DateComponents(year: 2026, month: 12, day: 30)))
+        let names = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        func result(_ plan: [String: String], _ moves: (String, String)...) throws -> (days: [String: String], warnings: [String]) {
+            let program = Program(name: "p", startDate: wednesday, weeks: 2)
+            context.insert(program)
+            defer { context.delete(program) }
+            for week in 0..<2 {
+                for (i, name) in names.enumerated() {
+                    guard let title = plan[name] else { continue }
+                    let day = ProgramDay(order: week * 7 + i, week: week + 1, title: title, date: Calendar.training.day(wednesday, offset: 5 + week * 7 + i), items: [PlannedExercise("squat", 5, 5)])
+                    context.insert(day)
+                    day.program = program
+                }
+            }
+            var editor = PlanEditor(program, resolver: resolver(workout), today: wednesday)
+            for (from, to) in moves { try editor.apply(command(.planMoveDay, to: to, day: from)) }
+            let change = try XCTUnwrap(editor.change)
+            XCTAssertNotNil(change.apply(in: context))
+            var days: [String: String] = [:]
+            for day in program.sortedDays.sorted(by: { ($0.date, $0.title) < ($1.date, $1.title) }) {
+                let offset = try XCTUnwrap(Calendar.training.dateComponents([.day], from: wednesday, to: day.date).day) - 5
+                XCTAssertEqual(offset / 7, day.week - 1, "不能挪到别的周去")
+                if day.week == 1 { days[names[offset % 7], default: ""] += day.title }
+            }
+            return (days, change.warnings)
+        }
+        // 对调
+        var got = try result(["周二": "A", "周四": "B"], ("周二", "周四"), ("周四", "周二"))
+        XCTAssertEqual(got.days, ["周二": "B", "周四": "A"])
+        XCTAssertEqual(got.warnings, [], "最后没有撞在一天的，不用提醒")
+        // 三个轮换
+        got = try result(["周一": "A", "周三": "B", "周五": "C"], ("周一", "周三"), ("周三", "周五"), ("周五", "周一"))
+        XCTAssertEqual(got.days, ["周一": "C", "周三": "A", "周五": "B"])
+        XCTAssertEqual(got.warnings, [])
+        // 借一天空的，倒三步
+        got = try result(["周二": "A", "周四": "B"], ("周二", "周三"), ("周四", "周二"), ("周三", "周四"))
+        XCTAssertEqual(got.days, ["周二": "B", "周四": "A"])
+        XCTAssertEqual(got.warnings, [])
+        // 连着往后挪
+        got = try result(["周二": "A", "周三": "B"], ("周二", "周三"), ("周三", "周四"))
+        XCTAssertEqual(got.days, ["周三": "A", "周四": "B"])
+        XCTAssertEqual(got.warnings, [])
+        // 真的撞在一天：说的是那一天
+        got = try result(["周二": "A", "周三": "B", "周四": "C"], ("周二", "周四"), ("周四", "周三"))
+        XCTAssertEqual(got.days, ["周三": "BC", "周四": "A"])
+        XCTAssertEqual(got.warnings.count, 1)
+        XCTAssertTrue(got.warnings[0].contains("周三"), got.warnings[0])
+        got = try result(["周二": "A", "周四": "B"], ("周二", "周六"), ("周四", "周六"))
+        XCTAssertEqual(got.days, ["周六": "AB"])
+        XCTAssertEqual(got.warnings.count, 1)
+        XCTAssertTrue(got.warnings[0].contains("周六"), got.warnings[0])
+    }
+
     /// 计划里已经有的动作说「加一组」：在原来的组数上加，别的不变
     func testPlanAddsSetsToExisting() throws {
         let workout = try workout("bench_press"), program = try program(), push = program.sortedDays.filter { $0.title == "推日" }

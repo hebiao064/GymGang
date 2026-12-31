@@ -2039,7 +2039,7 @@
 "这个动作每周的安排不一样，每次都在原来的组数上加。" = "This exercise varies from week to week. The extra sets go on top of what each week already has.";
 "从星期几挪到星期几？" = "Move it from which day to which day?";
 "这周的已经来不及挪，从下周开始。" = "It’s too late to move this week’s, so it starts next week.";
-"%@原来也有训练，那天会有两次。" = "%@ already has a workout, so there will be two that day.";
+"%@会有两次训练。" = "There will be two workouts on %@.";
 "是星期几？" = "Which day of the week?";
 "没有改动：「%@」" = "Nothing to change: “%@”";
 "用语音改长期计划，要先到「我的 → 语音」选 Claude 或 GPT" = "To change your plan by voice, choose Claude or GPT in Profile → Voice first";
