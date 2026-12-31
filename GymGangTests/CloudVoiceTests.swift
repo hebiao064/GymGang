@@ -307,6 +307,24 @@ final class CloudVoiceTests: XCTestCase {
         }
     }
 
+    /// 纠错时点了名，但这场没练这个动作：问清楚，不能去改刚做完的那一组
+    func testCorrectingAnExerciseNotInThisWorkout() async throws {
+        let workout = try workout("bench_press", "db_fly")
+        for (i, set) in workout.sortedEntries.flatMap(\.sortedSets).enumerated() where i != 2 { (set.isCompleted, set.completedAt) = (true, Date(timeIntervalSinceNow: Double(i) - 60)) }
+        try context.save()
+        let before = state(workout)
+        cloud.replies = [.success(#"[{"do":"correct","exercise":"杠铃深蹲","sets":[{"weight":100,"unit":"kg","reps":5}]}]"#)]
+        let got = await failure { _ = try await logger.handle("刚才深蹲其实是 100 公斤 5 个") }
+        XCTAssertEqual(got, "问：这次训练里没有杠铃深蹲，你说的是哪个动作？")
+        XCTAssertEqual(state(workout), before)
+        logger.dismiss()
+        // 点名练过的，改它最近做完的一组；没点名的，改整场最近做完的一组
+        _ = try await say("刚才卧推其实是 100 公斤 5 个", #"[{"do":"correct","exercise":"杠铃卧推","sets":[{"weight":100,"unit":"kg","reps":5}]}]"#)
+        XCTAssertEqual(workout.sortedEntries[0].sortedSets.map(\.reps), [10, 5, 10])
+        _ = try await say("刚才那组其实是 6 个", #"[{"do":"correct","sets":[{"reps":6}]}]"#)
+        XCTAssertEqual(workout.sortedEntries[1].sortedSets.map(\.reps), [10, 10, 6])
+    }
+
     /// 重量没说时用前一组的，磅和每边都由 App 换算
     func testFillsInValues() async throws {
         let workout = try workout("bench_press")

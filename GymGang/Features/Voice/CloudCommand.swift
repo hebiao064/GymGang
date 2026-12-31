@@ -44,7 +44,8 @@ struct CloudResolver {
             return .log(try result(command, for: entry), entry)
 
         case .correct:
-            let named = command.exercise.isEmpty ? nil : entry(try exercise(command.exercise))
+            // 点了名却没练的要问清楚，不能当成没点名去改刚做完的那一组
+            let named = command.exercise.isEmpty ? nil : try existing(command.exercise)
             // 刚填好的那组还没做，「不对，应该是 75」改的是它
             if let set = interpreter.fixesFilled(said, named), let entry = set.entry {
                 let values = try values(command.sets.first ?? .init(), base: set.values, mode: entry.mode, context: SpokenSetWriter.context(for: entry))
