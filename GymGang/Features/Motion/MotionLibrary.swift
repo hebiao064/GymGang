@@ -8,9 +8,8 @@ enum MotionLibrary {
         }
         return nil
     }
-    static func hasMotion(_ seedKey: String) -> Bool { available.contains(seedKey) }
-    /// 列表里每个格子都要问一次，算好存着
-    private static let available = Set(ExerciseCatalog.items.map(\.key).filter { motion(for: $0) != nil })
+    /// 每个内置动作都有示范，MotionTests 保证。列表和首页一打开就要问，不能为了回答把两百多个动作都搭一遍
+    static func hasMotion(_ seedKey: String) -> Bool { PlanMath.catalog[seedKey] != nil }
 }
 
 extension MuscleID {

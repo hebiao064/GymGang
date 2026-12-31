@@ -10,6 +10,8 @@ final class MotionTests: XCTestCase {
         let keys = Set(motions.map(\.0))
         XCTAssertEqual(ExerciseCatalog.items.map(\.key).filter { !keys.contains($0) }, [])
         XCTAssertNil(MotionLibrary.motion(for: "not_a_key"))
+        XCTAssertEqual(ExerciseCatalog.items.map(\.key).filter { !MotionLibrary.hasMotion($0) }, [])
+        XCTAssertFalse(MotionLibrary.hasMotion("not_a_key"))
     }
 
     func testPosesAreReachableAndAboveGround() {
