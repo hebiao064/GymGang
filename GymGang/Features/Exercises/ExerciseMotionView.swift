@@ -194,6 +194,10 @@ final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
     private var hasFrame = false
     /// 停着的时候没画成，等着再画一次
     private(set) var retry: Task<Void, Never>?
+    /// 画在后台：开始画要先等系统腾出一张画布，被别的页盖过、刚露出来时会等满一秒，主线程等就整个 App 卡住
+    private let press = DispatchQueue(label: "motion-canvas", qos: .userInteractive)
+    /// 正在画；这时又要画，等画完再画最新的样子
+    private var isDrawing = false, isStale = false
 
     init() {
         super.init(frame: .zero)
@@ -262,9 +266,10 @@ final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
 
     private func draw() {
         guard let canvas, window != nil, metal.drawableSize.width >= 1, metal.drawableSize.height >= 1 else { return }
+        guard !isDrawing else { return isStale = true }
         // 退到后台时系统会换着外观各画一遍，那时不能用 GPU，回来再画
         guard MotionGate.shared.isOpen else { return again() }
-        let motion = canvas.renderer.motion, resources = canvas.renderer.resources
+        let motion = canvas.renderer.motion
         // 从封面姿势开始，和列表缩略图对得上
         var time = elapsed ?? Double(motion.time(ofKey: motion.cover))
         if canvas.isPlaying {
@@ -281,24 +286,31 @@ final class MotionCanvasView: UIView, UIGestureRecognizerDelegate {
         }
         time = motion.duration > 0 ? time.truncatingRemainder(dividingBy: Double(motion.duration)) : 0
         elapsed = time
-        guard let drawable = metal.nextDrawable(), let target = resources.target(drawable.texture), let commands = resources.queue.makeCommandBuffer() else { return drew(false, canvas) }
-        // 没画成的不往屏幕上放
-        guard canvas.renderer.draw(commands, to: target, time: Float(time), yaw: motion.yaw + canvas.turn.yaw, pitch: min(80, max(-10, motion.pitch + canvas.turn.pitch)), colors: canvas.colors) else { return drew(false, canvas) }
-        commands.present(drawable)
-        commands.addCompletedHandler { [weak self] done in
-            let isDone = done.status == .completed
-            DispatchQueue.main.async { self?.drew(isDone, canvas) }
+        isDrawing = true
+        let done = { @Sendable [weak self] isDone in DispatchQueue.main.async { self?.drew(isDone, canvas) } }
+        press.async { [metal, gate = MotionGate.shared] in
+            let resources = canvas.renderer.resources
+            guard let drawable = metal.nextDrawable(), let target = resources.target(drawable.texture), let commands = resources.queue.makeCommandBuffer() else { return done(false) }
+            // 没画成的不往屏幕上放
+            guard canvas.renderer.draw(commands, to: target, time: Float(time), yaw: motion.yaw + canvas.turn.yaw, pitch: min(80, max(-10, motion.pitch + canvas.turn.pitch)), colors: canvas.colors) else { return done(false) }
+            commands.present(drawable)
+            commands.addCompletedHandler { done($0.status == .completed) }
+            if !gate.commit(commands) { done(false) }
         }
-        if !MotionGate.shared.commit(commands) { drew(false, canvas) }
     }
 
     private func drew(_ isDone: Bool, _ drawn: MotionCanvas) {
-        guard drawn.renderer === canvas?.renderer else { return }
-        if isDone, !hasFrame {
-            hasFrame = true
-            drawn.onFrame()
+        let wasStale = isStale
+        (isDrawing, isStale) = (false, false)
+        if drawn.renderer === canvas?.renderer {
+            if isDone, !hasFrame {
+                hasFrame = true
+                drawn.onFrame()
+            }
+            if !isDone { again() }
         }
-        if !isDone { again() }
+        // 停着的时候没有下一帧来补
+        if wasStale, link == nil { draw() }
     }
 
     /// 停着的时候没有下一帧来补：隔一会儿、或者回到前台时再画。已经在等的不再排，离开屏幕就不等了

@@ -186,7 +186,8 @@ final class CoverTests: XCTestCase {
         window.addSubview(view)
         view.show(canvas)
         view.layoutIfNeeded()
-        let first = try XCTUnwrap(view.retry, "没画成，也没打算再画")
+        try await wait("没画成，打算再画") { view.retry != nil }
+        let first = view.retry
         view.show(canvas)
         view.layoutIfNeeded()
         XCTAssertEqual(view.retry, first, "重复排了")
