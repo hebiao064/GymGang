@@ -153,11 +153,11 @@ struct MomentDetail: View {
             SetDots(groups: [Array(repeating: row.isWarmup ? .warmup : .past, count: min(row.count, 8))], spacing: 3).fixedSize()
         }
         return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { Text(styled(row)); Spacer(minLength: 8); dots }
-            VStack(alignment: .leading, spacing: 3) { Text(styled(row)).fixedSize(horizontal: false, vertical: true); dots }
+            HStack(spacing: 8) { styled(row); Spacer(minLength: 8); dots }
+            VStack(alignment: .leading, spacing: 3) { styled(row).fixedSize(horizontal: false, vertical: true); dots }
         }
     }
-    private func styled(_ row: MomentCard.SetRow) -> AttributedString { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }
+    private func styled(_ row: MomentCard.SetRow) -> Text { .numerals(row.text, size: 20, unit: .footnote, color: row.isWarmup ? .ink2 : .ink) }
 }
 
 /// 超级组上面的小标题。读屏念出有哪几个动作

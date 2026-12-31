@@ -16,6 +16,8 @@ struct MomentPostView: View {
     let onComment: (MomentComment?) -> Void
     @State private var isDeleting = false
     @State private var isBlocking = false
+    /// 点过删除或加入黑名单，确认框才装上：滚动时每条都装两个很慢
+    @State private var asks = false
     @State private var reporting: MomentReport?
     @State private var shown: PhotoViewer.Page?
     private var store: MomentStore { .shared }
@@ -75,14 +77,18 @@ struct MomentPostView: View {
         Menu {
             if isMine {
                 Button(tr("编辑"), systemImage: "pencil") { composing = MomentCompose(post) }
-                Button(tr("删除"), systemImage: "trash", role: .destructive) { isDeleting = true }
+                Button(tr("删除"), systemImage: "trash", role: .destructive) { (asks, isDeleting) = (true, true) }
             } else {
                 Button(tr("举报"), systemImage: "exclamationmark.triangle") { reporting = .init(target: .post(post.id), person: post.author) }
-                Button(tr("加入黑名单"), systemImage: "hand.raised", role: .destructive) { isBlocking = true }
+                Button(tr("加入黑名单"), systemImage: "hand.raised", role: .destructive) { (asks, isBlocking) = (true, true) }
             }
         } label: { Image(systemName: "ellipsis").font(.callout.weight(.medium)).foregroundStyle(Color.ink2).frame(width: 44, height: 44).contentShape(.rect) }
             .accessibilityLabel(tr("更多"))
             .accessibilityIdentifier("momentMore")
+            .background { if asks { questions } }
+    }
+    private var questions: some View {
+        Color.clear
             .confirmationDialog(tr("删除这条动态？"), isPresented: $isDeleting, titleVisibility: .visible) {
                 Button(tr("删除"), role: .destructive) { withAnimation { store.delete(post.id) } }
                 Button(tr("取消"), role: .cancel) {}

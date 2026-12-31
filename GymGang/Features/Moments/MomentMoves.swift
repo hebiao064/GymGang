@@ -100,7 +100,7 @@ struct MomentMovesCard: View {
 
     private var header: some View {
         let title = Text(trName(card.name)).font(.callout.weight(.semibold)).foregroundStyle(Color.ink)
-        let stats = Text(.numerals("\(tr("\(card.sets) 组")) · \(PlanText.seconds(max(60, card.seconds / 60 * 60)))", size: 17, unit: .footnote))
+        let stats = Text.numerals("\(tr("\(card.sets) 组")) · \(PlanText.seconds(max(60, card.seconds / 60 * 60)))", size: 17, unit: .footnote)
         let one = HStack(alignment: .firstTextBaseline, spacing: 10) { title; stats }.lineLimit(1), two = VStack(alignment: .leading, spacing: 1) { title; stats }
         // 字很大时不画柱子
         let bars = typeSize.isAccessibilitySize ? 0 : SetBars.narrowest(SetBars.levels(moves, total: card.sets))
@@ -170,7 +170,7 @@ struct MomentMovesCard: View {
             SetDots(groups: [Array(move.dots.prefix(8))], size: dot, spacing: spacing).fixedSize()
         }
     }
-    private func sets(_ move: MomentMove) -> some View { Text(.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2)).lineLimit(1).fixedSize() }
+    private func sets(_ move: MomentMove) -> some View { Text.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2).lineLimit(1).fixedSize() }
 
     /// 剩下的动作
     private func rest(_ more: Int) -> some View {
@@ -221,7 +221,7 @@ struct MomentMovesCard: View {
                     ExerciseFigure(MotionSubject(key: move.key), load: move.gear, width: 64, height: 50).padding(.vertical, 5).background(Color.well, in: .rect(cornerRadius: 12))
                     VStack(alignment: .leading, spacing: 0) {
                         Text(trName(move.name)).font(.footnote).foregroundStyle(Color.ink)
-                        Text(.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2))
+                        Text.numerals(tr("\(move.total) 组"), size: 16, unit: .caption2)
                         if valid.contains(move.supersetID) { Text(tr("超级组")).font(.caption2.weight(.semibold)).foregroundStyle(Color.onPale) }
                     }
                 }
@@ -250,16 +250,10 @@ extension MomentCard {
     }
 }
 
-extension AttributedString {
+extension Text {
     /// 「80 kg × 5」：数字大，单位和字小
-    static func numerals(_ text: String, size: CGFloat, unit: Font, color: Color = .ink) -> AttributedString {
-        text.reduce(into: AttributedString()) { result, character in
-            var piece = AttributedString(String(character))
-            let isNumber = character.isNumber || ".:+−×".contains(character)
-            piece.font = isNumber ? .din(size, relativeTo: size < 18 ? .callout : .title3) : unit
-            piece.foregroundColor = isNumber ? color : .ink2
-            result += piece
-        }
+    static func numerals(_ text: String, size: CGFloat, unit: Font, color: Color = .ink) -> Text {
+        pieces(text) { $0.isNumber || ".:+−×".contains($0) } style: { $0.font($1 ? .din(size, relativeTo: size < 18 ? .callout : .title3) : unit).foregroundStyle($1 ? color : .ink2) }
     }
 }
 

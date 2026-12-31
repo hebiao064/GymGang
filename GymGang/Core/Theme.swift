@@ -120,10 +120,25 @@ extension View {
 struct Surface: View {
     let color: Color, radius: CGFloat
     var body: some View {
-        RoundedRectangle(cornerRadius: radius).fill(color)
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(LinearGradient(colors: [.rim, .rim.opacity(0)], startPoint: .top, endPoint: .center)) }
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.cardLine) }
-            .shadow(color: .cardShadow, radius: 8, y: 5)
+        let shape = RoundedRectangle(cornerRadius: radius)
+        // 亮光是一圈往下变淡的边：先铺渐变，里面缩进 1 点再盖上卡片色。不用渐变去描边：那样每张卡片都要由主线程逐点画一张大图，滚动会丢帧
+        // 影子会给每一层各画一次，所以只加在最底下那层和描边上
+        shape.fill(LinearGradient(colors: [.rim, color], startPoint: .top, endPoint: .center)).shadow(color: .cardShadow, radius: 8, y: 5)
+            .overlay { shape.inset(by: 1).fill(color) }
+            .overlay { shape.strokeBorder(Color.cardLine).shadow(color: .cardShadow, radius: 8, y: 5) }
+    }
+}
+
+extension Text {
+    /// 一行字里数字和别的字样子不同。一段一段接起来，不用 AttributedString：系统转换它很慢，打开训练页、点加减、滚动朋友圈时都要等
+    static func pieces(_ text: String, isNumber: (Character) -> Bool, style: (Text, Bool) -> Text) -> Text {
+        var rest = text[...], result = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: 8)
+        while let first = rest.first {
+            let isBig = isNumber(first), piece = rest.prefix { isNumber($0) == isBig }
+            result.appendInterpolation(style(Text(String(piece)), isBig))
+            rest = rest[piece.endIndex...]
+        }
+        return Text(LocalizedStringKey(stringInterpolation: result))
     }
 }
 
