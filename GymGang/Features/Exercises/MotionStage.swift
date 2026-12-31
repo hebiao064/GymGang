@@ -209,7 +209,7 @@ final class MotionStage: NSObject {
     /// 有格子要动就开始，没有就停
     fileprivate func update() {
         let wanting = isInFront && budget.fps > 0 ? tiles.allObjects.filter(\.isOn) : []
-        let runs = wanting.contains { !$0.isCovered }
+        let runs = !uncovered(wanting).isEmpty
         if runs, link == nil {
             let link = CADisplayLink(target: self, selector: #selector(tick))
             self.link = link
@@ -222,6 +222,16 @@ final class MotionStage: NSObject {
             if wanting.isEmpty { renderers.removeAllObjects() }   // 离开了，内存都还回去
         }
         watch(!runs && !wanting.isEmpty)
+    }
+
+    /// 没被弹窗盖住的。同一页的格子一起被盖住，每页只问一次：被盖住时主线程每忙完一轮都要问，几十格逐个问就慢了
+    private func uncovered(_ tiles: [MotionTileView]) -> [MotionTileView] {
+        var known: [ObjectIdentifier?: Bool] = [:]
+        return tiles.filter { tile in
+            let page = tile.page.map(ObjectIdentifier.init), isCovered = known[page] ?? tile.isCovered
+            known[page] = isCovered
+            return !isCovered
+        }
     }
 
     private func setRate() {
@@ -248,7 +258,7 @@ final class MotionStage: NSObject {
         present(now)
         spare.removeAll { now - $0.freed > 0.5 }   // 停下来的格子多了，用不着这么多
 
-        let open = tiles.allObjects.filter { $0.isOn && !$0.isCovered }
+        let open = uncovered(tiles.allObjects.filter(\.isOn))
         guard !open.isEmpty else { return update() }
         let scrolling = Set(Set(open.compactMap(\.scroll)).filter { isFast($0, seconds) })
         var ready: [MotionTileView] = []
@@ -357,7 +367,7 @@ final class MotionTileView: UIView {
     private(set) var surface: MotionSurface?
     private(set) var shown: Frame?
     private(set) weak var scroll: UIScrollView?
-    private weak var page: UIViewController?
+    fileprivate private(set) weak var page: UIViewController?
 
     init(stage: MotionStage? = nil) {
         self.stage = stage ?? .shared
