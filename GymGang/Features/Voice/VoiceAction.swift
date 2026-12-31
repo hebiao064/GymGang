@@ -10,7 +10,7 @@ enum VoiceAction {
     case logNew(SpokenSetParser.Result, Exercise)
     /// 改刚做完的那一组
     case correct(SetValues, SetEntry)
-    /// plan 为空时按上次的成绩排，组数和手动加一样
+    /// plan 为空时按上次的成绩排，组数和手动加一样；有氧没说几组就是一次
     case add(Exercise, plan: [SetValues], startsNow: Bool, isGuess: Bool)
     case addSets(Int, WorkoutEntry)
     /// 「加一组热身」：插在接下来的正式组前面。说了重量、次数就带上
@@ -217,7 +217,7 @@ struct VoiceActionRunner {
             }
 
         case .add(let exercise, let plan, _, _):
-            let entry = WorkoutService.add(exercise, to: workout, sets: plan.isEmpty ? nil : plan.count, in: context)
+            let entry = WorkoutService.add(exercise, to: workout, sets: !plan.isEmpty ? plan.count : exercise.mode == .cardio ? 1 : nil, in: context)
             for (set, values) in zip(entry.sortedSets, plan) { set.values = values }
             try? context.save()
             return .init(note: note, entry: entry) { .init(removeUnlessUsed(rebuilt[entry])) }

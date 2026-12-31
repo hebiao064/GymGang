@@ -325,6 +325,26 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(workout.sortedEntries[1].sortedSets.map(\.reps), [10, 10, 6])
     }
 
+    /// 有氧没说几组就是一次；计时的和力量的照旧
+    func testCardioIsOneSetUnlessSaid() async throws {
+        func added(_ said: String, _ reply: String) async throws -> [String] {
+            let workout = try workout("bench_press")
+            defer { context.delete(workout) }
+            _ = try await say(said, reply)
+            return try XCTUnwrap(workout.sortedEntries.last).sortedSets.map { "\($0.durationSeconds)秒 \($0.reps)" }
+        }
+        let run = try await added("加个跑步，20 分钟", #"[{"do":"add","exercise":"跑步机跑步","sets":[{"seconds":1200}]}]"#)
+        XCTAssertEqual(run, ["1200秒 0"])
+        let plain = try await added("加个跑步", #"[{"do":"add","exercise":"跑步机跑步"}]"#)
+        XCTAssertEqual(plain.count, 1)
+        let intervals = try await added("加个跑步，3 组，每组 5 分钟", #"[{"do":"add","exercise":"跑步机跑步","sets":[{"seconds":300}],"number":3}]"#)
+        XCTAssertEqual(intervals, Array(repeating: "300秒 0", count: 3))
+        let plank = try await added("加个平板支撑，一分钟", #"[{"do":"add","exercise":"平板支撑","sets":[{"seconds":60}]}]"#)
+        XCTAssertEqual(plank, Array(repeating: "60秒 0", count: 3))
+        let squat = try await added("加个深蹲", #"[{"do":"add","exercise":"杠铃深蹲"}]"#)
+        XCTAssertEqual(squat.count, 3)
+    }
+
     /// 重量没说时用前一组的，磅和每边都由 App 换算
     func testFillsInValues() async throws {
         let workout = try workout("bench_press")
