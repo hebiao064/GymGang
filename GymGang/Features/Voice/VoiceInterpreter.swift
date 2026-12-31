@@ -432,7 +432,8 @@ struct VoiceInterpreter {
         if result.sets.count == 1, SpokenSetParser.setCount(text) == nil { result.sets = Array(repeating: result.sets[0], count: defaultSets(exercise)) }
         return result.sets
     }
-    func defaultSets(_ exercise: Exercise) -> Int { workout.map { WorkoutService.defaultSets(for: exercise, in: $0) } ?? 3 }
+    /// 没说几组时。「加个跑步，20 分钟」说的是一次，不是三个 20 分钟
+    func defaultSets(_ exercise: Exercise) -> Int { exercise.mode == .cardio ? 1 : workout.map { WorkoutService.defaultSets(for: exercise, in: $0) } ?? 3 }
 
     static func context(for exercise: Exercise) -> SpokenSetParser.Context {
         let last = WorkoutService.lastSets(exercise).first?.values

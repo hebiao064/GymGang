@@ -307,6 +307,7 @@ enum WorkoutService {
                          supersetID: entry.supersetID, last: lastSets(exercise), to: workout, in: context)
         // 先保存新记录让标识固定下来，再删旧的；删除留给自动保存，免得正在移除的行读到失效的对象
         try? context.save()
+        WatchBridge.shared.mirror.replaced(pending, by: new, in: workout)
         var order = workout.sortedEntries.filter { $0 !== new }
         order.insert(new, at: (order.firstIndex { $0 === entry } ?? order.count - 1) + 1)
         if pending.count == sets.count {

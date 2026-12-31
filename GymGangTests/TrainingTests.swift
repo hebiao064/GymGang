@@ -303,6 +303,50 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(minutes(), [15, 22, 60])
     }
 
+    /// 编辑页开着的时候，手表上没送到的组正好补进来：保存后还在，自己删掉的照删
+    func testDraftKeepsSetsThatArrivedWhileEditing() throws {
+        let workout = try finished("推日", daysAgo: 1, [("bench_press", [(60, 8), (60, 7)]), ("squat", [(100, 5), (100, 4)]), ("deadlift", [(120, 3)])])
+        let mirror = LiveWorkoutMirror(defaults: UserDefaults(suiteName: "draft-late-sets")!)
+        defer { UserDefaults().removePersistentDomain(forName: "draft-late-sets") }
+        func arrive(_ reps: Int, _ key: String) {
+            let set = WatchSet(id: "\(key)-\(reps)", values: WatchValues(weightKg: 50, reps: reps), isDone: true, doneAt: workout.endedAt)
+            mirror.apply(WatchEdit(workoutID: workout.id, at: Date(), action: .update(set, exercise: key)), to: workout, in: context)
+        }
+        func result() throws -> [String] {
+            try context.save()
+            let saved = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<Workout>()).first { $0.id == workout.id })
+            XCTAssertEqual(saved.sortedEntries.map(\.order), Array(0..<saved.sortedEntries.count))
+            for e in saved.sortedEntries { XCTAssertEqual(e.sortedSets.map(\.order), Array(0..<e.sortedSets.count)) }
+            for set in saved.completedSets { XCTAssertTrue((saved.startedAt...saved.endedAt!).contains(set.completedAt!), "完成时间要落在这次训练里") }
+            return saved.sortedEntries.map { e in "\(e.exercise?.refKey ?? "") " + e.sortedSets.map { "\($0.reps)" }.joined(separator: " ") }
+        }
+        var draft = WorkoutDraft(workout)
+        let opened = draft
+        arrive(9, "bench_press")
+        arrive(12, "leg_curl")
+        XCTAssertEqual(draft, opened, "没有改动，退出时不用问")
+        // 删掉卧推第二组和整个硬拉，再把训练挪早一天
+        draft.removeSet(draft.entries[0].sets[1].id, from: draft.entries[0].id)
+        draft.entries.removeAll { $0.source?.exercise?.refKey == "deadlift" }
+        draft.moveStart(to: draft.startedAt.addingTimeInterval(-86400))
+        draft.apply(to: workout, in: context)
+        XCTAssertEqual(try result(), ["bench_press 8 9", "squat 5 4", "leg_curl 12"])
+
+        // 删掉的动作里正好补进一组：只留补进来的
+        draft = WorkoutDraft(workout)
+        draft.entries.removeAll { $0.source?.exercise?.refKey == "squat" }
+        arrive(6, "squat")
+        draft.apply(to: workout, in: context)
+        XCTAssertEqual(try result(), ["bench_press 8 9", "leg_curl 12", "squat 6"])
+
+        // 再打开一次，补进来的也能删
+        draft = WorkoutDraft(workout)
+        draft.entries.removeLast(2)
+        draft.removeSet(draft.entries[0].sets[1].id, from: draft.entries[0].id)
+        draft.apply(to: workout, in: context)
+        XCTAssertEqual(try result(), ["bench_press 8"])
+    }
+
     func testDraftAddDropsOldRPE() throws {
         let workout = try finished("推日", daysAgo: 1, [("bench_press", [(60, 8)])])
         var draft = WorkoutDraft(workout)

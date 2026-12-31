@@ -307,6 +307,85 @@ final class CloudVoiceTests: XCTestCase {
         }
     }
 
+    /// 纠错时点了名，但这场没练这个动作：问清楚，不能去改刚做完的那一组
+    func testCorrectingAnExerciseNotInThisWorkout() async throws {
+        let workout = try workout("bench_press", "db_fly")
+        for (i, set) in workout.sortedEntries.flatMap(\.sortedSets).enumerated() where i != 2 { (set.isCompleted, set.completedAt) = (true, Date(timeIntervalSinceNow: Double(i) - 60)) }
+        try context.save()
+        let before = state(workout)
+        cloud.replies = [.success(#"[{"do":"correct","exercise":"杠铃深蹲","sets":[{"weight":100,"unit":"kg","reps":5}]}]"#)]
+        let got = await failure { _ = try await logger.handle("刚才深蹲其实是 100 公斤 5 个") }
+        XCTAssertEqual(got, "问：这次训练里没有杠铃深蹲，你说的是哪个动作？")
+        XCTAssertEqual(state(workout), before)
+        logger.dismiss()
+        // 点名练过的，改它最近做完的一组；没点名的，改整场最近做完的一组
+        _ = try await say("刚才卧推其实是 100 公斤 5 个", #"[{"do":"correct","exercise":"杠铃卧推","sets":[{"weight":100,"unit":"kg","reps":5}]}]"#)
+        XCTAssertEqual(workout.sortedEntries[0].sortedSets.map(\.reps), [10, 5, 10])
+        _ = try await say("刚才那组其实是 6 个", #"[{"do":"correct","sets":[{"reps":6}]}]"#)
+        XCTAssertEqual(workout.sortedEntries[1].sortedSets.map(\.reps), [10, 10, 6])
+    }
+
+    /// 有氧没说几组就是一次；计时的和力量的照旧
+    func testCardioIsOneSetUnlessSaid() async throws {
+        func added(_ said: String, _ reply: String) async throws -> [String] {
+            let workout = try workout("bench_press")
+            defer { context.delete(workout) }
+            _ = try await say(said, reply)
+            return try XCTUnwrap(workout.sortedEntries.last).sortedSets.map { "\($0.durationSeconds)秒 \($0.reps)" }
+        }
+        let run = try await added("加个跑步，20 分钟", #"[{"do":"add","exercise":"跑步机跑步","sets":[{"seconds":1200}]}]"#)
+        XCTAssertEqual(run, ["1200秒 0"])
+        let plain = try await added("加个跑步", #"[{"do":"add","exercise":"跑步机跑步"}]"#)
+        XCTAssertEqual(plain.count, 1)
+        let intervals = try await added("加个跑步，3 组，每组 5 分钟", #"[{"do":"add","exercise":"跑步机跑步","sets":[{"seconds":300}],"number":3}]"#)
+        XCTAssertEqual(intervals, Array(repeating: "300秒 0", count: 3))
+        let plank = try await added("加个平板支撑，一分钟", #"[{"do":"add","exercise":"平板支撑","sets":[{"seconds":60}]}]"#)
+        XCTAssertEqual(plank, Array(repeating: "60秒 0", count: 3))
+        let squat = try await added("加个深蹲", #"[{"do":"add","exercise":"杠铃深蹲"}]"#)
+        XCTAssertEqual(squat.count, 3)
+    }
+
+    /// 删掉或换掉动作后换了单位再撤销：没做的组换成杠上装得出来的重量，和别的没做的组一样；做完的不动
+    func testUndoAfterSwitchingUnits() async throws {
+        for (said, reply) in [("卧推不做了", #"[{"do":"remove","exercise":"杠铃卧推"}]"#), ("卧推换成俯卧撑", #"[{"do":"replace","exercise":"杠铃卧推","to":"俯卧撑"}]"#)] {
+            UserDefaults.standard.set(WeightUnit.kg.rawValue, forKey: Pref.unit)
+            let workout = try workout("bench_press", "squat")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            _ = try await say(said, reply)
+            UserDefaults.standard.set(WeightUnit.lb.rawValue, forKey: Pref.unit)
+            TrainingFlow.convertPending(in: workout, from: .kg, to: .lb)
+            logger.undo()
+            func pounds(_ i: Int) -> [Double] { workout.sortedEntries[i].sortedSets.map { (WeightUnit.lb.fromKg($0.weightKg) * 100).rounded() / 100 } }
+            XCTAssertEqual(pounds(0), [132.28, 135, 135], said)
+            XCTAssertEqual(pounds(1), [135, 135, 135], said)
+            context.delete(workout)
+        }
+    }
+
+    /// 「再加一组」做完了才撤销：那组留着，要说清楚；只做了一部分的撤掉没做的
+    func testUndoAddedSetsAlreadyDone() async throws {
+        let workout = try workout("bench_press"), add = #"[{"do":"addSets","exercise":"杠铃卧推","number":2}]"#
+        func sets() -> [SetEntry] { workout.sortedEntries[0].sortedSets }
+        func finish(_ range: Range<Int>) { for set in sets()[range] { (set.isCompleted, set.completedAt) = (true, Date()) } }
+        _ = try await say("卧推再加两组", add)
+        logger.undo()
+        XCTAssertEqual(sets().count, 3)
+        XCTAssertTrue(logger.isQuiet, "都撤掉了，不用多说")
+
+        _ = try await say("卧推再加两组", add)
+        finish(0..<4)
+        logger.undo()
+        XCTAssertEqual(sets().count, 4)
+        XCTAssertFalse(logger.isQuiet, "有一组做完了，留着没动，要告诉用户")
+        logger.dismiss()
+
+        _ = try await say("卧推再加两组", add)
+        finish(0..<6)
+        logger.undo()
+        XCTAssertEqual(sets().count, 6)
+        XCTAssertFalse(logger.isQuiet)
+    }
+
     /// 重量没说时用前一组的，磅和每边都由 App 换算
     func testFillsInValues() async throws {
         let workout = try workout("bench_press")
@@ -504,6 +583,63 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(try move("周五", "周一")?.warnings.count, 2)
         XCTAssertThrowsError(try move("周四", "周五"))
         XCTAssertThrowsError(try move("周五", "周五"))
+    }
+
+    /// 一句话里对调、倒三步、连着往后挪：先挪原来就在那天的。提醒按全部挪完的样子写
+    func testSwapsDays() throws {
+        let workout = try workout("bench_press")
+        // 2026-12-30 是周三。下周一开始，每个训练日各两周
+        let wednesday = try XCTUnwrap(Calendar.training.date(from: DateComponents(year: 2026, month: 12, day: 30)))
+        let names = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        func result(_ plan: [String: String], _ moves: (String, String)...) throws -> (days: [String: String], warnings: [String]) {
+            let program = Program(name: "p", startDate: wednesday, weeks: 2)
+            context.insert(program)
+            defer { context.delete(program) }
+            for week in 0..<2 {
+                for (i, name) in names.enumerated() {
+                    guard let title = plan[name] else { continue }
+                    let day = ProgramDay(order: week * 7 + i, week: week + 1, title: title, date: Calendar.training.day(wednesday, offset: 5 + week * 7 + i), items: [PlannedExercise("squat", 5, 5)])
+                    context.insert(day)
+                    day.program = program
+                }
+            }
+            var editor = PlanEditor(program, resolver: resolver(workout), today: wednesday)
+            for (from, to) in moves { try editor.apply(command(.planMoveDay, to: to, day: from)) }
+            let change = try XCTUnwrap(editor.change)
+            XCTAssertNotNil(change.apply(in: context))
+            var days: [String: String] = [:]
+            for day in program.sortedDays.sorted(by: { ($0.date, $0.title) < ($1.date, $1.title) }) {
+                let offset = try XCTUnwrap(Calendar.training.dateComponents([.day], from: wednesday, to: day.date).day) - 5
+                XCTAssertEqual(offset / 7, day.week - 1, "不能挪到别的周去")
+                if day.week == 1 { days[names[offset % 7], default: ""] += day.title }
+            }
+            return (days, change.warnings)
+        }
+        // 对调
+        var got = try result(["周二": "A", "周四": "B"], ("周二", "周四"), ("周四", "周二"))
+        XCTAssertEqual(got.days, ["周二": "B", "周四": "A"])
+        XCTAssertEqual(got.warnings, [], "最后没有撞在一天的，不用提醒")
+        // 三个轮换
+        got = try result(["周一": "A", "周三": "B", "周五": "C"], ("周一", "周三"), ("周三", "周五"), ("周五", "周一"))
+        XCTAssertEqual(got.days, ["周一": "C", "周三": "A", "周五": "B"])
+        XCTAssertEqual(got.warnings, [])
+        // 借一天空的，倒三步
+        got = try result(["周二": "A", "周四": "B"], ("周二", "周三"), ("周四", "周二"), ("周三", "周四"))
+        XCTAssertEqual(got.days, ["周二": "B", "周四": "A"])
+        XCTAssertEqual(got.warnings, [])
+        // 连着往后挪
+        got = try result(["周二": "A", "周三": "B"], ("周二", "周三"), ("周三", "周四"))
+        XCTAssertEqual(got.days, ["周三": "A", "周四": "B"])
+        XCTAssertEqual(got.warnings, [])
+        // 真的撞在一天：说的是那一天
+        got = try result(["周二": "A", "周三": "B", "周四": "C"], ("周二", "周四"), ("周四", "周三"))
+        XCTAssertEqual(got.days, ["周三": "BC", "周四": "A"])
+        XCTAssertEqual(got.warnings.count, 1)
+        XCTAssertTrue(got.warnings[0].contains("周三"), got.warnings[0])
+        got = try result(["周二": "A", "周四": "B"], ("周二", "周六"), ("周四", "周六"))
+        XCTAssertEqual(got.days, ["周六": "AB"])
+        XCTAssertEqual(got.warnings.count, 1)
+        XCTAssertTrue(got.warnings[0].contains("周六"), got.warnings[0])
     }
 
     /// 计划里已经有的动作说「加一组」：在原来的组数上加，别的不变

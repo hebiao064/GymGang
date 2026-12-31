@@ -1119,6 +1119,7 @@
 "没能为当前数据留一份备份，已停止替换，现有数据没有变化。请检查手机的剩余空间。" = "Couldn’t make a backup of your current data, so the replacement was stopped. Your existing data hasn’t changed. Check the free space on your iPhone.";
 "没能删除这份备份。" = "Couldn’t delete this backup.";
 "没能在这台手机上保存登录状态，请再试一次。" = "Couldn’t save your sign-in on this iPhone. Try again.";
+"读不出上次同步到哪里了，先停下没有同步，手机里的数据没有动。退出登录再登录一次，就会重新合并。" = "Couldn’t read where the last sync left off, so syncing has stopped. Nothing on this iPhone has changed. Sign out and sign in again to merge from scratch.";
 "没能存入相册，请重试。" = "Couldn’t save to Photos. Try again.";
 "没能打开手表 App" = "Couldn’t open the watch app";
 "没能确认你的身份，请再试一次。" = "Couldn’t verify your identity. Try again.";
@@ -2038,7 +2039,7 @@
 "这个动作每周的安排不一样，每次都在原来的组数上加。" = "This exercise varies from week to week. The extra sets go on top of what each week already has.";
 "从星期几挪到星期几？" = "Move it from which day to which day?";
 "这周的已经来不及挪，从下周开始。" = "It’s too late to move this week’s, so it starts next week.";
-"%@原来也有训练，那天会有两次。" = "%@ already has a workout, so there will be two that day.";
+"%@会有两次训练。" = "There will be two workouts on %@.";
 "是星期几？" = "Which day of the week?";
 "没有改动：「%@」" = "Nothing to change: “%@”";
 "用语音改长期计划，要先到「我的 → 语音」选 Claude 或 GPT" = "To change your plan by voice, choose Claude or GPT in Profile → Voice first";

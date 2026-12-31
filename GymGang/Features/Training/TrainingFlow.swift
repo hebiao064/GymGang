@@ -130,12 +130,15 @@ enum TrainingFlow {
     static func convertPending(in workout: Workout, from old: WeightUnit, to new: WeightUnit) {
         guard (old == .lb) != (new == .lb) else { return }
         conversions += 1
-        for entry in workout.entries ?? [] where entry.mode.usesReps {
-            for set in entry.sets ?? [] where !set.isCompleted && set.weightKg > 0 {
-                set.weightKg = loadable(set.weightKg, from: old, to: new, isBarbell: entry.exercise?.equipment == .barbell)
-            }
+        for entry in workout.entries ?? [] {
+            for set in entry.sets ?? [] where !set.isCompleted && set.weightKg > 0 { set.weightKg = converted(set.weightKg, entry.exercise, entry.mode, from: old, to: new) }
         }
         try? workout.modelContext?.save()
+    }
+    /// 没做的一组换单位后是多少 kg
+    static func converted(_ kg: Double, _ exercise: Exercise?, _ mode: TrackingMode, from old: WeightUnit, to new: WeightUnit) -> Double {
+        guard (old == .lb) != (new == .lb), mode.usesReps, kg > 0 else { return kg }
+        return loadable(kg, from: old, to: new, isBarbell: exercise?.equipment == .barbell)
     }
     nonisolated static func loadable(_ kg: Double, from old: WeightUnit, to new: WeightUnit, isBarbell: Bool) -> Double {
         let (from, to): (WeightUnit, WeightUnit) = (old == .lb ? .lb : .kg, new == .lb ? .lb : .kg)

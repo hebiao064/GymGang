@@ -75,7 +75,7 @@ struct PlanEditor {
             let old = day.items, new = items[day.id] ?? old, date = dates[day.id] ?? day.date
             return old == new && date == day.date ? nil : .init(day: day, oldItems: old, newItems: new, oldDate: day.date, newDate: date)
         }
-        return edits.isEmpty ? nil : PlanChange(program: program.displayName, rows: rows, warnings: warnings, edits: edits)
+        return edits.isEmpty ? nil : PlanChange(program: program.displayName, rows: rows, warnings: warnings + crowded, edits: edits)
     }
 
     mutating func apply(_ command: CloudCommand) throws {
@@ -136,16 +136,21 @@ struct PlanEditor {
 
     private mutating func move(_ command: CloudCommand) throws {
         guard let from = try weekday(command.day), let to = try weekday(command.to), from != to else { throw VoiceQuestion(text: tr("从星期几挪到星期几？")) }
-        let on = days.filter { weekday(of: $0) == from }
+        // 「周二和周四对调」分两步：第二步挪的是原来就在周四的，不是刚挪过来的。都挪过了才算借来放一下的那次
+        let here = days.filter { weekday(of: $0) == from }, still = here.filter { dates[$0.id] == $0.date }, on = still.isEmpty ? here : still
         // 一周从周一开始算
         let delta = (to + 5) % 7 - (from + 5) % 7
         let moved = on.filter { PlanSchedule.shift(dates[$0.id]!, days: delta) >= today }
         guard !moved.isEmpty else { throw VoiceError.message(tr("计划里没有以后的\(WeekdayText.short(from))了")) }
-        let rest = Set(days.filter { day in !moved.contains { $0 === day } }.compactMap { dates[$0.id] })
         for day in moved { dates[day.id] = PlanSchedule.shift(dates[day.id]!, days: delta) }
         if moved.count < on.count { warnings.append(tr("这周的已经来不及挪，从下周开始。")) }
-        if moved.contains(where: { rest.contains(dates[$0.id]!) }) { warnings.append(tr("\(WeekdayText.short(to))原来也有训练，那天会有两次。")) }
         rows.append(.init(day: names(moved), before: WeekdayText.short(from), after: WeekdayText.short(to)))
+    }
+
+    /// 全部挪完以后，原来不在一起的训练凑到了同一天
+    private var crowded: [String] {
+        let together = Dictionary(grouping: days) { dates[$0.id] ?? $0.date }.values.filter { Set($0.map(\.date)).count > 1 }
+        return Set(together.map { weekday(of: $0[0]) }).sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.map { tr("\(WeekdayText.short($0))会有两次训练。") }
     }
 
     private mutating func edit(_ days: [ProgramDay], _ exercise: Exercise, _ change: (PlannedExercise) -> PlannedExercise) {

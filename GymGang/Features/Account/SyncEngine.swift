@@ -47,6 +47,9 @@ struct SyncState: Codable, Equatable, Sendable {
         var at: Int64
         /// 云端恢复过旧备份，要重新核对这一条还在不在、新不新
         var isStale = false
+        /// 没登录时从备份里恢复出来的，hash 是刚恢复时的内容，at 算最早。没再动过就以云端为准。
+        /// 这里再加内容也要能为空，见下面的 init(from:)
+        var isRestored: Bool?
     }
     struct Pending: Codable, Equatable, Sendable { var hash: String, at: Int64 }
     struct Draft: Codable, Equatable, Sendable { var body: String, at: Int64 }
@@ -60,7 +63,7 @@ struct SyncState: Codable, Equatable, Sendable {
     var marks: [String: Mark] = [:]
     /// 还没传上去的改动是什么时候发现的，两台设备改了同一条时用来比先后
     var pending: [String: Pending] = [:]
-    /// 计划和设置上次同步时的内容。两边都改过时，靠它分清各自改了哪一部分
+    /// 计划、模板和设置上次同步时的内容。两边都改过时，靠它分清各自改了哪一部分
     var bases: [String: String] = [:]
     var photoHashes: [String: String] = [:]
     var lastSyncedAt: Date?
@@ -73,14 +76,25 @@ struct SyncState: Codable, Equatable, Sendable {
     var isBackedUp = false
     /// 其他设备上没练完的训练，不写进数据库，等用户决定要不要接着练
     var drafts: [String: Draft] = [:]
-    /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的。
-    /// 以后再加内容也要能为空，否则升级后旧进度整份读不出来
+    /// 写这份进度的版本，会在没登录时替换数据的同时清掉进度。更早的版本不会，读出来是空的
     var tracksReplace: Bool?
+    /// 上次没登录时恢复备份是什么时候
+    var restoredAt: Int64?
 
     var optional: Set<SyncKind> { Set(grants.keys.compactMap(SyncKind.init)) }
 
     /// 从头合并，保留已算过的照片 hash
     mutating func restart() { self = SyncState(userID: userID, photoHashes: photoHashes) }
+    /// 没登录时恢复了备份，这些是刚写好的样子。没有写进版本号，登录后会和云端逐条核对
+    mutating func restored(_ records: [SyncRecord], now: Date = Date()) {
+        for record in records where ![.prefs, .draft].contains(record.key.kind) && !SyncKind.retired.contains(record.key.kind) {
+            let text = record.key.text
+            marks[text] = .init(rev: 0, hash: record.hash, at: 0, isStale: true, isRestored: true)
+            pending[text] = nil
+            if SyncEngine.merged.contains(record.key.kind) { bases[text] = record.body }
+        }
+        restoredAt = Int64(now.timeIntervalSince1970 * 1000)
+    }
     /// 云端恢复过旧备份：全部重新核对，比云端新的补传上去
     mutating func recheckAll() {
         for text in marks.keys { (marks[text]!.rev, marks[text]!.isStale) = (0, true) }
@@ -98,6 +112,23 @@ struct SyncState: Codable, Equatable, Sendable {
     mutating func dropDraft(_ id: String) {
         drafts[id] = nil
         marks["\(SyncKind.draft.rawValue)/\(id)"]?.hash = "dropped"
+    }
+}
+
+extension SyncState {
+    /// 旧版本写的文件没有后来加的内容，缺的按空的算，不能整份读不出来。
+    /// 有这一项但读不懂的照样报错：当成空的，就会忘了同步到哪里，用云端的旧内容盖掉这台手机上改过的
+    init(from decoder: any Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        func read<T: Decodable>(_ key: CodingKeys, _ old: T) throws -> T { try values.decodeIfPresent(T.self, forKey: key) ?? old }
+        (userID, storeID, instance) = (try read(.userID, userID), try read(.storeID, storeID), try read(.instance, instance))
+        (cursor, grants, marks) = (try read(.cursor, cursor), try read(.grants, grants), try read(.marks, marks))
+        (pending, bases, photoHashes) = (try read(.pending, pending), try read(.bases, bases), try read(.photoHashes, photoHashes))
+        (lastSyncedAt, checkedAt) = (try read(.lastSyncedAt, lastSyncedAt), try read(.checkedAt, checkedAt))
+        (skipped, appVersion) = (try read(.skipped, skipped), try read(.appVersion, appVersion))
+        (isBackedUp, drafts) = (try read(.isBackedUp, isBackedUp), try read(.drafts, drafts))
+        (tracksReplace, restoredAt) = (try read(.tracksReplace, tracksReplace), try read(.restoredAt, restoredAt))
     }
 }
 
@@ -123,6 +154,8 @@ struct SyncEngine: Sendable {
     /// 正在把收到的内容写进界面用的上下文，这时的保存不是用户操作
     @MainActor static private(set) var isWriting = false
 
+    /// 一条里有好几样东西、两台都可能改到的，逐项合并
+    static let merged: Set<SyncKind> = [.program, .routine]
     private static let batch = 200, batchBytes = 4_000_000, imageBatch = 500, checkInterval: TimeInterval = 7 * 86400
 
     /// receives 为 false 时只上传：正在训练时不改动本机数据
@@ -140,6 +173,8 @@ struct SyncEngine: Sendable {
         }
         var result = SyncResult(), preferences = preferences
         var local = try snapshot(&state, preferences)
+        // 旧版本没记模板上次同步时的样子。没动过的，现在的就是
+        for (key, record) in local.records where key.kind == .routine && state.bases[key.text] == nil && state.marks[key.text]?.hash == record.hash { state.bases[key.text] = record.body }
         note(local, &state)
         save(state)
 
@@ -327,7 +362,7 @@ struct SyncEngine: Sendable {
             let text = key.text
             let (mark, outcome) = Self.merge(key, remote, state, now: time, images: images, writer)
             result.marks[text] = mark
-            if key.kind == .program, outcome != .unreadable { result.bases.updateValue(remote.body, forKey: text) }
+            if Self.merged.contains(key.kind), outcome != .unreadable { result.bases.updateValue(remote.body, forKey: text) }
             if outcome == .written || outcome == .incomplete {
                 result.received += 1
                 result.keys.insert(key)
@@ -353,21 +388,25 @@ struct SyncEngine: Sendable {
         let changedHere = localHash != (mark?.hash ?? "")
 
         // 云端恢复成了旧备份，本机这份更新
-        let isOlder = mark.map { $0.isStale && $0.at > remote.at } ?? false
+        let isOlder = mark.map { $0.isStale && $0.at > remote.at } ?? false, isRestored = mark?.isRestored == true
         guard let body = remote.body else {
+            // 用备份找回来的也留着。内置动作删掉的只是收藏、备注这些设置，照云端的
+            let isFound = isRestored && UUID(uuidString: key.id) != nil
             // 那边删了、这边改过（或从没同步过）：保留，稍后传回去
-            if local == nil || changedHere || isOlder { return (done(""), .kept) }
+            if local == nil || changedHere || isOlder || isFound { return (done(""), .kept) }
             writer.remove(key)
             return (done(writer.current(key)?.hash ?? ""), .written)
         }
         let remoteHash = SyncCoding.sha(Data(body.utf8))
+        // 恢复备份以后删的，云端那份更早就有了：删掉算数
+        if local == nil, isRestored, remote.at <= state.restoredAt ?? 0 { return (done(remoteHash), .kept) }
         if local?.body == body { return (done(localHash), .kept) }
         if local != nil, isOlder, !changedHere { return (done(remoteHash), .kept) }
         // 两边都改过，留后改的；这边删了、那边改过，恢复那边的
         let isFirst = mark == nil && local != nil, bothChanged = mark != nil && changedHere && local != nil
         let isNewerHere = bothChanged && (pending?.hash == localHash ? pending!.at : now) > remote.at
         var merged = body
-        if isFirst || bothChanged, key.kind == .program, let mine = local?.body, let both = ProgramMerge.merge(base: isOlder ? nil : state.bases[key.text], mine: mine, theirs: body, isMineNewer: isNewerHere) {
+        if isFirst || bothChanged, let mine = local?.body, let both = combined(key.kind, base: isOlder ? nil : state.bases[key.text], mine: mine, theirs: body, isMineNewer: isNewerHere) {
             merged = both
         } else if isNewerHere {
             return (done(remoteHash), .kept)
@@ -378,6 +417,14 @@ struct SyncEngine: Sendable {
         }
         // 合并后可能比云端多出内容，记云端的 hash，稍后会把合并结果传上去
         return (done(isFirst || merged != body ? remoteHash : writer.current(key)?.hash ?? ""), isComplete ? .written : .incomplete)
+    }
+
+    private static func combined(_ kind: SyncKind, base: String?, mine: String, theirs: String, isMineNewer: Bool) -> String? {
+        switch kind {
+        case .program: ProgramMerge.merge(base: base, mine: mine, theirs: theirs, isMineNewer: isMineNewer)
+        case .routine: RoutineMerge.merge(base: base, mine: mine, theirs: theirs, isMineNewer: isMineNewer)
+        default: nil
+        }
     }
 
     /// 逐项比较：只有一边改过的取改过的，两边都改了同一项时取后改的
@@ -451,7 +498,7 @@ struct SyncEngine: Sendable {
                 if outcome.status == "ok", let rev = outcome.rev {
                     state.marks[text] = .init(rev: rev, hash: record?.hash ?? "", at: at)
                     state.pending[text] = nil
-                    if record == nil || [.program, .prefs].contains(record!.key.kind) { state.bases[text] = record?.body }
+                    if record == nil || record!.key.kind == .prefs || Self.merged.contains(record!.key.kind) { state.bases[text] = record?.body }
                     if outcome.kind != SyncKind.draft.rawValue { result.sent += 1 }
                 } else if let current = outcome.record, outcome.kind == SyncKind.draft.rawValue {
                     state.receiveDraft(.init(kind: outcome.kind, id: outcome.id, rev: current.rev, at: current.at, body: current.body))
@@ -522,6 +569,69 @@ enum ProgramMerge {
     }
 }
 private extension BackupFile.ProgramRow { var dayIDs: [UUID] { days.map(\.id) } }
+
+/// 复制、拖动一个模板，后面的模板顺序都会变；休息时间一次性换过，每个动作也都变了。
+/// 整份比先后的话，会盖掉另一台刚加的动作
+enum RoutineMerge {
+    private typealias Row = BackupFile.RoutineRow
+    private typealias Item = BackupFile.RoutineItemRow
+
+    /// base 是上次同步时的样子。逐项比较，只有一边改过的取改过的，两边都改了的取后改的。
+    /// 没有 base 分不清各自改了什么，返回空，整份取后改的
+    static func merge(base: String?, mine: String, theirs: String, isMineNewer: Bool) -> String? {
+        func read(_ body: String) -> Row? { SyncCoding.decode(SyncBody<Row>.self, body)?.row }
+        guard let base = base.flatMap(read), let mine = read(mine), let theirs = read(theirs) else { return nil }
+        func pick<V: Equatable>(_ m: V, _ t: V, _ old: V?) -> V { m == t || old == m ? t : old == t || isMineNewer ? m : t }
+
+        // 同一个动作可能排了两次，按第几次出现来对
+        func keyed(_ row: Row) -> (order: [String], items: [String: Item]) {
+            var count: [String: Int] = [:], order: [String] = [], items: [String: Item] = [:]
+            for var item in row.items {
+                let name = item.exercise ?? "", key = "\(name)#\(count[name, default: 0])"
+                count[name, default: 0] += 1
+                item.order = 0
+                order.append(key)
+                items[key] = item
+            }
+            return (order, items)
+        }
+        /// 组数、重量和次数算一项
+        func sets(_ item: Item) -> Item {
+            var item = item
+            (item.restSeconds, item.note, item.supersetID) = (0, "", "")
+            return item
+        }
+        let (m, t, old) = (keyed(mine), keyed(theirs), keyed(base))
+        func merged(_ key: String) -> Item? {
+            let before = old.items[key]
+            guard let a = m.items[key], var b = t.items[key] else {
+                // 只剩一边有：是新加的，或者那边删了、这边改过，就留着
+                let left = m.items[key] ?? t.items[key]
+                return left == before ? nil : left
+            }
+            // 旧版 App 传上来的没有每组的数，别的数没变就是没动过
+            if b.each == nil, let same = [before, a].compactMap({ $0 }).first(where: { var bare = sets($0); bare.each = nil; return bare == sets(b) }) { b.each = same.each }
+            var item = pick(sets(a), sets(b), before.map(sets))
+            (item.restSeconds, item.note, item.supersetID) = (pick(a.restSeconds, b.restSeconds, before?.restSeconds), pick(a.note, b.note, before?.note), pick(a.supersetID, b.supersetID, before?.supersetID))
+            return item
+        }
+        // 顺序照改过的那边，另一边多出来的跟在它原来的前一个后面
+        let first = pick(m.order, t.order, old.order), second = first == m.order ? t.order : m.order
+        var order = first, isLast = true
+        for (i, key) in second.enumerated().reversed() where !first.contains(key) {
+            isLast = isLast && !second[i...].contains(where: first.contains)
+            let place = isLast ? nil : second[..<i].last(where: first.contains).flatMap(order.firstIndex)
+            order.insert(key, at: isLast ? first.count : place.map { $0 + 1 } ?? 0)
+        }
+        var result = theirs
+        (result.name, result.folder, result.note) = (pick(mine.name, theirs.name, base.name), pick(mine.folder, theirs.folder, base.folder), pick(mine.note, theirs.note, base.note))
+        result.order = pick(mine.order, theirs.order, base.order)
+        result.items = order.compactMap(merged)
+        let supersets = Supersets.normalized(result.items.map(\.supersetID))
+        for i in result.items.indices { (result.items[i].order, result.items[i].supersetID) = (i, supersets[i]) }
+        return SyncRecord.make(result).body
+    }
+}
 
 private extension SyncKey {
     init?(_ text: String) {

@@ -833,6 +833,85 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(try b.all(Program.self).first?.sortedDays[2].title, "x")
     }
 
+    // MARK: - 两台都动过同一个模板
+
+    private func addRoutine(_ name: String, _ keys: [String], order: Int, to d: Device) throws {
+        let byKey = d.context.exercisesByKey(), routine = Routine(name: name)
+        routine.order = order
+        d.context.insert(routine)
+        for key in keys { RoutineService.add(try XCTUnwrap(byKey[key], key), PlannedExercise(key, sets: [PlannedSet(reps: 10, weightKg: 60), PlannedSet(reps: 8, weightKg: 70)], rest: 90), to: routine, in: d.context) }
+        try d.context.save()
+    }
+    private func routine(_ name: String, _ d: Device) throws -> Routine { try XCTUnwrap(d.context.fetch(FetchDescriptor<Routine>()).first { $0.name == name }, name) }
+    /// 按顺序列出每个模板，和里面每个动作的安排
+    private func routines(_ d: Device) throws -> [String] {
+        try ModelContext(d.container).fetch(FetchDescriptor<Routine>(sortBy: [SortDescriptor(\.order)])).map { r in
+            "\(r.name)：" + r.sortedItems.map { i in "\(i.exercise?.refKey ?? "?") \(i.planned.sets.map { "\(SetValues.number($0.weightKg))×\($0.reps)" }.joined(separator: " ")) 歇\(i.restSeconds)" }.joined(separator: "，")
+        }
+    }
+
+    /// 一台给模板乙加了动作；另一台还没拉到，只复制了甲，或拖了一下顺序。乙只是挪了位置，新加的动作要留着
+    func testReorderingKeepsWhatTheOtherPhoneAdded() async throws {
+        for path in ["直接完整同步", "先只上传", "手动排序", "刚升级"] {
+            if cloud is FakeCloud { cloud = FakeCloud() } else if path != "直接完整同步" { continue }
+            let a = try Device(), b = try Device(), keys = a.context.exercisesByKey().keys.sorted()
+            for (i, name) in ["甲", "乙"].enumerated() { try addRoutine(name, [keys[i]], order: i, to: a) }
+            try await settle(a, b)
+            if path == "刚升级" {
+                // 旧版本没记模板上次同步时的样子，升级后同步一次就补上
+                for d in [a, b] { d.state.bases = [:] }
+                for d in [a, b] { try await d.sync(cloud) }
+            }
+            a.clock += 60
+            RoutineService.add(try XCTUnwrap(a.context.exercisesByKey()[keys[5]]), PlannedExercise(keys[5], sets: [PlannedSet(reps: 12, weightKg: 20), PlannedSet(reps: 6, weightKg: 30)], rest: 45), to: try routine("乙", a), in: a.context)
+            try await a.sync(cloud)
+            b.clock += 600
+            if path == "手动排序" { for (i, name) in ["乙", "甲"].enumerated() { try routine(name, b).order = i } } else { RoutineService.duplicate(try routine("甲", b), in: b.context) }
+            if path == "先只上传" { try await b.sync(cloud, receives: false) }
+            try await b.sync(cloud)
+            try await settle(b, a)
+            let c = try Device()
+            try await c.sync(cloud)
+            let first = "\(keys[0]) 60×10 70×8 歇90", second = "乙：\(keys[1]) 60×10 70×8 歇90，\(keys[5]) 20×12 30×6 歇45"
+            let expected = path == "手动排序" ? [second, "甲：" + first] : ["甲：" + first, "甲 副本：" + first, second]
+            for d in [a, b, c] { XCTAssertEqual(try routines(d), expected, path) }
+        }
+    }
+
+    /// 两台改了同一个模板的不同地方：各留各的。改了同一处，留后改的；这边删掉的动作那边改过，就留着
+    func testRoutineEditsOnTwoPhonesCombine() async throws {
+        let a = try Device(), b = try Device(), keys = a.context.exercisesByKey().keys.sorted()
+        try addRoutine("甲", Array(keys[0..<5]), order: 0, to: a)
+        try await settle(a, b)
+        a.clock += 60
+        let mine = try routine("甲", a)
+        // 休息时间一次性换成推荐值，就是每个动作只改休息
+        for item in mine.sortedItems { item.restSeconds = 180 }
+        RoutineService.add(try XCTUnwrap(a.context.exercisesByKey()[keys[7]]), PlannedExercise(keys[7], sets: [PlannedSet(reps: 5)], rest: 60), to: mine, in: a.context)
+        try await a.sync(cloud)
+        b.clock += 600
+        let theirs = try routine("甲", b), items = theirs.sortedItems
+        theirs.name = "甲，改名"
+        items[1].take(PlannedExercise(keys[1], sets: [PlannedSet(reps: 3, weightKg: 100), PlannedSet(reps: 2, weightKg: 110)], rest: 90))
+        items[2].restSeconds = 30
+        RoutineService.move(theirs, from: [4], to: 0)
+        RoutineService.remove(items[3], from: theirs, in: b.context)
+        try await settle(b, a)
+        let plain = "60×10 70×8"
+        let expected = ["甲，改名：\(keys[4]) \(plain) 歇180，\(keys[0]) \(plain) 歇180，\(keys[1]) 100×3 110×2 歇180，\(keys[2]) \(plain) 歇30，\(keys[3]) \(plain) 歇180，\(keys[7]) 0×5 歇60"]
+        for d in [a, b] { XCTAssertEqual(try routines(d).map { $0.replacingOccurrences(of: "，\(keys[3]) \(plain) 歇180", with: "") }, expected.map { $0.replacingOccurrences(of: "，\(keys[3]) \(plain) 歇180", with: "") }) }
+        XCTAssertTrue(try routines(a)[0].contains(keys[3]), "那边改过休息，不能跟着删")
+
+        // 两边都没再改那个动作，删掉就是删掉
+        for d in [a, b] { d.clock += 6000 }
+        RoutineService.remove(try XCTUnwrap(routine("甲，改名", a).sortedItems.first { $0.exercise?.refKey == keys[0] }), from: try routine("甲，改名", a), in: a.context)
+        try await a.sync(cloud)
+        try routine("甲，改名", b).note = "备注"
+        try await settle(b, a)
+        for d in [a, b] { XCTAssertFalse(try routines(d)[0].contains(keys[0])) }
+        XCTAssertEqual(try routine("甲，改名", a).note, "备注")
+    }
+
     func testDifferentSettingsChangedOnTwoPhones() async throws {
         let a = try Device(), b = try Device()
         a.preferences = ["unit": Data("kg".utf8), "goal": Data("2000".utf8)]
@@ -1209,6 +1288,154 @@ final class SignedOutRestoreTests: XCTestCase {
         XCTAssertNil(old.tracksReplace)
     }
 
+    /// 0.2.0 写的进度，那时还没有后来加的几项
+    private func makeOldest(_ state: SyncState) throws -> Data {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        for key in ["drafts", "tracksReplace", "restoredAt"] { json.removeValue(forKey: key) }
+        return try JSONSerialization.data(withJSONObject: json)
+    }
+
+    /// 从 0.2.0 升级，离线改过的成绩还没上传：读得出进度，才知道是这边改过，不会被云端的旧成绩盖掉
+    func testUpgradingFromTheFirstFormatKeepsOfflineEdits() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        try a.addWorkout("甲", day: 0, entries: 1, sets: 1)
+        for d in [a, b, a] { try await d.sync(cloud) }
+        a.state.userID = "账号"
+        let before = a.state
+        try a.edit(SetEntry.self) { ($0.weightKg, $0.reps) = (85, 6) }
+        a.state = try JSONDecoder().decode(SyncState.self, from: makeOldest(a.state))
+        XCTAssertEqual([a.state.userID, a.state.storeID, a.state.instance, a.state.appVersion], ["账号", before.storeID, before.instance, before.appVersion])
+        XCTAssertEqual(a.state.cursor, before.cursor)
+        XCTAssertEqual(a.state.marks, before.marks)
+        XCTAssertEqual(a.state.drafts, [:])
+        a.clock += 60
+        for _ in 0..<2 {
+            for d in [a, b] { try await d.sync(cloud) }
+            for d in [a, b] { XCTAssertEqual(try d.all(SetEntry.self).map { [$0.weightKg, Double($0.reps)] }, [[85, 6]]) }
+        }
+    }
+
+    /// 只有一个空壳也读得出来；内容坏了要和「没有进度」分得开，不能当成新手机
+    func testUnreadableProgressIsNotANewPhone() throws {
+        XCTAssertEqual(try JSONDecoder().decode(SyncState.self, from: Data("{}".utf8)), SyncState())
+        XCTAssertEqual(AccountFiles.progress(), .none)
+        AccountFiles.write(SyncState(userID: "账号"), AccountFiles.sync)
+        XCTAssertEqual(AccountFiles.progress(), .saved(SyncState(userID: "账号")))
+        for broken in [#"{"userID":"账号","marks":{"workout/1":{"rev":"三"}}}"#, #"{"userID":"账"#, ""] {
+            try Data(broken.utf8).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+            XCTAssertEqual(AccountFiles.progress(), .unreadable, broken)
+        }
+    }
+
+    // MARK: 恢复以后又改过
+
+    private func routine(_ name: String, on d: Device) throws -> Routine { try XCTUnwrap(d.context.fetch(FetchDescriptor<Routine>()).first { $0.name == name }, name) }
+    private func signOut(_ d: Device) {
+        d.state.userID = "账号"
+        AccountFiles.write(d.state, AccountFiles.sync)
+    }
+    private func restore(_ backup: BackupFile, _ mode: BackupService.Mode, on d: Device) async throws {
+        _ = try await BackupActions.restore(backup, mode: mode, in: d.context, account: AccountStore())
+        d.state = try XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))
+        XCTAssertEqual(d.state.userID, "账号")
+    }
+
+    /// 退出后用备份替换，接着又改了、删了备份里就有的：登录后照用户最后改的。没再动过的以云端为准，云端删掉的留着
+    func testEditsAfterReplacingSurviveSigningIn() async throws {
+        for (step, cut) in [Int?.none, 2, 4, 6].enumerated() {
+            let cloud = FakeCloud(), a = try Device(), b = try Device()
+            let old = try a.addWorkout("甲", day: 0), removed = try a.addWorkout("乙", day: 1), gone = try a.addWorkout("丁", day: 3), later = try a.addWorkout("戊", day: 4)
+            for name in ["模板一", "模板二"] {
+                let r = Routine(name: name)
+                a.context.insert(r)
+                RoutineService.add(try XCTUnwrap(a.context.exercisesByKey().values.min { $0.seedKey < $1.seedKey }), PlannedExercise("x", 3, 10), to: r, in: a.context)
+            }
+            for d in [a, b, a] { try await d.sync(cloud) }
+            let backup = try file(a)
+            // 备份之后又改过、都同步好了，再退出
+            for d in [a, b] { d.clock += 1000 }
+            try rename(old, "甲，云端新的", on: b)
+            try rename(removed, "乙，云端新的", on: b)
+            try delete(gone, on: b)
+            try routine("模板二", on: b).note = "云端新的"
+            for d in [b, a, b] { try await d.sync(cloud) }
+            signOut(a)
+            try await restore(backup, .replace, on: a)
+            XCTAssertEqual(try names(a), ["丁", "乙", "戊", "甲"])
+
+            try routine("模板一", on: a).name = "模板一，恢复后改的"
+            try delete(removed, on: a)
+            try delete(later, on: a)
+            try a.addWorkout("丙", day: 2)
+            // 这边删了戊，另一台在恢复之后还改过它：留着
+            b.clock = Date().addingTimeInterval(3600)
+            try rename(later, "戊，另一台后改的", on: b)
+            try await b.sync(cloud)
+
+            a.clock = Date().addingTimeInterval(7200)
+            if let cut { do { try await a.sync(CutCloud(cloud, after: cut)) } catch is AccountError {} }
+            if step == 1 { try await a.sync(cloud, receives: false) }
+            for d in [a, b, a, b] { try await d.sync(cloud) }
+            for d in [a, b] {
+                XCTAssertEqual(try names(d), ["丁", "丙", "戊，另一台后改的", "甲，云端新的"], "\(step)")
+                XCTAssertEqual(try d.all(Routine.self).map { "\($0.name) \($0.note) \($0.sortedItems.count)" }.sorted(), ["模板一，恢复后改的  1", "模板二 云端新的 1"])
+            }
+        }
+    }
+
+    /// 取消过的收藏、隐藏、备注和单独休息时长，不会从旧备份回到别的手机上
+    func testOldSettingsDoNotComeBack() async throws {
+        let cloud = FakeCloud(), a = try Device(), b = try Device()
+        func exercises(_ d: Device) throws -> [Exercise] { try d.context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])) }
+        func settings(_ d: Device) throws -> [String] { try exercises(d).prefix(3).map { "\($0.isFavorite) \($0.isHidden) \($0.isKeyLift) \($0.defaultRest) \($0.note) \($0.imageData != nil)" } }
+        for e in try exercises(a).prefix(3) { (e.isFavorite, e.isHidden, e.isKeyLift, e.defaultRest, e.note, e.imageData) = (true, true, true, 240, "旧备注", Data("旧图".utf8)) }
+        for d in [a, b, a] { try await d.sync(cloud) }
+        let backup = try file(a)
+        for d in [a, b] { d.clock += 1000 }
+        // 第一个全部取消，第二个只剩备注，第三个没动
+        for (i, e) in try exercises(a).prefix(2).enumerated() { (e.isFavorite, e.isHidden, e.isKeyLift, e.defaultRest, e.note, e.imageData) = (false, false, false, 0, i == 0 ? "" : "新备注", nil) }
+        for d in [a, b, a] { try await d.sync(cloud) }
+        let expected = ["false false false 0  false", "false false false 0 新备注 false", "true true true 240 旧备注 true"]
+        XCTAssertEqual(try settings(b), expected)
+        signOut(a)
+        try await restore(backup, .replace, on: a)
+        XCTAssertEqual(try settings(a), Array(repeating: expected[2], count: 3))
+        a.clock += 1000
+        for d in [a, b, a, b] { try await d.sync(cloud) }
+        XCTAssertEqual([try settings(a), try settings(b)], [expected, expected])
+    }
+
+    /// 退出后用「合并」找回误删的：别的手机改过的以那边为准；哪里都没有的照样找回来；退出期间自己改的不动
+    func testMergedOldCopiesDoNotOverwriteNewerOnes() async throws {
+        for hasPulled in [false, true] {
+            let cloud = FakeCloud(), a = try Device(), b = try Device()
+            let first = try a.addWorkout("甲", day: 0), second = try a.addWorkout("乙", day: 1), third = try a.addWorkout("丙", day: 2)
+            for d in [a, b, a] { try await d.sync(cloud) }
+            let backup = try file(a)
+            for d in [a, b] { d.clock += 1000 }
+            try delete(third, on: b)
+            try rename(first, "甲，另一台改过", on: b)
+            try await b.sync(cloud)
+            if hasPulled { for d in [a, b] { try await d.sync(cloud) } }
+            signOut(a)
+            try delete(first, on: a)
+            try rename(second, "乙，退出后改的", on: a)
+            if !hasPulled { try delete(third, on: a) }
+            let note = try XCTUnwrap(a.context.fetch(FetchDescriptor<Exercise>(sortBy: [SortDescriptor(\.seedKey)])).first)
+            note.note = "退出后写的"
+            try a.context.save()
+            try await restore(backup, .merge, on: a)
+            XCTAssertEqual(try names(a), ["丙", "乙，退出后改的", "甲"])
+            for d in [a, b] { d.clock += 1000 }
+            for d in [a, b, a, b] { try await d.sync(cloud) }
+            for d in [a, b] {
+                XCTAssertEqual(try names(d), ["丙", "乙，退出后改的", "甲，另一台改过"], "\(hasPulled)")
+                XCTAssertEqual(try d.all(Exercise.self).filter { !$0.note.isEmpty }.map(\.note), ["退出后写的"])
+            }
+        }
+    }
+
+    // MARK: 完整登录流程
     // MARK: 完整登录流程
 
     /// 用假账号直接连服务器，当作另一台手机
@@ -1410,6 +1637,46 @@ final class SignedOutRestoreTests: XCTestCase {
         try await b.sync(cloud)
         XCTAssertEqual([try names(a), try names(b)], [["乙", "甲"], ["乙", "甲"]])
         XCTAssertEqual([try rests(a), try rests(b)], [[180], [180]])
+    }
+
+    /// 0.2.0 里同步过、离线改过成绩，直接升级；或者退出登录，升级后换一个账号登录
+    func testUpgradingFromTheFirstFormat() async throws {
+        let name = account("oldest"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, second) = try await prepare(name, a, b, cloud, signsOut: false)
+        try makeOldest(XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+        try rename(first, "甲，离线改的", on: a)
+        try delete(second, on: a)
+        let store = await launch(a)
+        try await b.sync(cloud)
+        XCTAssertEqual([try names(a), try names(b)], [["甲，离线改的"], ["甲，离线改的"]])
+
+        try await store.signOut(everywhere: false)
+        try makeOldest(XCTUnwrap(AccountFiles.read(SyncState.self, AccountFiles.sync))).write(to: AccountFiles.folder.appending(path: AccountFiles.sync))
+        let other = await launch(a), another = account("other")
+        try await waitingForLimit { try await other.signIn(credential(another)) }
+        XCTAssertNotNil(other.awaitingMerge, "换账号要先问")
+        try await other.resolveMerge(false)
+    }
+
+    /// 进度坏了：先停下，不动数据，也不动那份文件；退出再登录，问过之后重新合并
+    func testUnreadableProgressStopsUntilMerged() async throws {
+        let name = account("broken"), cloud = try await api(name), a = try Device(), b = try Device()
+        let (_, _, first, _) = try await prepare(name, a, b, cloud, signsOut: false)
+        let url = AccountFiles.folder.appending(path: AccountFiles.sync), broken = Data(#"{"userID":3}"#.utf8)
+        try broken.write(to: url)
+        try rename(first, "甲，离线改的", on: a)
+        let store = await launch(a)
+        XCTAssertEqual(try names(a), ["乙", "甲，离线改的"])
+        XCTAssertEqual(try Data(contentsOf: url), broken)
+        if case .failed = store.phase {} else { XCTFail("要告诉用户停下了") }
+        try await store.signOut(everywhere: false)
+        try await waitingForLimit { try await store.signIn(credential(name)) }
+        XCTAssertNotNil(store.awaitingMerge)
+        try await store.resolveMerge(true)
+        _ = await store.sync().value
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(try names(a).count, 2)
+        XCTAssertNotNil(AccountFiles.read(SyncState.self, AccountFiles.sync))
     }
 
     /// 换成更早的版本写的进度

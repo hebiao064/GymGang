@@ -41,6 +41,7 @@ struct AccountError: LocalizedError, Equatable {
         case "has_replies": tr("已经有朋友赞过或评论过，不能改成广场。想公开，请重新发一条。")
         case "banned": tr("因为违反社区规则，你暂时不能发动态和评论。")
         case "keychain": tr("没能在这台手机上保存登录状态，请再试一次。")
+        case "unreadable_progress": tr("读不出上次同步到哪里了，先停下没有同步，手机里的数据没有动。退出登录再登录一次，就会重新合并。")
         default: tr("服务器出了点问题，请稍后再试。")
         }
     }

@@ -1,12 +1,41 @@
 #!/bin/bash
 # 在一台全新的 Ubuntu 24.04 上安装或更新服务器。用 root 运行，可以重复运行。
-# 用法：DOMAIN=域名 [GOOGLE=客户端ID] [CONTACT=联系方式] [APPLE=Bundle ID] [STORE=Azure存储账号] setup.sh
+# 用法：DOMAIN=域名 APPLE=App的Bundle ID GOOGLE=客户端ID CONTACT=联系方式 [STORE=Azure存储账号] setup.sh
+# APPLE、GOOGLE、CONTACT 漏填时沿用服务器上原来的，填 - 表示不要。APPLE 要和正式版 App 的一致，否则 Apple 登录一律失败。
 # 填了 STORE，每天的备份会同步到那里的 backup 容器，这台机器的托管身份要有写入权限。
 set -euo pipefail
 umask 022
-: "${DOMAIN:?}" "${GOOGLE:=}" "${CONTACT:=}" "${APPLE:=}" "${STORE:=}"
+: "${DOMAIN:?}" "${GOOGLE:=}" "${CONTACT:=}" "${APPLE:=}" "${STORE:=}" "${ENV_FILE:=/etc/gymgang.env}"
 REPO=${REPO:-https://github.com/hebiao064/GymGang.git}
 REMOTE=https://$STORE.blob.core.windows.net/backup
+
+# 先把配置定下来，有问题就在动这台机器之前停下
+value() {
+  if [ "$2" = - ]; then return; fi
+  if [ -n "$2" ] || [ ! -f "$ENV_FILE" ]; then echo "$2"; else sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1; fi
+}
+NEW_APPLE=$(value APPLE_AUDIENCES "$APPLE") NEW_GOOGLE=$(value GOOGLE_AUDIENCES "$GOOGLE") NEW_CONTACT=$(value CONTACT "$CONTACT")
+if [ -z "$NEW_APPLE" ] && [ "$APPLE" != - ]; then echo "没有填 APPLE（App 的 Bundle ID），Apple 登录会一律失败。不提供 Apple 登录就填 -。什么都没有改"; exit 1; fi
+if [ -z "$NEW_APPLE$NEW_GOOGLE" ]; then echo "APPLE 和 GOOGLE 至少要填一个，不然谁都登录不了。什么都没有改"; exit 1; fi
+# 自己加过的几行（例如撤销 Apple 授权的密钥）照留
+OTHERS=$(if [ -f "$ENV_FILE" ]; then grep -vE '^(NODE_ENV|HOST|PORT|TRUST_PROXY|DATA_DIR|GOOGLE_AUDIENCES|APPLE_AUDIENCES|CONTACT)=' "$ENV_FILE" || true; fi)
+configure() (
+  umask 027
+  cat > "$ENV_FILE" <<EOF
+NODE_ENV=production
+HOST=127.0.0.1
+PORT=8787
+TRUST_PROXY=1
+DATA_DIR=/var/lib/gymgang
+GOOGLE_AUDIENCES=$NEW_GOOGLE
+APPLE_AUDIENCES=$NEW_APPLE
+CONTACT=$NEW_CONTACT
+$OTHERS
+EOF
+)
+# 测试用：只写配置，不安装
+if [ -n "${ONLY_CONFIG:-}" ]; then configure; exit; fi
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get install -yq git curl gpg ca-certificates debian-keyring debian-archive-keyring apt-transport-https unattended-upgrades
@@ -36,18 +65,7 @@ fi
 if [ -d /opt/gymgang/.git ]; then git -C /opt/gymgang fetch -q --depth 1 origin main && git -C /opt/gymgang reset -q --hard origin/main
 else git clone -q --depth 1 "$REPO" /opt/gymgang; fi
 
-umask 027
-cat > /etc/gymgang.env <<EOF
-NODE_ENV=production
-HOST=127.0.0.1
-PORT=8787
-TRUST_PROXY=1
-DATA_DIR=/var/lib/gymgang
-GOOGLE_AUDIENCES=$GOOGLE
-APPLE_AUDIENCES=$APPLE
-CONTACT=$CONTACT
-EOF
-umask 022
+configure
 cat > /etc/systemd/system/gymgang.service <<'EOF'
 [Unit]
 Description=GymGang server
@@ -129,4 +147,5 @@ fi
 systemctl start gymgang-backup || { journalctl -u gymgang-backup -n 30 --no-pager; exit 1; }
 systemctl enable -q gymgang-backup.timer
 systemctl restart gymgang-backup.timer
+echo "可以登录：${NEW_APPLE:+Apple（$NEW_APPLE）}${NEW_GOOGLE:+ Google}"
 echo "安装完成"
