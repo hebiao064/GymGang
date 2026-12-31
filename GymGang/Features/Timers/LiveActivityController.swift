@@ -11,12 +11,12 @@ enum LiveActivityController {
     private static var voice: RestActivityAttributes.Voice?
     /// 现在该做的动作和第几组
     static var step: (() -> (exercise: String, detail: String)?)?
-    /// 更新要按顺序执行，否则「结束」可能被更早的「更新」盖掉
+    /// 要按顺序做，否则「结束」可能被更早的「更新」盖掉。都不在主线程上：开一个新的要等系统答复，
+    /// 偶尔要等一秒，放在主线程上点「开始训练」「完成」「接着练」就会卡住
     private static var queue: Task<Void, Never>?
 
     /// 系统最多让实时活动运行 8 小时，之后不再接受更新，但还会留在锁屏上
-    private static let maxAge: TimeInterval = 8 * 3600
-    private static var active: [RestActivity] { RestActivity.activities.filter { $0.activityState == .active || $0.activityState == .stale } }
+    nonisolated private static let maxAge: TimeInterval = 8 * 3600
 
     /// 训练开始时调用，显示训练名和已用时间。fromWatch：在手表上开始的，手机 App 可能在后台
     static func start(_ workout: Workout, fromWatch: Bool = false) {
@@ -28,9 +28,13 @@ enum LiveActivityController {
         if DemoData.isEnabled { return }
         #endif
         guard fromWatch || UIApplication.shared.applicationState == .active else { return }
-        endAll(RestActivity.activities)
-        let step = step?()
-        request(.init(exercise: step?.exercise ?? "", detail: step?.detail ?? ""), staleDate: nil)
+        let step = step?(), attributes = attributes
+        let content = ActivityContent(state: RestActivityAttributes.ContentState(exercise: step?.exercise ?? "", detail: step?.detail ?? ""), staleDate: nil)
+        enqueue {
+            let old = RestActivity.activities
+            request(attributes, content)
+            await end(old)
+        }
     }
 
     /// 休息开始、调整时传入休息；休息结束传 nil，回到「训练中」
@@ -55,10 +59,6 @@ enum LiveActivityController {
     static func flush() async { await queue?.value }
 
     private static func update(_ rest: RestTimer.Rest?, startsActivity: Bool) {
-        let expired = RestActivity.activities.filter { $0.activityState == .ended || $0.attributes.startedAt.timeIntervalSinceNow < -maxAge }
-        endAll(expired)
-        let current = active.first { activity in !expired.contains { $0.id == activity.id } }
-
         let step = rest == nil ? step?() : nil
         let state = RestActivityAttributes.ContentState(
             restEnd: rest.flatMap { $0.isCountUp ? nil : $0.end },
@@ -66,20 +66,25 @@ enum LiveActivityController {
             exercise: rest?.title ?? step?.exercise ?? "",
             detail: rest.map(detail) ?? step?.detail ?? "",
             voice: voice)
-        let staleDate = rest.flatMap { $0.isCountUp ? nil : $0.end }
-        if let current {
-            enqueue { await current.update(ActivityContent(state: state, staleDate: staleDate)) }
-        } else if startsActivity {
-            request(state, staleDate: staleDate)
+        let content = ActivityContent(state: state, staleDate: rest.flatMap { $0.isCountUp ? nil : $0.end }), attributes = attributes
+        enqueue {
+            let all = RestActivity.activities
+            await end(all.filter(isExpired))
+            if let current = all.first(where: { !isExpired($0) && ($0.activityState == .active || $0.activityState == .stale) }) {
+                await current.update(content)
+            } else if startsActivity {
+                request(attributes, content)
+            }
         }
     }
+    nonisolated private static func isExpired(_ activity: RestActivity) -> Bool { activity.activityState == .ended || activity.attributes.startedAt.timeIntervalSinceNow < -maxAge }
 
     /// 训练完成或放弃时调用
     static func end() {
         workoutName = ""
         workoutStart = nil
         voice = nil
-        endAll(RestActivity.activities)
+        enqueue { await end(RestActivity.activities) }
     }
 
     private static func detail(_ rest: RestTimer.Rest) -> String {
@@ -88,22 +93,24 @@ enum LiveActivityController {
         return (rest.isCountUp ? tr("提醒时间") : tr("共")) + spokenDuration(Int(rest.total.rounded()))
     }
 
-    private static func request(_ state: RestActivityAttributes.ContentState, staleDate: Date?) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+    private static var attributes: RestActivityAttributes {
         // 训练开了超过 8 小时就从现在算起，否则新的活动一出现就会被当成过期的收掉
         let start = workoutStart.flatMap { $0.timeIntervalSinceNow > -maxAge ? $0 : nil } ?? Date()
-        let attributes = RestActivityAttributes(workoutName: workoutName.isEmpty ? tr("训练中") : workoutName, startedAt: start)
-        _ = try? RestActivity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: staleDate))
+        return RestActivityAttributes(workoutName: workoutName.isEmpty ? tr("训练中") : workoutName, startedAt: start)
     }
 
-    private static func endAll(_ activities: [RestActivity]) {
-        guard !activities.isEmpty else { return }
-        enqueue { for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) } }
+    nonisolated private static func request(_ attributes: RestActivityAttributes, _ content: ActivityContent<RestActivityAttributes.ContentState>) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        _ = try? RestActivity.request(attributes: attributes, content: content)
+    }
+
+    nonisolated private static func end(_ activities: [RestActivity]) async {
+        for activity in activities { await activity.end(nil, dismissalPolicy: .immediate) }
     }
 
     private static func enqueue(_ work: @escaping @Sendable () async -> Void) {
         let previous = queue
-        queue = Task {
+        queue = Task.detached(priority: .userInitiated) {
             await previous?.value
             await work()
         }
