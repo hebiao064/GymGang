@@ -345,6 +345,47 @@ final class CloudVoiceTests: XCTestCase {
         XCTAssertEqual(squat.count, 3)
     }
 
+    /// 删掉或换掉动作后换了单位再撤销：没做的组换成杠上装得出来的重量，和别的没做的组一样；做完的不动
+    func testUndoAfterSwitchingUnits() async throws {
+        for (said, reply) in [("卧推不做了", #"[{"do":"remove","exercise":"杠铃卧推"}]"#), ("卧推换成俯卧撑", #"[{"do":"replace","exercise":"杠铃卧推","to":"俯卧撑"}]"#)] {
+            UserDefaults.standard.set(WeightUnit.kg.rawValue, forKey: Pref.unit)
+            let workout = try workout("bench_press", "squat")
+            workout.sortedEntries[0].sortedSets[0].isCompleted = true
+            _ = try await say(said, reply)
+            UserDefaults.standard.set(WeightUnit.lb.rawValue, forKey: Pref.unit)
+            TrainingFlow.convertPending(in: workout, from: .kg, to: .lb)
+            logger.undo()
+            func pounds(_ i: Int) -> [Double] { workout.sortedEntries[i].sortedSets.map { (WeightUnit.lb.fromKg($0.weightKg) * 100).rounded() / 100 } }
+            XCTAssertEqual(pounds(0), [132.28, 135, 135], said)
+            XCTAssertEqual(pounds(1), [135, 135, 135], said)
+            context.delete(workout)
+        }
+    }
+
+    /// 「再加一组」做完了才撤销：那组留着，要说清楚；只做了一部分的撤掉没做的
+    func testUndoAddedSetsAlreadyDone() async throws {
+        let workout = try workout("bench_press"), add = #"[{"do":"addSets","exercise":"杠铃卧推","number":2}]"#
+        func sets() -> [SetEntry] { workout.sortedEntries[0].sortedSets }
+        func finish(_ range: Range<Int>) { for set in sets()[range] { (set.isCompleted, set.completedAt) = (true, Date()) } }
+        _ = try await say("卧推再加两组", add)
+        logger.undo()
+        XCTAssertEqual(sets().count, 3)
+        XCTAssertTrue(logger.isQuiet, "都撤掉了，不用多说")
+
+        _ = try await say("卧推再加两组", add)
+        finish(0..<4)
+        logger.undo()
+        XCTAssertEqual(sets().count, 4)
+        XCTAssertFalse(logger.isQuiet, "有一组做完了，留着没动，要告诉用户")
+        logger.dismiss()
+
+        _ = try await say("卧推再加两组", add)
+        finish(0..<6)
+        logger.undo()
+        XCTAssertEqual(sets().count, 6)
+        XCTAssertFalse(logger.isQuiet)
+    }
+
     /// 重量没说时用前一组的，磅和每边都由 App 换算
     func testFillsInValues() async throws {
         let workout = try workout("bench_press")

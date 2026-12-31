@@ -230,8 +230,11 @@ struct VoiceActionRunner {
             return .init(note: note, entry: entry) {
                 let entry = rebuilt[entry]
                 guard isHere(entry) else { return .init(false) }
-                for set in added.map({ rebuilt[$0] }) where set.modelContext != nil && !set.isDeleted && !set.isCompleted { WorkoutService.remove(set, from: entry, in: context) }
-                return .done
+                let left = added.map { rebuilt[$0] }.filter { $0.modelContext != nil && !$0.isDeleted }, open = left.filter { !$0.isCompleted }
+                open.forEach { WorkoutService.remove($0, from: entry, in: context) }
+                try? context.save()
+                // 做完的留着，要说一声
+                return open.count == left.count ? .done : open.isEmpty ? .init(false) : .partly
             }
 
         case .addWarmups(let count, let entry, let said):
@@ -275,15 +278,15 @@ struct VoiceActionRunner {
         case .replace(let entry, let exercise):
             guard isHere(entry) else { return nil }
             stopStopwatch(in: entry)
-            let old = EntrySnapshot(entry, in: workout), new = WorkoutService.replace(entry, with: exercise, in: workout, context: context)
-            return .init(note: note, entry: new) { .init(removeUnlessUsed(rebuilt[new]) && old.restore(in: workout, context, rebuilt)) }
+            let old = EntrySnapshot(entry, in: workout, unit: unit), new = WorkoutService.replace(entry, with: exercise, in: workout, context: context)
+            return .init(note: note, entry: new) { .init(removeUnlessUsed(rebuilt[new]) && old.restore(in: workout, unit: unit, context, rebuilt)) }
 
         case .remove(let entry):
             guard isHere(entry) else { return nil }
             stopStopwatch(in: entry)
-            let old = EntrySnapshot(entry, in: workout)
+            let old = EntrySnapshot(entry, in: workout, unit: unit)
             WorkoutService.remove(entry, from: workout, in: context)
-            return .init(note: note) { .init(workout.modelContext != nil && workout.endedAt == nil && old.restore(in: workout, context, rebuilt)) }
+            return .init(note: note) { .init(workout.modelContext != nil && workout.endedAt == nil && old.restore(in: workout, unit: unit, context, rebuilt)) }
 
         case .setRest(let seconds, let entry):
             guard isHere(entry) else { return nil }
@@ -359,15 +362,18 @@ private struct EntrySnapshot {
     private let entry: WorkoutEntry, exercise: Exercise?, name: String, rest: Int, note: String, sets: [Row]
     /// 每个动作原来的位置、超级组和休息。少了一个动作，剩下的可能不再轮着做，休息也跟着变
     private let places: [(entry: WorkoutEntry, order: Int, supersetID: String, rest: Int)]
+    private let unit: WeightUnit
 
-    init(_ entry: WorkoutEntry, in workout: Workout) {
-        self.entry = entry
+    /// unit 是现在用的单位
+    init(_ entry: WorkoutEntry, in workout: Workout, unit: WeightUnit) {
+        (self.entry, self.unit) = (entry, unit)
         (exercise, name, rest, note) = (entry.exercise, entry.exerciseName, entry.restSeconds, entry.note)
         sets = entry.sortedSets.map { Row(set: $0, values: $0.values, order: $0.order, isCompleted: $0.isCompleted, completedAt: $0.completedAt) }
         places = workout.sortedEntries.map { ($0, $0.order, $0.supersetID, $0.restSeconds) }
     }
 
-    func restore(in workout: Workout, _ context: ModelContext, _ rebuilt: Rebuilt) -> Bool {
+    /// 中间换过单位的，没做的组和别的没做的一样，换成杠上装得出来的重量
+    func restore(in workout: Workout, unit now: WeightUnit, _ context: ModelContext, _ rebuilt: Rebuilt) -> Bool {
         let entry = rebuilt[self.entry]
         let isAlive = entry.modelContext != nil && !entry.isDeleted && entry.workout === workout
         guard let exercise, exercise.modelContext != nil else { return false }
@@ -383,6 +389,7 @@ private struct EntrySnapshot {
             let set = SetEntry(order: row.order, weightKg: 0, reps: 0)
             context.insert(set)
             set.values = row.values
+            if !row.isCompleted { set.weightKg = TrainingFlow.converted(set.weightKg, exercise, exercise.mode, from: unit, to: now) }
             (set.isCompleted, set.completedAt) = (row.isCompleted, row.completedAt)
             set.entry = target
             rebuilt[row.set] = set
